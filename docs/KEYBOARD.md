@@ -319,6 +319,7 @@ for platform rationale, retained controls and native verification limits.
 | Terminal Appearance | `Ctrl+Shift+F2` | `Cmd+Shift+F2` |
 | Theme Gallery | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 | Profiles | `Ctrl+Shift+F5` | `Cmd+Shift+F5` |
+| Check for updates | `Ctrl+Shift+F6` | `Cmd+Shift+F6` |
 | Restore Previous Session | `Ctrl+Shift+F12` | `Cmd+Shift+F12` |
 
 These use the existing menu actions and apply outside Search, Vi and
@@ -436,7 +437,7 @@ ResetFontSize, IncreaseFontSize, DecreaseFontSize,
 CreateWindow, CloseWindow, ReloadConfig, ToggleQuake,
 ScrollToPrevPrompt, ScrollToNextPrompt,
 CreateTab, CreateLocalTab, MoveCurrentTabToPrev, MoveCurrentTabToNext,
-CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles,
+CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates,
 SelectPrevTab, SelectNextTab, SelectPrevLocalTab, SelectNextLocalTab,
 SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,

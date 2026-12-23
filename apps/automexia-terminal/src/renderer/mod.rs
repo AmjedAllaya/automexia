@@ -1148,12 +1148,19 @@ impl Renderer {
             .is_some_and(|island| island.is_visible(num_tabs))
     }
 
-    /// Final modal producer for both terminal and Welcome frames. Covered UI
-    /// keeps its state, while its queued modal pixels are replaced by Quit.
-    pub(crate) fn render_close_confirmation(&self, sugarloaf: &mut Sugarloaf) {
+    /// Final modal producer for both terminal and Welcome frames. A problem
+    /// report owns the keyboard, so it is painted above every other overlay,
+    /// including Settings; Quit goes above that. Covered UI keeps its state,
+    /// while its queued modal pixels are replaced.
+    pub(crate) fn render_topmost_dialogs(&mut self, sugarloaf: &mut Sugarloaf) {
+        let size = sugarloaf.window_size();
+        let dimensions = (size.width, size.height, sugarloaf.scale_factor());
+        if self.assistant.is_active() {
+            sugarloaf.replace_modal_layer();
+            self.assistant
+                .render(sugarloaf, dimensions, &self.named_colors);
+        }
         if self.confirm_quit.is_active() || self.confirm_quit.has_notice() {
-            let size = sugarloaf.window_size();
-            let dimensions = (size.width, size.height, sugarloaf.scale_factor());
             self.confirm_quit.render(
                 sugarloaf,
                 dimensions,
@@ -2451,18 +2458,16 @@ impl Renderer {
         }
 
         let modal_dimensions = (window_size.width, window_size.height, scale_factor);
-        // Screen records the exclusive close confirmation after every overlay,
-        // including those owned outside Renderer (settings, tables and hints).
+        // Screen records the problem report and the close confirmation after
+        // every overlay, including those owned outside Renderer (settings,
+        // tables and hints).
         if self.connection_hub.is_active() {
             self.connection_hub
                 .render(sugarloaf, modal_dimensions, &ui_theme);
         } else if self.command_palette.is_enabled() {
             self.command_palette
                 .render(sugarloaf, modal_dimensions, &ui_theme);
-        } else if self.assistant.is_active() {
-            self.assistant
-                .render(sugarloaf, modal_dimensions, &self.named_colors);
-        } else {
+        } else if !self.assistant.is_active() {
             self.compatibility_inspector.render(
                 sugarloaf,
                 modal_dimensions,

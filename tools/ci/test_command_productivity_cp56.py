@@ -7,9 +7,10 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 sys.path.insert(0, str(ROOT / "tools" / "ci"))
 
 import check_command_productivity_cp56 as checker  # noqa: E402

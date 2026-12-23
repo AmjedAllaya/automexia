@@ -48,8 +48,9 @@ fn every_classic_palette_action_has_a_real_shortcut_without_source_badges() {
 #[test]
 fn palette_only_shortcuts_offer_enter_without_recreating_removed_bindings() {
     let mut palette = CommandPalette::new();
-    // Make the optional theme action available so the whole catalog is exercised.
+    // Make the optional actions available so the whole catalog is exercised.
     palette.has_adaptive_theme = true;
+    palette.offers_updates = true;
     palette.set_effective_bindings(&[], None);
     palette.set_enabled(true);
     for command in COMMANDS {
@@ -484,6 +485,7 @@ fn categories_cover_every_enabled_command_once_and_back_restores_root() {
     for adaptive in [false, true] {
         let mut palette = CommandPalette::new();
         palette.has_adaptive_theme = adaptive;
+        palette.offers_updates = true;
         palette.set_enabled(true);
         let mut seen = Vec::new();
         for index in 0..Category::ALL.len() {
@@ -1271,4 +1273,25 @@ fn named_profiles_are_searchable_in_terminal_actions_without_launching_on_select
         Category::Tabs
     );
     assert!(palette.is_enabled());
+}
+
+#[test]
+fn table_mode_advertises_its_new_shortcut_over_the_retained_one() {
+    use crate::bindings::{default_key_bindings, registry};
+    use rio_backend::config::Config;
+    let table = COMMANDS
+        .iter()
+        .find(|c| c.action == PaletteAction::ViewTableOutput)
+        .unwrap();
+    let config = Config::default();
+    let mut palette = CommandPalette::new();
+    let snapshot = registry::build(&config).unwrap();
+    palette.set_binding_registry(
+        snapshot.as_ref().map(|s| s.registry.as_ref()),
+        config.keyboard.binding_profile,
+        &[],
+    );
+    palette.set_effective_bindings(&default_key_bindings(&config), snapshot.as_ref());
+    let shortcut = palette.command_shortcut(table).to_lowercase();
+    assert!(shortcut.ends_with("shift+x"), "{shortcut}");
 }

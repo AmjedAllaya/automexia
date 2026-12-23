@@ -84,6 +84,7 @@ to make. Each choice is explained on the page.
 | One command | A line you type often. It is inserted exactly as you wrote it. |
 | Command with blanks | A program with values that change, such as `git switch {branch}`. |
 | Several steps | A workflow: commands that run one after another after you approve. |
+| Connect to a saved host | A shortcut to a host saved in the Connection Hub, optionally with one command to run there. See [SSH shortcuts](#ssh-shortcuts). |
 | Start from a ready-made one | The starter actions above. |
 
 `Ctrl/Cmd+Shift+N` skips the question and starts a workflow.
@@ -282,6 +283,59 @@ workflow may change directory in one step and run a tool in the next; the
 existing shell owns that directory change. Actions with a separate fixed-CWD
 policy are shown as unavailable rather than silently ignoring that policy.
 
+## SSH shortcuts
+
+A shortcut turns a host you saved in the [Connection Hub](connection-hub-and-ssh.md)
+into a Quick Action, so reaching it is a search and an Enter instead of typing
+`ssh -l … -p …` again. Choose **New Quick Action**, then **Connect to a saved
+host**.
+
+1. **Pick a host.** The page lists the hosts saved in the Connection Hub:
+   favorites first, then the rest by name. Production hosts and favorites are
+   marked. **Ask me each time** keeps the choice for when you use the shortcut, so
+   one shortcut can open any saved host.
+2. **Optionally add a command on the host**, such as `sudo systemctl status nginx`.
+   Leave it empty to just log in.
+3. **Name it and Save.** A new shortcut is named after its host, such as
+   *Connect to web-01*; change it if you like.
+
+Using the shortcut works like any other action: search for it, review the exact
+command, then **Insert without Enter** or **Copy command**. Nothing connects until
+you press Enter in the terminal yourself. A shortcut that asks for its host lists
+your saved hosts first. The review names the host (*SSH · web-01*) and, for a host
+the Connection Hub marks as production, asks for a second confirmation, exactly as
+for a destructive action.
+
+**Hosts live in one place.** A shortcut keeps only which host it opens, never the
+host's name, address, user, port, jump hosts or key. The command is prepared by the
+Connection Hub each time you use the shortcut, with the same options as its own
+**Insert command**. Rename a host, change its address or port, or move it behind a
+jump host in the Connection Hub and every shortcut to it follows, and so do the
+port forwards saved with the host: they come before the destination, the command
+on the host after it. Quick Actions never adds, edits or removes a host; to change
+one, use the Connection Hub.
+
+- A command on the host is passed to `ssh` as **one quoted word** for the shell you
+  are in, so nothing in it is expanded on your computer; the remote shell reads it
+  as you wrote it. Keep it to one line, start it with the command's name (a
+  command that begins with `-` is refused, because `ssh` would read it as one of its
+  own options), and keep passwords and tokens out of it.
+- If the host was removed from the Connection Hub, the list says *host no longer
+  saved*, the page says so, and using the shortcut explains how to fix it: open the
+  shortcut in **Manage saved actions** and choose **Host** to pick another.
+- Only hosts you **saved** in the Connection Hub are offered. Hosts read from an SSH
+  configuration file exist only while the file is scanned, so a shortcut to one
+  would stop working at the next start.
+- A host that signs in through an external credential source has no command that
+  can be shown, so its shortcut says so and points you to the Connection Hub.
+- Shortcuts appear only in your own terminals. They are hidden while the terminal
+  is inside a remote (SSH) session, because your saved hosts and keys are on this
+  computer, not on the machine you are connected to.
+- A shortcut inserts or copies; it cannot run, hold blanks, or name a folder.
+- Export leaves out shortcuts that name a saved host, because the identifier means
+  nothing on another computer; a shortcut that asks for its host travels. The
+  export page says how many were left out.
+
 ## SSH and interactive transitions
 
 An SSH step uses **Wait for a new integrated shell (SSH)**. Set the following
@@ -382,9 +436,9 @@ computers or keeps a backup. Both work on files on the computer Automexia runs o
 - **Export my actions** asks where to save a new file. It suggests
   `automexia-quick-actions.toml` in the terminal's folder when that is a folder on
   this computer; you can type any path, and `~/` means your home folder. It never
-  overwrites an existing file. Built-in and session actions, and actions with a fixed
-  working folder (which only mean something on their own machine), are left out, and
-  the result says how many.
+  overwrites an existing file. Built-in and session actions, actions with a fixed
+  working folder, and shortcuts to a saved SSH host (which only mean something on
+  their own machine), are left out, and the result says how many.
 - **Import actions from a file** asks for the file, then shows what is in it before
   anything changes: how many actions, which ones (by name, with their risk, up to
   six and then a count), and which of those would replace one you already have. **Import**
@@ -412,3 +466,11 @@ Table row actions add an optional `table_row` section to the same schema 1
 document. Documents without it are written exactly as before. Older builds
 reject a document that has one and keep their last good copy, so before a
 downgrade export the actions and remove the `table_row` sections.
+
+SSH shortcuts add an `ssh-host` template to the same schema 1 document. It has an
+optional `host` (the Connection Hub's opaque identifier; absent means ask each time)
+and an optional `remote_command`. Documents without one are written exactly as
+before. Older builds reject a document that has one and keep their last good copy,
+so before a downgrade export the actions, remove the shortcuts (delete them in
+**Manage saved actions**, or remove the `[actions.template]` sections whose
+`kind = "ssh-host"`), and import the rest.

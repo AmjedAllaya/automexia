@@ -7,9 +7,10 @@ import json
 from pathlib import Path
 import sys
 from typing import Any
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT = ROOT / "tests/fixtures/connection-hub/m8-m12-multicloud-contract-v1.json"
 MAX_EVIDENCE_BYTES = 1_048_576
 EXPECTED_PROVIDERS = ["aws", "azure", "gcp", "kubernetes", "openshift", "teleport"]

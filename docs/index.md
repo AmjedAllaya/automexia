@@ -62,6 +62,7 @@ These guides cover current behavior, configuration, development, and release sta
 | Weekly release train | [Release train runbook](RELEASE-TRAIN.md) |
 | In-app updates | [Updates guide](UPDATES.md) and [threat model](UPDATES-THREAT-MODEL.md) |
 | Linux distribution | [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) |
+| Installers, package managers and code signing | [Package channels](PACKAGE-CHANNELS.md) |
 
 ## Contributor documentation
 

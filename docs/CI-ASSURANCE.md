@@ -17,7 +17,7 @@ it does not waive any test or signing requirement for either channel.
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
-| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
+| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner, then the `teletypewriter` library tests (ConPTY pipes, launch and teardown) | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
 | Native macOS compile check | Implemented and mutation-tested: every PR and push to `main` runs the same locked workspace compile on the standard `macos-26` (arm64) runner | Its hosted run, cache behavior, and runner minutes are observed on GitHub, not claimed here; the Intel architecture is compiled only in release gates |
 | Pull request policy (title, sign-off, changelog, documentation, tests, protected-path review) | Implemented, mutation-tested and exercised end to end against real Git history; the protected-path review reports by default and blocks only when the repository opts in | A second independent reviewer must exist before blocking mode can be satisfied; the first hosted run is observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
@@ -56,6 +56,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
+| `.github/workflows/install-channels.yml` | Installs a published release with the one-line installers and each package-manager manifest, on changes to them, on publication and on request; publishes and submits nothing, see [package channels](PACKAGE-CHANNELS.md) |
 
 The manual deep workflow defaults to all checks. Its `scope` input selects one
 of three promises, and `test_free_plan_contract.py` freezes exactly which jobs
@@ -385,22 +386,21 @@ pull request paging and both modes against an in-memory GitHub.
 
 ## Main policy
 
-`ci.yml` keeps one concurrency group per branch and never cancels a running run
-of `main`. GitHub still replaces an older *pending* run in a group with a newer
-one, so when merges land close together the older commit's run is cancelled
-before it starts. On 2026-12-11 five of the seven commits around the command-count
-failure had no completed run. Two pull requests had each passed on their own
-base, their merge was red, and no run on that merge commit said so; the failure
-surfaced several merges later on someone else's pull request.
+`ci.yml` gives every commit on `main` its own concurrency group, so a newer
+merge never cancels the run that retests an older one. Pull requests keep one
+group each, and a newer push replaces the running check. Before this, `main`
+shared one group: GitHub kept only the newest pending run, so when merges landed
+close together the older commits were never retested. On 2026-12-11 five of the
+seven commits around the command-count failure had no completed run.
 
-`main-policy.yml` closes that gap for the part of CI that catches this kind of
-failure. It runs on every push to `main` in a concurrency group named for the
-commit, so no run is ever replaced, and it executes the same Python policy
+`main-policy.yml` reports the most common failure of this kind early, because it
+needs only a hosted Linux runner. It runs on every push to `main` in a
+concurrency group named for the commit, and it executes the same Python policy
 commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
 check, the free-plan contract, the assurance policies, `validate_repository.py`
 and the complete `tools/ci` unittest suite. It leaves out the steps that download
 tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
-still covers those when it is not cancelled.
+covers those.
 
 - A red run is attached to the commit that caused it, so the culprit is the commit
   shown, not the next pull request to fail.
@@ -445,7 +445,12 @@ It re-runs the failed jobs of that run only when all of these hold:
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
-  experience longer queue times" is not that signature.
+  experience longer queue times" is not that signature;
+- a `CI` run is still for the commit its branch points at. Runs of one pull
+  request share a concurrency group, so re-running an older commit's run cancels
+  the run for the newer commit. A moved or deleted branch is left alone. The
+  release build and release train keep their retries when the default branch
+  moves on during their long runs.
 
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
@@ -493,7 +498,7 @@ JSON line and added to the job summary, including why a run was not re-run.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
   annotation, attempt budget per workflow, fork, other workflow, truncated list,
-  malformed input and API failure, and for the first-alpha build the aggregate
+  malformed input and API failure, a newer or deleted branch head, and for the first-alpha build the aggregate
   gate that follows a lost runner, the same gate on its own, beside a real
   failure, or in `CI`, and for the release train which jobs may be re-run.
   `check_free_plan_contract.py` freezes the three-workflow trigger, the three
@@ -670,6 +675,40 @@ therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
 
+## Moved source files
+
+Many checks and contracts name a source file by path, so moving code used to mean
+editing every one of those lists. Instead, record a move once in
+[`tools/ci/source-map.toml`](../tools/ci/source-map.toml):
+
+```toml
+[moved]
+"old-crate/src/path.rs" = "shared-crate/src/path.rs"
+```
+
+The left side stays the file's name in the checks and contracts, and the right
+side is where it is now. Cargo and `rustc` do not read this file, so update `mod`
+declarations and manifests as usual. The map only follows `.rs` files.
+
+`validate_repository.py` rejects an entry whose new file is missing, whose old
+path still holds a file, that chains two moves, or that points two names at one
+file. A recorded move needs Python 3.12 or newer, which the hosted runners use.
+
+A new or changed script follows moves when it takes the checkout root from
+`tools/ci/source_map.py`:
+
+- take `REPOSITORY`, or `SourceTree.at(...)`, as the root, then join names onto
+  it as usual;
+- pass a file found by listing a directory through `logical_name` or
+  `logical_path` before comparing it with a checked name;
+- use `find` instead of `glob` for a naming convention, and `copy_tree` to copy
+  sources into a test fixture.
+
+`test_source_map.py` moves five referenced files in a temporary copy, changes
+only the map and runs the repository checks on it. It also rejects a script that
+names a source file and builds its own root. Checks that look for particular text
+inside a file still need that text, wherever the file is.
+
 ## Checker and mutation ownership
 
 - `.github/scripts/check_action_pins.py` bounds workflow count/bytes, rejects
@@ -824,6 +863,28 @@ cannot certify the sign-off or write a fragment, so those rules do not apply to
 it; its title and protected-path review are still checked, and
 `.github/dependabot.yml` gives its titles a Conventional Commits prefix.
 
+### AI-assistant attribution
+
+The same job then runs `tools/ci/check_attribution.py`, which refuses credit
+given to Anthropic's Claude: a `claude/` branch prefix, an assistant author or
+committer identity, `Co-Authored-By`, sign-off and session trailers, a
+"Generated with" footer, and session or project links in the title, the
+description, commit messages or added lines. Naming Claude Code as a supported
+product passes. A person called Claude with their own email address passes.
+
+The job runs the checker as it is in the base commit, so a pull request cannot
+weaken the rule and pass it in one step. No label exempts a pull request.
+Commits and branches that existed before 2026-12-22 12:27 UTC, when the rule was
+set, are reported and not failed, because removing them would rewrite published
+history.
+
+Two things are outside what a repository can control. A hosted GitHub connection
+may append its own footer to a description; the check reports exactly that
+trailing footer without failing, and the squash commit message must leave it
+out. `.claude/settings.json` turns off Claude Code's commit, pull request and
+session-link attribution for sessions that read repository settings, which not
+every hosted session does; the check is what enforces the rule.
+
 ### Dependabot and exact pins
 
 Cargo updates come in two shapes. One pull request carries every minor and patch
@@ -914,6 +975,44 @@ This is a repository-owned check, not an unbypassable server rule: a writer can
 still change the checker in the same pull request, which is why the checker and
 the workflow are themselves protected paths. See
 [Repository governance](../.github/BRANCH-PROTECTION.md).
+
+## Code-health ratchets
+
+`tools/ci/quality_metrics.py` measures code-health debt from the Rust source
+itself and runs inside `tools/ci/validate_repository.py`, so the repository and
+workflow policy job fails a pull request that makes any ratcheted measure
+worse. Comments, doc comments and string literals are removed and
+`#[cfg(test)]` modules are dropped before anything is counted, so prose never
+changes a result. Test files, examples, benchmarks, the fuzz harness and the
+vendored `third-party/` crates are not production code and are not measured.
+
+Each measure is recorded per workspace crate in `quality/baseline.json`:
+
+| Measure | What it counts |
+| --- | --- |
+| `long_functions` | Functions whose body spans more than 100 lines |
+| `long_files` | Files with more than 1,500 production code lines |
+| `unwrap`, `expect`, `panic` | `.unwrap()`, `.expect(` and `panic!` in production code |
+| `unsafe_keywords` | Uses of the `unsafe` keyword |
+| `allow_dead_code` | `allow(..dead_code..)` attributes |
+| `os_cfg` | `cfg` attributes and `cfg!` macros whose predicate names an operating system, family or architecture |
+| `print_calls` | `print!`, `println!`, `eprint!` and `eprintln!` |
+
+A pull request may keep a measure or lower it. Raising one fails the check and
+names the crate and the measure; the remedy is to remove the cause, or, when
+the new code legitimately needs it (for example a platform adapter), to raise
+the number in `quality/baseline.json` in the same pull request so a reviewer
+sees the decision. A crate that is not yet in the baseline starts from zero.
+When a pull request lowers a measure the check prints a notice; lower the
+baseline in the same change so the gain cannot be lost.
+
+Tracked files larger than 1 MiB are listed in the same baseline. A new large
+file fails the check until it is listed deliberately, which keeps archives and
+generated bundles out of the tree by accident.
+
+Run `python3 tools/ci/quality_metrics.py --report` to print the current
+measures, and `python3 tools/ci/quality_metrics.py --write` to record them
+after an intended change. The tool reads files only and needs no build.
 
 ## Coverage contract
 
@@ -1201,7 +1300,12 @@ check. Those checks exist because Linux never compiles code behind `cfg(windows)
 `getrandom` dependency declared for Unix only merged with all Linux checks green
 and then failed to build on Windows. Each runs
 `cargo check --workspace --all-targets --locked`, which compiles every workspace
-target with the default features, without linking or running tests. The macOS
+target with the default features, without linking or running tests. Each job then
+runs the few tests that only its own system can run. The Windows job runs
+`cargo test -p teletypewriter --lib --locked`, because the ConPTY pipes and
+their worker threads exist only on Windows and a hang or a lost byte there does
+not show in a compile. The macOS job runs the updater tests and the `sugarloaf`
+font-face and Metal-layer tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more

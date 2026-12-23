@@ -297,6 +297,7 @@ impl From<String> for Action {
             "openthemegallery" => Some(Action::OpenThemeGallery),
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
+            "checkforupdates" => Some(Action::CheckForUpdates),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -510,6 +511,7 @@ pub enum Action {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    CheckForUpdates,
 
     /// Create a new Automexia tab.
     TabCreateNew,
@@ -821,7 +823,6 @@ fn key_bindings_with_platform(
     let mut bindings = bindings!(
         KeyBinding;
         Key::Named(Copy);  Action::Copy;
-        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         Key::Named(F8), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::LastCommandActions;
         Key::Named(F9), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::CopyTableOutput;
         Key::Named(Copy),  +BindingMode::VI; Action::ClearSelection;
@@ -950,6 +951,13 @@ fn key_bindings_with_platform(
         config.navigation.has_navigation_key_bindings(),
         config.navigation.use_split,
         config.keyboard.clone(),
+    ));
+
+    // The older table mode chord, listed after the platform's own so that
+    // menus advertise the newer one.
+    bindings.extend(bindings!(
+        KeyBinding;
+        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
     ));
 
     // Add hint bindings
@@ -1321,6 +1329,7 @@ fn discovery_key_bindings(primary: ModifiersState) -> Vec<KeyBinding> {
         Key::Named(F2), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenTerminalAppearance;
         Key::Named(F3), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenThemeGallery;
         Key::Named(F5), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenProfiles;
+        Key::Named(F6), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::CheckForUpdates;
         Key::Named(F12), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::RestorePreviousSession;
     )
 }

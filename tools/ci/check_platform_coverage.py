@@ -11,9 +11,10 @@ import sys
 from typing import Any
 
 import yaml
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 WORKFLOW_ROOT = ROOT / ".github" / "workflows"
 MACOS_BUILD_SCRIPT = ROOT / "apps" / "automexia-terminal" / "build.rs"
 WINDOWS_RELEASE_TRUST_SCRIPT = ROOT / "tools" / "ci" / "test_release_trust_windows.ps1"
@@ -189,10 +190,12 @@ def validate_ci(workflow: dict[str, Any]) -> None:
         ),
         "CI pr-policy must collect exact-head approvals and run the pull request policy",
     )
+    # Only the step that runs the policy counts: another step's environment
+    # must not stand in for a value the policy step lost.
+    policy_step = step_for_command(pr_policy, "python3 tools/ci/check_pr_policy.py")
     pr_policy_env = {
         key: str(value)
-        for step in steps(pr_policy)
-        for key, value in (step.get("env") or {}).items()
+        for key, value in ((policy_step or {}).get("env") or {}).items()
     }
     require(
         pr_policy_env.get("PROTECTED_REVIEW_MODE")

@@ -47,6 +47,7 @@ pub(crate) fn open_directory(target: &str) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
+        let target = &windows_folder(target);
         with_com_apartment(|| open_windows_verb(target, "explore"))
     }
     #[cfg(not(windows))]
@@ -56,6 +57,13 @@ pub(crate) fn open_directory(target: &str) -> io::Result<()> {
             .map(|_| ())
             .map_err(|_| io::Error::other("could not start the desktop directory handler; check your file manager and desktop session"))
     }
+}
+
+/// Windows can take a folder `build` to mean the `build.bat` beside it. The
+/// closing separator says that the folder is meant.
+#[cfg(any(windows, test))]
+fn windows_folder(target: &str) -> String {
+    format!("{}\\", target.trim_end_matches(['\\', '/']))
 }
 
 #[cfg(any(not(windows), test))]
@@ -136,6 +144,18 @@ fn open_windows_verb(target: &str, verb: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod directory_tests {
+    #[test]
+    fn a_windows_folder_cannot_be_read_as_the_script_beside_it() {
+        for (target, expected) in [
+            (r"C:\fixture\build", r"C:\fixture\build\"),
+            (r"C:\fixture\build\", r"C:\fixture\build\"),
+            ("C:/fixture/build/", r"C:/fixture/build\"),
+            (r"C:\", r"C:\"),
+        ] {
+            assert_eq!(super::windows_folder(target), expected);
+        }
+    }
+
     #[test]
     fn amx_open_directory_commands_preserve_literal_targets_and_reveal_packages() {
         for (macos, program, expected) in [

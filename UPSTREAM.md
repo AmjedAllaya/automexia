@@ -110,8 +110,7 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `e3f6b53`, `5af31b9` | Windows PTY pipes: dropping the writer can hang on a blocked write to a full ConPTY pipe, and the input ring splits a message that straddles its wrap. Verified in Automexia's code. The module is Windows-only and hosted pull request CI only compiles it for Windows. | A native Windows test run before a concurrency change merges. |
 | `4db0478` | Synchronized output: when the begin marker is not at the start of a read, the rest of that read reaches the grid before buffering starts. Verified. The fix belongs in Automexia's own parser (stop at the marker), not in Rio's presentation-hold redesign. | A measured benchmark of the parser hot path; pull request CI has no performance gate. |
 | `e19a206` | Focus reports follow the active pane (today `CSI I`/`CSI O` follow window focus only). | A change to the context manager's focus ownership with pane and tab switch tests. |
-| `2f0f660`, `59203cc`, `7c4774e` | macOS variable fonts can render the wrong face, and per-size CoreText sharing speeds shaping. | A native macOS run; hosted CI only compiles macOS. |
-| `49ad037` | Pin the Metal layer gravity to avoid a stretched frame after resize or sleep. | Native macOS visual verification. |
+| `7c4774e` | Per-size CoreText sharing speeds shaping on macOS. The fix it builds on (`2f0f660`, `59203cc`) is ported, below. | Measured macOS benchmarks. |
 | `d449cc2` (the `home` and `inherit` values) | New configuration values. `~` names the home folder and `navigation.current-working-directory` already covers inheriting. | A product decision. |
 | `f34722e`, the `9;9` part of `510897a` | OSC 7 bare absolute paths and OSC 9;9 as a working-directory source. OSC 9;9 names no host, so a remote shell's report cannot be told from a local one, unlike Automexia's OSC 7 path. | A decision on the remote-session trust model for the working directory. |
 | `7baad0a` | Restrict Glyph Protocol registrations to U+100000..U+1003FF. It breaks clients that register at U+E000. | A compatibility decision. |
@@ -121,6 +120,15 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `aaa6dc1` | OSC 7501 program status. | Evidence that agent CLIs emit it; adoption was not confirmed. |
 | `93983b7` | Notify when a command finishes. Automexia already receives OSC 133 C and D and can build this on its own events. | A product decision. |
 | `a04054b`, `0156493`, `04bea19`, `96698f8`, `51e234f`, `9aff5b8`, `64e441e`, `0f274e8` | The code has diverged, so each needs checking. | Port upstream's tests first and see what fails. |
+
+### Ported after the audit
+
+Ported on 2026-12-22 from the table above, by behavior.
+
+| Upstream commit | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `2f0f660`, `59203cc` (CoreText faces; `2f0f660` is by Ayman Bagabas) | A macOS font lookup keeps the face CoreText matched instead of reopening its file, which loaded the first face of a variable font or a collection. Coverage, advances and the system cascade use the same handle. | `sugarloaf` font tests, run by the macOS CI job. |
+| `49ad037` (layer gravity) | The Metal layer pins its contents to the top left, so a stale frame is not stretched after sleep and wake or a change of screen scale. | A `sugarloaf` test reads the layer's gravity back in the macOS CI job. The visual effect has not been checked on a physical Mac. |
 
 Not applicable or already covered: the partial-UTF-8 fix `4c41e1c` (Automexia
 fixed it independently), PTY close and SIGHUP lifecycle, close-on-exec, the
@@ -165,3 +173,20 @@ never widens a cell for a presentation selector), the OSC 133 last-output lookup
 (Automexia has its own command output actions), and the `tracing` to `log`
 swap (an internal refactor). Future audits start after `1653514`.
 
+## Deferred port: Windows PTY pipes, 2026-12-22
+
+The 2026-08-15 to 2026-12-08 audit deferred `e3f6b53` and `5af31b9` until a
+native Windows test could run before the change merged. The pull request Windows
+job now runs the `teletypewriter` library tests, and both are ported by
+behavior. The Rio licence is MIT; inherited headers and the notice are
+untouched.
+
+| Upstream commit | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `e3f6b53` (ring wrap) | Both sides of the PTY ring cross its end in one call, and the writer worker's buffer is as large as the ring, so input that straddles the wrap reaches the pipe in one write. | `teletypewriter` ring tests. |
+| `5af31b9` (in part) | Dropping either pipe repeats the cancel of its worker's blocking call until the worker ends, so a write to a full pipe cannot hold the close, and an early cancel cannot be missed. | `teletypewriter` pipe and ConPTY tests on the Windows runner. |
+
+The rest of `5af31b9` is already covered: Automexia's workers wait under a mutex
+that the other side takes, a pipe that reported its end drops without a second
+join, buffered output is read before the end, and a retired reader keeps its
+pipe drained.
