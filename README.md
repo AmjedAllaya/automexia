@@ -40,8 +40,26 @@ still gives you the original text.
 
 ## Get Automexia
 
-Download the newest build from
-**[Releases](https://github.com/AmjedAllaya/automexia/releases)**.
+On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.ps1 | iex
+```
+
+The installer takes the newest release for your computer and checks the download
+against that release's checksums, plus their signature when
+[minisign](https://jedisct1.github.io/minisign/) is installed.
+[Install a release](docs/INSTALLATION.md#install-a-release) lists the options,
+including how to remove it.
+
+Or download a package yourself from
+**[Releases](https://github.com/AmjedAllaya/automexia/releases)**:
 
 | System | What to download |
 |---|---|
@@ -50,10 +68,10 @@ Download the newest build from
 | Linux, x64 or Arm64 (glibc 2.35 or newer) | `.deb`, `.rpm` or portable `.tar.gz` |
 
 > [!IMPORTANT]
-> This is alpha software. The Windows packages are not signed yet and the macOS
-> app is not notarized, so your system may warn about or block them. Each release
-> explains how to verify its downloads. You can also
-> [build from source](#build-from-source).
+> This is alpha software. The builds are not code signed yet and the macOS app is
+> not notarized, so Windows names an unknown publisher and your system may warn
+> about or block a package you download in a browser. Each release explains how
+> to verify its downloads. You can also [build from source](#build-from-source).
 
 Five things to try first:
 
