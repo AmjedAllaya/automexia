@@ -16,8 +16,9 @@ They cannot approve, merge or post anything.
    amx mcp setup
    ```
 
-   It prints a command for Claude Code, Codex and Gemini CLI, and the entry for
-   apps set up with a JSON file, such as Claude Desktop and Cursor.
+   It prints a command for Claude Code, Codex, Antigravity and Gemini CLI, and
+   the entry for apps set up with a JSON file, such as Claude Desktop and
+   Cursor.
 3. Restart the app if it was open.
 
 The app starts `automexia mcp` itself, on the computer it runs on. An app

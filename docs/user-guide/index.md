@@ -25,6 +25,7 @@ Use this guide for shells, command-line tools, workspaces, and system OpenSSH.
 - [Reviews](review.md)
 - [Chats](chats.md)
 - [AI app connector](connector.md)
+- [Approve from your phone](phone-approvals.md)
 - [Productivity](productivity.md)
 - [Customization](customization.md)
 - [Files and images](files-and-images.md)
