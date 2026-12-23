@@ -176,7 +176,7 @@ through the GitHub CLI (`gh`) and changes only what you ask it to. See the
 
 | Command | Behavior |
 |---|---|
-| `automexia review` | Open a keyboard screen with the GitHub pull requests, GitLab merge requests and Azure DevOps pull requests waiting for your review, yours and those you take part in, across every account `gh`, `glab` and `az` are signed in to. Search with `/`, read one with its checks, discussion and changes, comment on lines, send your review, reply to and resolve conversations, commit the changes comments suggest and record decisions as files on GitHub and GitLab, read and re-run checks, and merge. Without a terminal it prints the list instead. |
+| `automexia review` | Open a keyboard screen with the GitHub pull requests, GitLab merge requests and Azure DevOps pull requests waiting for your review, yours and those you take part in, across every account `gh`, `glab` and `az` are signed in to. Search with `/`, read one with its checks, discussion and changes, or commit by commit on GitHub and GitLab, comment on lines, send your review, reply to and resolve conversations, commit the changes comments suggest and record decisions as files on GitHub and GitLab, read and re-run checks, and merge. Without a terminal it prints the list instead. |
 | `automexia review --plain` | Print the list, then exit. |
 | `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
 

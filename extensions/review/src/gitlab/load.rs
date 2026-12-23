@@ -7,6 +7,7 @@ use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
 use super::{ci, merge_request_path, name, project, read, Api, User, PAGE};
+use crate::commits::{commit as commit_of, is_commit, Commit};
 use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::inbox::State;
@@ -388,4 +389,46 @@ pub(super) fn load(
         threads: said.threads,
         conversation: said.conversation,
     })
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    id: String,
+    #[serde(default)]
+    title: String,
+    author_name: Option<String>,
+    created_at: Option<String>,
+}
+
+/// The commits of `pull`, oldest first.
+pub(super) fn commits(api: &dyn Api, pull: &PullRequest) -> Result<Vec<Commit>, Error> {
+    let path = merge_request_path(&pull.repository, pull.number)?;
+    let fields = [("per_page", PAGE)];
+    let listed: Vec<Listed> =
+        read(api, &format!("{path}/commits"), &fields, "the commits")?;
+    // GitLab lists the newest first.
+    let oldest_first = listed.into_iter().rev();
+    Ok(oldest_first
+        .filter_map(|one| {
+            let author = one.author_name.unwrap_or_default();
+            commit_of(one.id, &one.title, &author, one.created_at.as_deref())
+        })
+        .collect())
+}
+
+/// What commit `sha` of `pull` changed.
+pub(super) fn commit_files(
+    api: &dyn Api,
+    pull: &PullRequest,
+    sha: &str,
+) -> Result<Vec<ChangedFile>, Error> {
+    if !is_commit(sha) {
+        return Err(Error::Unreadable("the commit"));
+    }
+    let path = format!(
+        "projects/{}/repository/commits/{sha}/diff",
+        project(&pull.repository)?
+    );
+    let diffs: Vec<Diff> = read(api, &path, &[("per_page", PAGE)], "the commit")?;
+    Ok(diffs.into_iter().map(changed_file).collect())
 }

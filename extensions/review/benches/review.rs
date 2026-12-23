@@ -3,6 +3,7 @@
 use std::hint::black_box;
 
 use automexia_review::azure::{self, AzureDevOps};
+use automexia_review::commits::Commit;
 use automexia_review::fix;
 use automexia_review::forge::{Error, Forge, Verb};
 use automexia_review::gitlab::{Api, GitLab};
@@ -249,6 +250,19 @@ fn review(criterion: &mut Criterion) {
                 119,
             )
         });
+    });
+
+    let mut stepping = Model::default();
+    stepping.show_pull(long.clone());
+    let commits = (0..100).map(|number| Commit {
+        sha: format!("{number:040x}"),
+        title: format!("Change number {number}"),
+        author: "dana".to_owned(),
+        when: 1_798_000_000,
+    });
+    stepping.show_commits(commits.collect(), true);
+    criterion.bench_function("draw_100_commits", |bencher| {
+        bencher.iter(|| render(black_box(&mut stepping), 120, 40, 1_798_100_000));
     });
 
     let mut model = Model::default();
