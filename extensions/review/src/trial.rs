@@ -162,14 +162,45 @@ fn path_parts(address: &str) -> Vec<String> {
 }
 
 /// The remote of this clone that is `repository`, `origin` first.
-fn remote_of(git: &Git, repository: &str) -> Result<Option<String>, GitError> {
-    let listed = git.read(["remote", "-v"], 64 * 1024)?;
+pub(crate) fn remote_of(git: &Git, repository: &str) -> Result<Option<String>, GitError> {
     let wanted = path_parts(repository);
+    remote_matching(git, |address| path_parts(address).ends_with(&wanted))
+}
+
+/// The remote of this clone that is a repository of the Azure DevOps
+/// `project`, `origin` first.
+pub(crate) fn remote_of_project(
+    git: &Git,
+    project: &str,
+) -> Result<Option<String>, GitError> {
+    let wanted = Some(project.to_lowercase());
+    remote_matching(git, |address| azure_project(address) == wanted)
+}
+
+/// The project a repository's address on Azure DevOps names, which is before
+/// the repository. It is left out when the two have the same name.
+fn azure_project(address: &str) -> Option<String> {
+    let mut parts = path_parts(address);
+    let repository = parts.pop()?;
+    // `dev.azure.com/organization/_git/name`, with or without a user name.
+    let organization_only = parts.len() == 1
+        && (address.contains("//dev.azure.com/") || address.contains("@dev.azure.com/"));
+    match parts.pop() {
+        Some(project) if !organization_only => Some(project),
+        _ => Some(repository),
+    }
+}
+
+fn remote_matching(
+    git: &Git,
+    matches: impl Fn(&str) -> bool,
+) -> Result<Option<String>, GitError> {
+    let listed = git.read(["remote", "-v"], 64 * 1024)?;
     let listed = String::from_utf8_lossy(&listed.stdout);
     let mut matching = listed.lines().filter_map(|line| {
         let (name, rest) = line.split_once('\t')?;
         let address = rest.strip_suffix(" (fetch)")?;
-        path_parts(address).ends_with(&wanted).then_some(name)
+        matches(address).then_some(name)
     });
     let first = matching.next();
     Ok(first

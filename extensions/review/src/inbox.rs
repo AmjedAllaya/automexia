@@ -289,17 +289,19 @@ pub fn is_project(path: &str) -> bool {
 /// Whether `path` is an Azure DevOps project and repository. Their names may
 /// hold spaces and letters of any language, and are encoded in a request.
 pub fn is_azure_repository(path: &str) -> bool {
-    let safe = |part: &str| {
-        !part.trim().is_empty()
-            && part.len() <= 256
-            && part != "."
-            && part != ".."
-            && !part.chars().any(|one| {
-                one.is_control() || r#"\/:~&%;@'"<>|#$*}{,+=[]?"#.contains(one)
-            })
-    };
     path.split_once('/')
-        .is_some_and(|(project, name)| safe(project) && safe(name))
+        .is_some_and(|(project, name)| is_azure_name(project) && is_azure_name(name))
+}
+
+/// Whether `name` can be an Azure DevOps project's or repository's.
+pub(crate) fn is_azure_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= 256
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|one| one.is_control() || r#"\/:~&%;@'"<>|#$*}{,+=[]?"#.contains(one))
 }
 
 /// A pull request someone named.
