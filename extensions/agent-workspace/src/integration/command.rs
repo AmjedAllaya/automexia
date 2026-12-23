@@ -497,11 +497,13 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let mut alerter = Alerter::new(interactive && !args.no_alerts);
     loop {
         if session.pump() {
-            needs_draw = true;
+            // A plan being read is not redrawn for news from elsewhere.
+            needs_draw |= !session.holds_still();
             active = true;
         }
         raise_alerts(&mut alerter, &session, &mut out);
-        if needs_draw || (interactive && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
+        let ticking = interactive && !session.holds_still();
+        if needs_draw || (ticking && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
             let frame = session.render((host.terminal_width)());
             if draw(&mut out, &frame, feedback.take().as_deref(), interactive).is_err() {
                 break;
@@ -1262,6 +1264,8 @@ mod tests {
                     name: "Bash".into(),
                     command: Some("deploy --to production".into()),
                     paths: vec![],
+                    plan: None,
+                    echo: None,
                 }),
             },
         );

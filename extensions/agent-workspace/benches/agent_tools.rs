@@ -52,6 +52,8 @@ fn bash(command: &str) -> ToolCall {
         name: "Bash".into(),
         command: Some(command.into()),
         paths: Vec::new(),
+        plan: None,
+        echo: None,
     }
 }
 
