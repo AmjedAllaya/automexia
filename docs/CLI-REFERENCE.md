@@ -164,6 +164,7 @@ Served by the Git screen extension, which parses its own arguments. See the
 | `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull, fetch, rebase, tidying commits, cherry-pick, stashes, blame, worktrees, submodules, Git LFS and `.gitignore`, history search, branches, conflicts and undo. Without a terminal it prints the plain summary instead. |
 | `automexia git --plain [<FOLDER>]` | Print the branch, warnings and changed files, then exit. |
 | `automexia git --wait [<FOLDER>]` | As the first form, but if the screen cannot open, show why and wait for `Enter`. The `Ctrl+Shift+G` shortcut uses it for the tab it opens. |
+| `automexia git --all [<FOLDER>]` | List the repositories in `FOLDER` and up to four folders below it, with what is not committed, not pushed, set aside or half done, and open any of them. Nothing is changed or fetched. |
 | `automexia git --practice` | Open the screen on a made-up repository, with exercises under `?`. Your repositories and Git settings are not touched, and it is deleted when you leave. |
 
 It exits with 1 when there is no Git, no working folder or the extension is
