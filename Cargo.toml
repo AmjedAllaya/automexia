@@ -15,6 +15,7 @@ members = [
     "automexia-command-productivity",
     "automexia-devops",
     "extensions/agent-workspace",
+    "extensions/chats",
     "extensions/devops-aws",
     "extensions/devops-azure",
     "extensions/devops-gcp",
@@ -92,6 +93,7 @@ accesskit = "=0.25.1"
 automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.6-alpha" }
 automexia-git-screen = { path = "extensions/git-screen", version = "0.0.6-alpha" }
 automexia-review = { path = "extensions/review", version = "0.0.6-alpha" }
+automexia-chats = { path = "extensions/chats", version = "0.0.6-alpha" }
 automexia-keybindings = { path = "automexia-keybindings", version = "0.0.6-alpha" }
 automexia-extension-api = { path = "automexia-extension-api", version = "0.0.6-alpha" }
 automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.6-alpha" }

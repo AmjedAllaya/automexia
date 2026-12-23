@@ -74,6 +74,7 @@ listed or summarized here.
 | [0119](adr/0119-git-screen-extension.md) | Keyboard Git screen as a first-party extension that runs the installed Git, with recorded undo |
 | [0120](adr/0120-table-mode-in-place.md) | Table mode works on the table where it is, from one shortcut |
 | [0121](adr/0121-reviews-extension.md) | Pull request reviews as an off-by-default extension that reads GitHub through the GitHub CLI |
+| [0122](adr/0122-chats-extension.md) | Saved AI chats as a first-party extension that reads the services' export files |
 | [0123](adr/0123-merge-requests-through-glab.md) | GitLab merge requests in the same review screen, read through the GitLab CLI |
 | [0124](adr/0124-azure-devops-through-az.md) | Azure DevOps pull requests in the same review screen, reached through the Azure CLI |
 

@@ -126,14 +126,15 @@ pub fn extension_settings(
 /// Extensions that are neither provider adapters nor DevOps features add no
 /// row to this projection, and in particular not the provider-activation notice
 /// that belongs to provider adapters. The agent workspace has its own settings
-/// page (`[agents]`, owned by the extension); the Git screen and reviews have no
-/// settings.
+/// page (`[agents]`, owned by the extension); the Git screen, reviews and Chats
+/// have no settings.
 #[cfg(not(target_arch = "wasm32"))]
 fn adds_no_settings_row(id: &str) -> bool {
     [
         super::builtins::agent_workspace::ID,
         super::builtins::git_screen::ID,
         super::builtins::review::ID,
+        super::builtins::chats::ID,
     ]
     .contains(&id)
 }
