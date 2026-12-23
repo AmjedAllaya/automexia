@@ -209,17 +209,16 @@ fn status_lines(
             break;
         };
         let severity: SemanticSeverity = OUTPUT_COLOR_BINDINGS[index].severity;
-        if appearance.style != HighlightStyle::Foreground {
-            if let Some(fill) = presentation::output_background(appearance, severity) {
-                rect(canvas, row, rgba(fill), rows.area);
-            }
+        let tint = (appearance.style != HighlightStyle::Foreground)
+            .then(|| presentation::output_background(appearance, colors, severity))
+            .flatten();
+        if let Some(fill) = tint {
+            rect(canvas, row, rgba(fill), rows.area);
         }
         let foreground = if appearance.style == HighlightStyle::Background {
             colors.foreground
         } else {
-            rgba(presentation::output_foreground(
-                appearance, colors, severity,
-            ))
+            rgba(presentation::output_ink(appearance, colors, severity, tint))
         };
         rows.text(canvas, row, 4.0, lines[index], foreground);
     }

@@ -99,6 +99,14 @@ without covering or dimming the rest of the window. Runtime appearance changes
 preview immediately in the visible terminal. Keyboard and pointer input still
 belong to the open dialog; close it to interact with the terminal again.
 
+Menus and dialogs take their colors from the active theme, including how strong
+their shadow is: light themes get a much softer one. The shell prompt, the
+colored folder listing and PowerShell's typing colors use the theme's ANSI
+palette instead of fixed RGB values, so they change with the theme and stay
+readable on light backgrounds. To recolor one of them, change the matching ANSI
+color in your theme. An `EZA_COLORS` value you set yourself still takes
+priority.
+
 Controls appear only while their options can affect the result. Turning a feature
 off hides its dependent controls and preview editing targets. Turn it back on to
 restore them with their saved values and value sources unchanged. The enabling
@@ -744,7 +752,22 @@ the other themes, so the layers still read. Both Catppuccin themes use the offic
 colors. Latte was designed for softer contrast than this floor allows, so its
 theme file darkens the few accents that fall below it (green, yellow, blue,
 magenta, cyan and some bright variants) and lists each change; Mocha changes only
-bright black, for the same reason. Preview labels identify built-in, local and
+bright black, for the same reason. Both also paint search matches in yellow instead
+of the selection's color, so a match never looks like a selection.
+
+Every bundled theme follows the same rules, which the test suite checks for all
+eight: the selection, a search match and the focused match are three different
+surfaces (a search match used to share the selection's color in all but one theme);
+pane separators, the selection and search matches are visible against the
+background; the ANSI black of a dark theme and the ANSI white of a light one do not
+vanish into the background; and every accent ink reads on the background. The five
+non-Catppuccin palettes also space their six accents (and the bright set of each)
+so that no two collapse into one for readers with deuteranopia or protanopia; the
+Catppuccin accents stay as the project publishes them. Output highlights follow the
+theme too: until you choose a background color, each one takes the hue of the color
+its status text uses, painted more gently on light backgrounds, where a status text
+color is also darkened only as far as needed to read on its own tint. Colors you
+choose yourself are painted exactly as chosen. Preview labels identify built-in, local and
 saved palettes; unreadable files and low contrast have visible explanations.
 The header, tab titles, pane footers, menus and their categories, settings and
 dialogs follow the previewed or applied theme. Tab labels remain readable even

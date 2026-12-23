@@ -283,7 +283,7 @@ impl SettingsView {
         };
         let g = self.color_geometry;
         let font = self.font.max(10.0);
-        rounded_surface(canvas, g.card, theme.surface, self.geometry.viewport);
+        card_surface(canvas, g.card, theme, self.geometry.viewport);
         let chip = self.paint_color_state(canvas, theme);
         let title = fitted(canvas, &label_text, font, (g.title.width - chip).max(0.0));
         label(canvas, g.title, &title, font, theme.text, true, g.card);
@@ -321,7 +321,7 @@ impl SettingsView {
     fn paint_pick_hint(&self, canvas: &mut impl Canvas, theme: UiTheme) {
         let g = self.color_geometry;
         let font = self.font.max(10.0);
-        rounded_surface(canvas, g.card, theme.surface, self.geometry.viewport);
+        card_surface(canvas, g.card, theme, self.geometry.viewport);
         let missed = self
             .color_editor
             .as_ref()

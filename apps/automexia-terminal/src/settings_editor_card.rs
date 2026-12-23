@@ -25,7 +25,7 @@ impl SettingsView {
         let viewport = self.geometry.viewport;
         let font = self.font.max(10.0);
         let line = font * 1.45;
-        rounded_surface(canvas, g.card, theme.surface, viewport);
+        card_surface(canvas, g.card, theme, viewport);
         label(canvas, g.title, title, font, theme.text, true, g.card);
         let opts = DrawOpts {
             font_size: font,

@@ -1,5 +1,16 @@
 # Aurora Night - Automexia built-in palette
 # Copy this theme to customize it.
+# Polish pass (OKLCH; same hues and character as before):
+# - Accent spacing: blue and magenta sit at slightly different lightness, and the
+#   bright set moved to match, so the closest accent pair is about twice as far
+#   apart for readers with deuteranopia or protanopia (about five times as far
+#   for the bright set under protanopia). Every ink still reads at 5.5:1 or
+#   better on the canvas.
+# - Selection (blue), search matches (amber) and the focused match (bright
+#   yellow) are three different surfaces; search matches used to share the
+#   selection's color. Text on them reads at 8.8:1 or better.
+# - Split lines reach 1.3:1 against the canvas and ANSI black 1.45:1, so panes
+#   stay visible and black-on-dark program output no longer vanishes.
 [colors]
 background = "#081024"
 foreground = "#dfe8ff"
@@ -8,29 +19,29 @@ cursor = "#63ceff"
 vi-cursor = "#ddbeff"
 tabs = "#94a5ca"
 tabs-active = "#dfe8ff"
-selection-background = "#192b50"
+selection-background = "#25385e"
 selection-foreground = "#dfe8ff"
-split = "#09172b"
+split = "#202a41"
 split-active = "#63ceff"
-search-match-background = "#192b50"
+search-match-background = "#453d28"
 search-match-foreground = "#dfe8ff"
 search-focused-match-background = "#f3d283"
 search-focused-match-foreground = "#081024"
 hint-background = "#59dfff"
 hint-foreground = "#081024"
-black = "#142440"
+black = "#20314e"
 red = "#ff759b"
 green = "#69dfb1"
 yellow = "#f3d283"
-blue = "#70adff"
-magenta = "#c797ff"
+blue = "#59acff"
+magenta = "#c68ce3"
 cyan = "#59dfff"
 white = "#c3d3ed"
 light-black = "#7b8ba8"
 light-red = "#ff9ab5"
-light-green = "#95eac6"
+light-green = "#92e6c1"
 light-yellow = "#ffe6a6"
-light-blue = "#a2caff"
-light-magenta = "#ddbeff"
-light-cyan = "#a1edff"
+light-blue = "#92bff6"
+light-magenta = "#e1c9ff"
+light-cyan = "#c0effe"
 light-white = "#f4f7ff"

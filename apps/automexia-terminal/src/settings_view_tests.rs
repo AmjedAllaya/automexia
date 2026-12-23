@@ -91,6 +91,24 @@ fn live_terminal_backdrop_settings_paint_only_opaque_cards() {
                 assert!(raster.rects.iter().any(|(bounds, color)|
                     *bounds == card.array() && color[3] == 1.0),
                     "{page}: opaque card must remain");
+                // Framed like the command menu's card: a one-pixel theme
+                // border with the themed surface painted inside it.
+                let border = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == card.array() && *color == theme.border
+                });
+                let inner = [
+                    card.x + 1.0,
+                    card.y + 1.0,
+                    card.width - 2.0,
+                    card.height - 2.0,
+                ];
+                let surface = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == inner && *color == theme.surface
+                });
+                assert!(
+                    matches!((border, surface), (Some(edge), Some(fill)) if edge < fill),
+                    "{page}: card border"
+                );
                 for ([x, y, w, h], _) in raster.rects {
                     assert!(x >= card.x - 0.01 && y >= card.y - 0.01
                         && x + w <= card.x + card.width + 0.01
@@ -1968,6 +1986,11 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     named(&mut view, NamedKey::Enter);
     view.enter_preview_item(SettingId::new("output.severity.error").unwrap());
     let color_id = SettingId::new("output.backgrounds.error").unwrap();
+    let theme_error_tint = crate::automexia::presentation::OUTPUT_BACKGROUND_BINDINGS[0]
+        .resolve(
+            &Default::default(),
+            &rio_backend::config::Config::default().colors,
+        );
     assert!(view.view.as_mut().unwrap().focus(&color_id));
     view.focus = Focus::List;
     named(&mut view, NamedKey::Enter);
@@ -1992,7 +2015,8 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     );
     assert_eq!(
         view.catalog.as_ref().unwrap().get(&color_id).unwrap().value,
-        SettingValue::Color([105, 12, 25, 86])
+        SettingValue::Color(theme_error_tint),
+        "the unsaved draft leaves the stored color at the theme's tint"
     );
     assert!(replace_color(&mut view, "#12"));
     let mut invalid = Raster::new(1.0);

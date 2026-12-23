@@ -67,12 +67,12 @@ mod window_controls_preview;
 use theme_gallery::{Gallery, GalleryTarget};
 pub(crate) use theme_gallery::{ThemeContext, ThemeIntent};
 use ui::{
-    abbreviated, action_button, centered_label, color_swatch, control, control_column,
-    hint_accent, label, layout_row, numeric_zones, paint_caption, paint_chevron,
-    paint_empty_state, paint_row_text, paint_scroll_cue, paint_search_icon,
-    paint_select_chevrons, paint_stepper_frame, paint_toggle, rect, rounded_fill,
-    rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row,
-    RowInput,
+    abbreviated, action_button, card_surface, centered_label, color_swatch, control,
+    control_column, hint_accent, label, layout_row, numeric_zones, paint_caption,
+    paint_chevron, paint_empty_state, paint_row_text, paint_scroll_cue,
+    paint_search_icon, paint_select_chevrons, paint_stepper_frame, paint_toggle, rect,
+    rounded_fill, rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics,
+    Rect, Row, RowInput,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -2937,7 +2937,7 @@ impl SettingsView {
         let card = self.confirmation_geometry.card;
         // Render only this dialog on the Settings modal pass. Underlying labels
         // must not be drawn above an opaque confirmation surface.
-        rounded_surface(canvas, card, theme.surface, viewport);
+        card_surface(canvas, card, theme, viewport);
         self.layout_dirty = false;
         self.caret_rect = Rect::default();
         let body = Rect {
@@ -4168,7 +4168,7 @@ impl SettingsView {
             return;
         }
         let g = self.geometry;
-        rounded_surface(canvas, g.card, theme.surface, g.viewport);
+        card_surface(canvas, g.card, theme, g.viewport);
         let font = self.font.max(10.0);
         let line = font * 1.45;
         let pad = 12.0_f32.min(g.card.width * 0.1);
@@ -5371,7 +5371,8 @@ impl SettingsView {
         let fill = (enabled
             && (style == "background"
                 || (style == "both" && (background.default_in_both || selected))))
-            .then(|| self.preview_color(background.id, background.default));
+            // The catalog row carries the theme's tint or the user's color.
+            .then(|| self.preview_color(background.id, [0; 4]));
         (text, fill)
     }
 
