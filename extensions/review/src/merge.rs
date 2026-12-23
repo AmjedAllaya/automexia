@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::gh::{Error, Host, Verb};
+use crate::forge::{Error, Verb};
+use crate::gh::Host;
 use crate::inbox::{is_repository, State};
 use crate::pull::{Outcome, PullRequest, Verdict};
 
@@ -54,7 +55,7 @@ pub struct Gate {
     pub blockers: Vec<String>,
     /// What is worth knowing but does not stop it.
     pub warnings: Vec<String>,
-    /// GitHub can be asked to merge it once its checks and rules allow.
+    /// The service can be asked to merge it once its checks and rules allow.
     pub can_wait: bool,
     /// The repository deletes a merged branch by itself.
     pub deletes_branch: bool,

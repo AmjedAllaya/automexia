@@ -2,7 +2,8 @@
 
 use automexia_git_screen::text::printable;
 
-use crate::gh::{Error, Host, Verb};
+use crate::forge::{Error, Verb};
+use crate::gh::Host;
 use crate::inbox::is_repository;
 
 /// Most lines shown before the first error, and after it.

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::gh::{Error, Host, Verb};
+use crate::forge::{Error, Verb};
+use crate::gh::Host;
 use crate::inbox::is_repository;
 
 /// A conversation as GraphQL knows it.
