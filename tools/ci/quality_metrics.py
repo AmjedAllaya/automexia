@@ -26,8 +26,10 @@ import subprocess
 import sys
 import tomllib
 
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 BASELINE_RELATIVE = "quality/baseline.json"
 SCHEMA = 1
 
