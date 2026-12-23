@@ -30,7 +30,7 @@
       "allow_dead_code": 32,
       "expect": 41,
       "long_files": 17,
-      "long_functions": 205,
+      "long_functions": 204,
       "os_cfg": 887,
       "panic": 5,
       "print_calls": 135,

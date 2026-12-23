@@ -71,6 +71,7 @@ listed or summarized here.
 | [0115](adr/0115-ssh-host-shortcuts.md) | SSH shortcuts on Quick Actions: the Connection Hub owns hosts, a shortcut keeps only an identifier |
 | [0117](adr/0117-command-spacing.md) | Display-only blank lines around commands, the information bar and the completion time |
 | [0119](adr/0119-git-screen-extension.md) | Keyboard Git screen as a first-party extension that runs the installed Git, with recorded undo |
+| [0120](adr/0120-table-mode-in-place.md) | Table mode works on the table where it is, from one shortcut |
 
 ## When an ADR is required
 
@@ -177,3 +178,11 @@ default.
 between commands, under the information bar and above the completion time. The
 lines are only drawn, from OSC 133 prompt marks; the terminal grid, shell bytes
 and copied text are unchanged. Storing the choices moves preferences to schema 18.
+
+## Table mode in place
+
+[ADR 0120](adr/0120-table-mode-in-place.md) replaces the focused viewer's card
+with table mode: **Ctrl+Shift+X** puts a cursor on the table where it already is
+in the pane, recognizes which table is meant, and lists what the current cell
+allows. Capture limits, copy contracts and the read-only rule are unchanged, and
+nothing runs while it is closed.

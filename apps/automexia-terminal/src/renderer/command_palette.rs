@@ -786,7 +786,7 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::PreviewSelectedImage,
     },
     Command {
-        title: "View Table Output",
+        title: "Table Mode",
         shortcut: "Ctrl+Shift+F7",
         action: PaletteAction::ViewTableOutput,
     },

@@ -516,7 +516,7 @@ infer table schemas or insert blank rows. A fictional controlled preview and
 geometry raster do not replace native CPU/GPU frames, theme/scale review or
 assistive-technology delivery. Missing native evidence stays external.
 
-Focused core table output is separate from these inline row bands. Reinforce
+Table mode is separate from these inline row bands. Reinforce
 its parser-created real tab stops, retained selection/cursor/copy, conservative
 recognition, byte/row/cell/column ceilings, Unicode clipping, modal input and
 key-release ownership, fractional scrolling, extreme viewport geometry and

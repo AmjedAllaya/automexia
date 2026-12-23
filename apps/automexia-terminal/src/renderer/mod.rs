@@ -12,6 +12,7 @@ pub mod helpers;
 #[cfg(test)]
 mod inline_table_tests;
 mod inline_tables;
+pub(crate) use inline_tables::{status_row_colors, RoleColors, RowStatus};
 pub mod island;
 #[cfg(test)]
 mod output_snapshot_tests;

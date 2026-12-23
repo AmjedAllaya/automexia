@@ -935,6 +935,40 @@ fn remote_hint_can_open(text: &str) -> bool {
         .is_ok_and(|url| matches!(url.scheme(), "https" | "http" | "mailto"))
 }
 
+/// The logical and physical spellings of a key press, as bindings store them.
+/// Kept separate so explicit scancodes retain ownership.
+fn binding_keys(
+    key: &rio_window::event::KeyEvent,
+    mods: ModifiersState,
+) -> (BindingKey, BindingKey) {
+    let logical_key = if cfg!(windows) && mods.control_key() && mods.alt_key() {
+        // Windows may expose Ctrl+Alt as AltGr and mangle the logical
+        // key into an unidentified/composed value. Normalize before
+        // character classification so explicit Ctrl+Alt remains reachable.
+        match key.key_without_modifiers() {
+            Key::Character(character) => Key::Character(character.to_lowercase().into()),
+            key => key,
+        }
+    } else if let Key::Character(ch) = key.logical_key.as_ref() {
+        // Modified character bindings use the uncomposed spelling; ordinary
+        // characters retain the layout's logical value, case-insensitively.
+        if mods.shift_key() || mods.alt_key() {
+            key.key_without_modifiers()
+        } else {
+            Key::Character(ch.to_lowercase().into())
+        }
+    } else {
+        key.logical_key.clone()
+    };
+    (
+        BindingKey::Keycode {
+            key: logical_key,
+            location: key.location,
+        },
+        BindingKey::Scancode(key.physical_key),
+    )
+}
+
 pub struct Screen<'screen> {
     #[cfg(feature = "application-benchmarks")]
     benchmark_window: rio_window::window::WindowId,
@@ -2160,13 +2194,13 @@ impl Screen<'_> {
             return;
         }
         if self.table_view.is_open() {
-            let effect = self.table_view.key(
-                &key.logical_key,
-                self.modifiers.state(),
-                key.state == ElementState::Pressed,
-            );
-            self.finish_table_key(key, effect, clipboard);
-            return;
+            let effect = self.table_key(key);
+            if effect == crate::table_view::Effect::Dismiss {
+                self.close_table_view();
+            } else {
+                self.finish_table_key(key, effect, clipboard);
+                return;
+            }
         }
         if self.process_compatibility_inspector_key(key) {
             return;
@@ -2504,34 +2538,8 @@ impl Screen<'_> {
         let binding_mode = BindingMode::new(mode, search_active);
         let mut ignore_chars = None;
 
-        // Normalize once per event, not once per configured candidate. Keep
-        // physical and logical keys separate so explicit scancodes retain ownership.
-        let logical_key = if cfg!(windows) && mods.control_key() && mods.alt_key() {
-            // Windows may expose Ctrl+Alt as AltGr and mangle the logical
-            // key into an unidentified/composed value. Normalize before
-            // character classification so explicit Ctrl+Alt remains reachable.
-            match key.key_without_modifiers() {
-                Key::Character(character) => {
-                    Key::Character(character.to_lowercase().into())
-                }
-                key => key,
-            }
-        } else if let Key::Character(ch) = key.logical_key.as_ref() {
-            // Modified character bindings use the uncomposed spelling; ordinary
-            // characters retain the layout's logical value, case-insensitively.
-            if mods.shift_key() || mods.alt_key() {
-                key.key_without_modifiers()
-            } else {
-                Key::Character(ch.to_lowercase().into())
-            }
-        } else {
-            key.logical_key.clone()
-        };
-        let logical_match = BindingKey::Keycode {
-            key: logical_key,
-            location: key.location,
-        };
-        let physical_match = BindingKey::Scancode(key.physical_key);
+        // Normalize once per event, not once per configured candidate.
+        let (logical_match, physical_match) = binding_keys(key, mods);
 
         for i in 0..self.bindings.len() {
             let binding = &self.bindings[i];
@@ -3073,7 +3081,12 @@ impl Screen<'_> {
                     }
                     Act::OpenConnectionHub => self.open_connection_hub(),
                     Act::OpenSshPicker => self.open_ssh_picker(),
-                    Act::ViewTableOutput => self.open_table_view(),
+                    Act::ViewTableOutput => {
+                        if !key.repeat {
+                            self.open_table_view(true);
+                            self.remember_hint_key(key);
+                        }
+                    }
                     Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
                     Act::OpenActionCenter => self.open_action_center(),
@@ -6510,7 +6523,7 @@ impl Screen<'_> {
             PaletteAction::PreviewSelectedImage => {
                 self.preview_selected_image();
             }
-            PaletteAction::ViewTableOutput => self.open_table_view(),
+            PaletteAction::ViewTableOutput => self.open_table_view(true),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {
@@ -6530,7 +6543,10 @@ impl Screen<'_> {
         }
     }
 
-    fn open_table_view(&mut self) {
+    /// Enter table mode on the selected table, else the one under the pointer,
+    /// else the newest one. `or_links` lets the labelled links and paths take
+    /// over when the pane has no table and nothing is selected.
+    fn open_table_view(&mut self, or_links: bool) {
         self.close_settings_view();
         self.stop_hint_mode_if_active();
         self.dismiss_suggestions(
@@ -6538,16 +6554,100 @@ impl Screen<'_> {
         );
         self.dismiss_image_preview();
         self.renderer.command_palette.set_enabled(false);
+        let geometry = self.table_geometry();
+        let scale = self.sugarloaf.scale_factor().max(0.1);
+        let pointer_inside = geometry.is_some_and(|geometry| {
+            geometry
+                .sanitized()
+                .cell_at(self.mouse.x as f32 / scale, self.mouse.y as f32 / scale)
+                .is_some()
+        });
         let current = self.context_manager.current();
-        let table = crate::automexia::table_output::capture(&*current.terminal.lock());
-        self.table_view.open(current.route_id, table);
+        let route = current.route_id;
+        let display_offset = current.terminal.lock().display_offset();
+        let pointer_row =
+            pointer_inside.then(|| self.mouse_position(display_offset).row.0);
+        let (located, screen, nothing_selected) = {
+            let terminal = current.terminal.lock();
+            (
+                crate::automexia::table_output::locate(&*terminal, pointer_row),
+                crate::table_view::ScreenRows {
+                    display_offset: terminal.display_offset() as i32,
+                    lines: terminal.screen_lines(),
+                    projection: current.renderable_content.command_rows.clone(),
+                },
+                terminal.selection.is_none(),
+            )
+        };
+        match located {
+            Ok((scan, located)) => {
+                self.table_view.open_located(route, scan, located, screen)
+            }
+            Err(automexia_ui_model::tables::TableError::NotTable)
+                if or_links && nothing_selected && self.start_table_hints() =>
+            {
+                return;
+            }
+            Err(error) => self.table_view.open(route, Err(error)),
+        }
         self.fit_table_view();
         self.mark_dirty();
     }
 
+    /// Label the links and paths on screen with the configured hint rule.
+    /// Says whether there was anything to label.
+    fn start_table_hints(&mut self) -> bool {
+        let hint = self
+            .bindings
+            .iter()
+            .find_map(|binding| match &binding.action {
+                Act::Hint(hint) => Some(hint.clone()),
+                _ => None,
+            });
+        let Some(hint) = hint else {
+            return false;
+        };
+        self.start_hint_mode(hint);
+        if self.hint_state.matches().is_empty() {
+            self.stop_hint_mode_if_active();
+            return false;
+        }
+        true
+    }
+
+    /// The active pane's cell grid, in logical pixels.
+    fn table_geometry(&self) -> Option<crate::table_view::Geometry> {
+        let grid = self.context_manager.current_grid();
+        let margin = grid.scaled_margin;
+        let item = grid.current_item()?;
+        let context = item.context();
+        let scale = self.sugarloaf.scale_factor().max(0.1);
+        let panel = crate::layout::pane_terminal_rect_with_footer(
+            item.layout_rect,
+            scale,
+            item.tab_count(),
+            self.renderer.presentation.interface.footer,
+        );
+        let cell = context.dimension.cell;
+        Some(crate::table_view::Geometry {
+            origin: [
+                (panel[0] + margin.left).round() / scale,
+                (panel[1] + margin.top).round() / scale,
+            ],
+            cell: [
+                cell.cell_width as f32 / scale,
+                cell.cell_height as f32 / scale,
+            ],
+            baseline: Some(cell.cell_baseline as f32 / scale),
+            font: context.dimension.scaled_font_size / scale,
+            columns: context.renderable_content.columns,
+            rows: context.renderable_content.screen_lines,
+        })
+    }
+
     /// Copy the selected or most recent table as the terminal's original
-    /// text, without opening the viewer. When nothing can be copied the viewer
-    /// opens instead, because it states why (no table, or over the limits).
+    /// text, without opening table mode. When nothing can be copied it opens
+    /// instead, because it states why (no table, or over the limits).
     fn copy_table_output(&mut self, clipboard: &mut Clipboard) {
         let copied = {
             let current = self.context_manager.current();
@@ -6556,7 +6656,7 @@ impl Screen<'_> {
         };
         match copied {
             Ok(text) => clipboard.set(ClipboardType::Clipboard, text),
-            Err(_) => self.open_table_view(),
+            Err(_) => self.open_table_view(false),
         }
     }
 
@@ -6566,21 +6666,55 @@ impl Screen<'_> {
         }
         self.table_view
             .retain_route(self.context_manager.current().route_id);
-        let size = self.sugarloaf.window_size();
-        let scale = self.sugarloaf.scale_factor().max(0.1);
-        let font = self
-            .context_manager
-            .current()
-            .dimension
-            .font_size
-            .clamp(10.0, 24.0);
-        let opts = rio_backend::sugarloaf::text::DrawOpts {
-            font_size: font,
-            ..Default::default()
+        let Some(geometry) = self.table_geometry() else {
+            self.table_view.close();
+            return;
         };
-        let cell = self.sugarloaf.text_mut().measure("M", &opts);
-        self.table_view
-            .fit(size.width / scale, size.height / scale, font, cell);
+        self.table_view.fit(
+            geometry,
+            crate::automexia::inline_tables::layout_options(
+                &self.renderer.presentation.tables,
+            ),
+        );
+    }
+
+    /// The shortcut that opens table mode closes it again.
+    fn toggles_table_view(&self, key: &rio_window::event::KeyEvent) -> bool {
+        if key.state != ElementState::Pressed || key.repeat {
+            return false;
+        }
+        let mods = self.modifiers.state();
+        let binding_mode = BindingMode::new(&self.get_mode(), self.search_active());
+        let (logical, physical) = binding_keys(key, mods);
+        self.bindings.iter().any(|binding| {
+            let pressed = match &binding.trigger {
+                BindingKey::Scancode(_) => &physical,
+                BindingKey::Keycode { .. } => &logical,
+            };
+            binding.action == Act::ViewTableOutput
+                && binding.is_triggered_by(binding_mode.clone(), mods, pressed)
+        })
+    }
+
+    /// One key while table mode is open.
+    fn table_key(
+        &mut self,
+        key: &rio_window::event::KeyEvent,
+    ) -> crate::table_view::Effect {
+        if self.toggles_table_view(key) {
+            return crate::table_view::Effect::Close;
+        }
+        self.table_view.key(
+            &key.logical_key,
+            self.modifiers.state(),
+            key.state == ElementState::Pressed,
+        )
+    }
+
+    fn close_table_view(&mut self) {
+        self.table_view.close();
+        self.renderer.command_palette.resume_menu_parent();
+        self.mark_dirty();
     }
 
     fn finish_table_effect(
@@ -6589,9 +6723,15 @@ impl Screen<'_> {
         clipboard: &mut Clipboard,
     ) {
         match effect {
-            crate::table_view::Effect::Close => {
-                self.table_view.close();
-                self.renderer.command_palette.resume_menu_parent();
+            crate::table_view::Effect::Close | crate::table_view::Effect::Dismiss => {
+                self.close_table_view();
+            }
+            crate::table_view::Effect::OpenLink => {
+                if let Some(link) = self.table_view.link() {
+                    self.open_with_default_handler(&link);
+                    self.table_view
+                        .set_notice("Opening the link in your browser");
+                }
             }
             crate::table_view::Effect::Copy => {
                 if let Some(text) = self.table_view.copy_text() {
@@ -6628,10 +6768,7 @@ impl Screen<'_> {
         };
         let target = self.context_manager.current().paste_target();
         match self.context_manager.deliver_action_insert(target, &text) {
-            Ok(true) => {
-                self.table_view.close();
-                self.renderer.command_palette.resume_menu_parent();
-            }
+            Ok(true) => self.close_table_view(),
             Ok(false) => self.table_view.set_notice("Nothing to insert."),
             Err(context::paste::PasteError::TooLarge) => self.table_view.set_notice(
                 "That text cannot be inserted: it is too long or holds control or direction characters.",
@@ -6693,16 +6830,23 @@ impl Screen<'_> {
         // Recompute before hit-testing, including a click arriving before the
         // first frame after resize. No stale layout reaches underlying panes.
         self.fit_table_view();
+        if let rio_window::event::WindowEvent::KeyboardInput { event, .. } = event {
+            let effect = self.table_key(event);
+            // A message has nothing to keep the key from: close it and let the
+            // key reach the terminal.
+            if effect == crate::table_view::Effect::Dismiss {
+                self.close_table_view();
+                return false;
+            }
+            self.finish_table_key(event, effect, clipboard);
+            return effect != crate::table_view::Effect::Pass;
+        }
         let effect = self.table_view.event(
             event,
             self.modifiers.state(),
             self.sugarloaf.scale_factor(),
         );
-        if let rio_window::event::WindowEvent::KeyboardInput { event, .. } = event {
-            self.finish_table_key(event, effect, clipboard);
-        } else {
-            self.finish_table_effect(effect, clipboard);
-        }
+        self.finish_table_effect(effect, clipboard);
         effect != crate::table_view::Effect::Pass
     }
 
@@ -7175,7 +7319,22 @@ impl Screen<'_> {
         self.fit_table_view();
         let table_theme =
             crate::renderer::ui_theme::UiTheme::from_colors(&self.renderer.named_colors);
-        self.table_view.draw(&mut self.sugarloaf, table_theme);
+        if self.table_view.is_open() {
+            let presentation = &self.renderer.presentation;
+            self.table_view.draw(
+                &mut self.sugarloaf,
+                &crate::table_view::PaintOptions {
+                    colors: self.renderer.named_colors,
+                    tables: presentation.tables,
+                    highlight: presentation
+                        .output_highlighting
+                        .then_some(presentation.highlight),
+                    kubernetes_highlight: presentation
+                        .kubernetes_highlighting
+                        .then_some(presentation.kubernetes),
+                },
+            );
+        }
         crate::hints::preview::draw(&mut self.sugarloaf, &self.hint_state, table_theme);
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);

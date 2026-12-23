@@ -1274,3 +1274,24 @@ fn named_profiles_are_searchable_in_terminal_actions_without_launching_on_select
     );
     assert!(palette.is_enabled());
 }
+
+#[test]
+fn table_mode_advertises_its_new_shortcut_over_the_retained_one() {
+    use crate::bindings::{default_key_bindings, registry};
+    use rio_backend::config::Config;
+    let table = COMMANDS
+        .iter()
+        .find(|c| c.action == PaletteAction::ViewTableOutput)
+        .unwrap();
+    let config = Config::default();
+    let mut palette = CommandPalette::new();
+    let snapshot = registry::build(&config).unwrap();
+    palette.set_binding_registry(
+        snapshot.as_ref().map(|s| s.registry.as_ref()),
+        config.keyboard.binding_profile,
+        &[],
+    );
+    palette.set_effective_bindings(&default_key_bindings(&config), snapshot.as_ref());
+    let shortcut = palette.command_shortcut(table).to_lowercase();
+    assert!(shortcut.ends_with("shift+x"), "{shortcut}");
+}
