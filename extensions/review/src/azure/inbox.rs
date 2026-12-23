@@ -195,6 +195,10 @@ fn understand(typed: &str) -> Result<Search, Error> {
                     Some(format!("{}/pullrequests", repository_path(repository)?));
             }
             Some(("project", project)) => {
+                // Checked as the first half of a repository's name is.
+                if !is_azure_repository(&format!("{project}/_")) {
+                    return Err(Error::Unreadable("the project"));
+                }
                 search.path = Some(format!("{}/{EVERYWHERE}", encode(project)));
             }
             Some(("author", "@me")) => search.mine = true,

@@ -8,9 +8,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use automexia_git_screen::git::find_program;
 use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
@@ -33,22 +34,12 @@ pub struct Launch {
     before: Vec<OsString>,
 }
 
-/// The `az` in one of the folders of `path`. Where it is a Windows script,
-/// the Python beside it is started as the script would start it, so that no
-/// command prompt reads the arguments.
-fn locate(path: &OsStr, windows: bool) -> Option<Launch> {
+/// The `az` of a Windows installation, in one of the folders of `path`: it is
+/// a script, so the Python beside it is started as the script would start it,
+/// and no command prompt reads the arguments.
+fn scripted(path: &OsStr) -> Option<Launch> {
     let folders = std::env::split_paths(path).filter(|folder| folder.is_absolute());
     for folder in folders.take(512) {
-        if !windows {
-            let program = folder.join("az");
-            if is_program(&program) {
-                return Some(Launch {
-                    program,
-                    before: Vec::new(),
-                });
-            }
-            continue;
-        }
         if !["az.cmd", "az.bat"]
             .iter()
             .any(|script| folder.join(script).is_file())
@@ -73,26 +64,21 @@ fn locate(path: &OsStr, windows: bool) -> Option<Launch> {
     None
 }
 
-fn is_program(candidate: &Path) -> bool {
-    // Follows a link, so a package manager's symlink is accepted.
-    let Ok(metadata) = candidate.metadata() else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        metadata.is_file()
-    }
+/// The `az` in one of the folders of `path`: a program of that name, or else
+/// the Windows script's Python.
+fn locate(path: &OsStr) -> Option<Launch> {
+    find_program("az", path)
+        .map(|program| Launch {
+            program,
+            before: Vec::new(),
+        })
+        .or_else(|| scripted(path))
 }
 
 /// The `az` on `PATH`.
 pub fn find() -> Result<Launch, Error> {
     std::env::var_os("PATH")
-        .and_then(|path| locate(&path, cfg!(windows)))
+        .and_then(|path| locate(&path))
         .ok_or(Error::Missing(Kind::AzureDevOps))
 }
 
@@ -161,7 +147,7 @@ fn reason(errors: &str) -> String {
 
 /// Whether what went wrong is that nobody is signed in, or no longer is.
 fn signed_out(errors: &str) -> bool {
-    ["az login", "AADSTS", "Unauthorized(", "TF400813"]
+    ["az login", "AADSTS", "Unauthorized("]
         .iter()
         .any(|sign| errors.contains(sign))
 }
@@ -353,7 +339,7 @@ mod tests {
             before: Vec::new(),
         };
         let command = command(&launch, &[]);
-        assert_eq!(command.get_current_dir(), Some(Path::new("/")));
+        assert_eq!(command.get_current_dir(), Some(std::path::Path::new("/")));
     }
 
     #[test]
@@ -404,7 +390,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("az-{}", std::process::id()));
         let scripts = folder.join("wbin");
         std::fs::create_dir_all(&scripts).expect("folders");
-        let write = |path: PathBuf, mode: u32| {
+        let write = |path: std::path::PathBuf, mode: u32| {
             std::fs::write(&path, "").expect("written");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
                 .expect("mode");
@@ -412,14 +398,14 @@ mod tests {
         write(scripts.join("az.cmd"), 0o644);
         write(folder.join("python.exe"), 0o644);
         let path = std::env::join_paths([&scripts]).expect("a path");
-        // Without the script's extension there is nothing to run directly.
-        assert_eq!(locate(&path, false), None);
-        let windows = locate(&path, true).expect("found");
+        // As on Windows: a script, and Python one folder up.
+        let windows = locate(&path).expect("found");
         assert_eq!(windows.program, folder.join("python.exe"));
         assert_eq!(windows.before, ["-X", "utf8", "-IBm", "azure.cli"]);
+        // A program of the name is run as it is.
         write(scripts.join("az"), 0o755);
         assert_eq!(
-            locate(&path, false).map(|launch| launch.program),
+            locate(&path).map(|launch| launch.program),
             Some(scripts.join("az"))
         );
         let _ = std::fs::remove_dir_all(folder);

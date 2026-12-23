@@ -68,12 +68,16 @@ pub(super) struct Reviewer {
     display_name: Option<String>,
     #[serde(default)]
     pub(super) vote: i64,
-    /// A group, whose members' votes are listed by themselves.
     #[serde(default)]
     is_container: bool,
 }
 
 impl Reviewer {
+    /// A group, whose members' votes are listed by themselves.
+    pub(super) fn is_group(&self) -> bool {
+        self.is_container
+    }
+
     pub(super) fn who(&self) -> String {
         printable(self.display_name.as_deref().unwrap_or("ghost").as_bytes())
     }
@@ -441,7 +445,12 @@ impl Said {
                 }));
             return;
         };
-        let Some(number) = thread.id.checked_mul(IN_THREAD) else {
+        // A number too large to hold with its comments' is not one.
+        let Some(number) = thread
+            .id
+            .checked_mul(IN_THREAD)
+            .filter(|number| number.checked_add(IN_THREAD).is_some())
+        else {
             return;
         };
         let started = number + first.id;
@@ -472,7 +481,7 @@ impl Said {
 fn verdicts(reviewers: &[Reviewer]) -> BTreeMap<String, Verdict> {
     reviewers
         .iter()
-        .filter(|one| !one.is_container)
+        .filter(|one| !one.is_group())
         .filter_map(|one| {
             let verdict = match one.vote {
                 1.. => Verdict::Approved,
