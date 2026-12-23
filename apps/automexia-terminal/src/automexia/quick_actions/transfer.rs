@@ -8,7 +8,7 @@ use std::{
 };
 
 use automexia_command_productivity::actions::{
-    validate_quick_actions, ActionProvenance, ActionScope, QuickAction,
+    validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate, QuickAction,
     QuickActionDocument, RiskClass, WorkingDirectoryPolicy, MAX_SOURCE_BYTES,
     QUICK_ACTION_SCHEMA_VERSION,
 };
@@ -44,6 +44,9 @@ pub struct ExportPreview {
     pub exported_actions: usize,
     pub excluded_session_or_builtin: usize,
     pub excluded_machine_paths: usize,
+    /// Shortcuts to a host saved in the SSH manager. The host is named by an
+    /// identifier only this computer's manager knows, so it is left out.
+    pub excluded_saved_hosts: usize,
     pub source_revision: u64,
     pub source_digest: String,
     pub encoded_bytes: usize,
@@ -190,6 +193,7 @@ pub fn preview_export(
     let mut actions = Vec::new();
     let mut excluded_scope = 0;
     let mut excluded_paths = 0;
+    let mut excluded_hosts = 0;
     for action in &snapshot.actions().document().actions {
         if !matches!(
             action.scope,
@@ -208,6 +212,10 @@ pub fn preview_export(
             excluded_paths += 1;
             continue;
         }
+        if !include_machine_paths && names_saved_host(action) {
+            excluded_hosts += 1;
+            continue;
+        }
         actions.push(action.clone());
     }
     let digest = action_payload_digest(&actions)?;
@@ -223,6 +231,7 @@ pub fn preview_export(
         exported_actions: document.actions.len(),
         excluded_session_or_builtin: excluded_scope,
         excluded_machine_paths: excluded_paths,
+        excluded_saved_hosts: excluded_hosts,
         source_revision: snapshot.revision(),
         source_digest: digest,
         encoded_bytes: encoded.len(),
@@ -296,10 +305,20 @@ pub fn preview_import(
             !matches!(
                 action.working_directory_policy,
                 WorkingDirectoryPolicy::Fixed { .. }
-            )
+            ) && !names_saved_host(action)
         }),
     };
     Ok((document, preview))
+}
+
+/// Whether an action points at one host saved in this computer's SSH manager.
+/// The identifier means nothing on another computer, so such a shortcut is not
+/// shared unless the person asks for machine-specific actions.
+fn names_saved_host(action: &QuickAction) -> bool {
+    matches!(
+        action.template,
+        ActionTemplate::SshHost { host: Some(_), .. }
+    )
 }
 
 pub fn apply_import(
@@ -359,7 +378,7 @@ fn validate_transfer(
             matches!(
                 action.working_directory_policy,
                 WorkingDirectoryPolicy::Fixed { .. }
-            )
+            ) || names_saved_host(action)
         })
     {
         return Err(TransferError::MachinePathDenied);

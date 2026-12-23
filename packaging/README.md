@@ -18,6 +18,10 @@ and controlled Windows trust evidence are added only after that package
 allowlist passes. See `docs/RELEASE-TRUST.md` for signing backends and operator
 verification.
 
+`install/` holds the one-line installers for published releases, and
+`tools/ci/package_channels.py` renders the package-manager manifests; see
+[package channels](../docs/PACKAGE-CHANNELS.md).
+
 `cargo xtask package --check` validates metadata without mutating the tree.
 `cargo xtask package --target <triple>` builds the requested release binary.
 Every package contains `automexia`, the synchronous `amx` launcher, and

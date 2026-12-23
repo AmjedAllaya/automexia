@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_provider_quick_actions_cp4 as policy
+from source_map import logical
 
 
 class CP4ContractTests(unittest.TestCase):
@@ -58,7 +59,7 @@ class CP4ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.as_posix().endswith("quick_actions/providers.rs"):
+            if logical(path).as_posix().endswith("quick_actions/providers.rs"):
                 source += '\nfn widened() { std::process::Command::new("aws"); }\n'
             return source
 
@@ -72,7 +73,7 @@ class CP4ContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    if path.name == "command_palette.rs":
+                    if logical(path).name == "command_palette.rs":
                         source = source.replace(token, "BRAND_CYAN")
                     return source
 
@@ -85,7 +86,7 @@ class CP4ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "worker.rs":
+            if logical(path).name == "worker.rs":
                 source += "\nuse automexia_devops_aws::build_provider_quick_action;\n"
             return source
 
@@ -98,7 +99,7 @@ class CP4ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "action_surface.rs":
+            if logical(path).name == "action_surface.rs":
                 source = source.replace("provider_action_publication", "removed_bridge")
             return source
 
@@ -109,7 +110,7 @@ class CP4ContractTests(unittest.TestCase):
         def missing_final_sync(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
             target = "self.sync_provider_actions_for_current_route()"
-            if path.name == "action_surface.rs":
+            if logical(path).name == "action_surface.rs":
                 index = source.rfind(target)
                 source = source[:index] + "None" + source[index + len(target):]
             return source
@@ -124,7 +125,7 @@ class CP4ContractTests(unittest.TestCase):
 
         def missing_open_sync_with_decoy(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "action_surface.rs":
+            if logical(path).name == "action_surface.rs":
                 source = source.replace(
                     "self.sync_provider_actions_for_current_route()", "None", 1
                 )
@@ -145,7 +146,7 @@ class CP4ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "action_surface.rs":
+            if logical(path).name == "action_surface.rs":
                 source = source.replace(f"fn {target}(", "fn removed_cp4_test(")
             return source
 

@@ -580,6 +580,27 @@ __automexia_capture_status() {
   return "$__automexia_command_status"
 }
 
+# Readline measures the prompt in the shell's character set, but the terminal
+# always reads UTF-8. Outside a UTF-8 locale it would count the lambda's two
+# bytes as two columns and redraw a long command line over its first row. There,
+# hide the first byte from the count: the terminal receives the same bytes. Only
+# Automexia's own lambda is rewritten, whatever a user or tool added around it.
+__automexia_fit_prompt_glyph() {
+  # A three-byte UTF-8 character has length one only in a UTF-8 locale.
+  local probe=$'\xE2\x82\xAC' color='\[\e[38;2;97;231;255m' from to swap
+  from=$color'\]'$'\xCE\xBB' to=$color$'\xCE''\]'$'\xBB'
+  if (( ${#probe} == 1 )); then
+    swap=$from from=$to to=$swap
+  fi
+  # Nearly every prompt already has the right form and pays no locale switch.
+  [[ ${PS1-} != *"$to"* ]] || return 0
+  # Match bytes: the split form is not valid UTF-8.
+  local LC_ALL=C
+  if [[ ${PS1-} == *"$from"* ]]; then
+    PS1=${PS1%%"$from"*}$to${PS1#*"$from"}
+  fi
+}
+
 __automexia_pre_prompt() {
   # User prompt hooks may succeed after a failed command. Retain the command
   # status captured before those hooks, and consume it once per prompt.
@@ -609,6 +630,7 @@ __automexia_pre_prompt() {
   __automexia_print_colored_path "$PWD"
   printf '\n'
   printf '\e]133;P;k=c;aid=%s\a' "$__automexia_prompt_generation"
+  __automexia_fit_prompt_glyph
   return "$status"
 }
 

@@ -54,6 +54,44 @@ integration boundaries; these tests do not certify arbitrary external handlers.
 No automatic migration or new preference store is needed; reverting this
 increment restores earlier keyboard behavior without changing saved data.
 
+## Amendment: file positions (2026-12)
+
+Compiler and test output names positions (`path:line`, `path(line,column)`).
+`Open` treated them as unknown URL schemes and did nothing. They are now parsed
+before any scheme handling and can only reach an editor:
+
+- The platform handler is never used for a position. It cannot take a line number
+  and it would execute a script that the output names.
+- Only an existing regular file on this computer is opened. Remote scopes and
+  paths on other computers are refused before any filesystem call, because
+  reading a network share can send it the user's Windows credentials.
+- The default editor is the `amx edit` preference (ADR 0066). A custom editor is
+  `open-file` under `[hints]` in `config.toml`, which already carries authority to
+  run hint commands. ADR 0066 keeps `amx edit` free of command templates.
+- Programs receive exact arguments. Failures show fixed text, so no path or
+  terminal output reaches a diagnostic.
+
+Mouse hit testing now reads the whole soft-wrapped line by cells. It counted
+bytes of one row before, which missed clicks after multi-byte glyphs.
+
+## Amendment: opening never runs a program (2026-12)
+
+A plain path or `file://` link went to the platform handler, which runs a `.bat`,
+`.exe`, `.command` or associated script, searches `PATH` for a bare name such as
+`calc.exe` when the file is missing, and reads network shares.
+
+- Only folders and a fixed list of document types reach the platform handler.
+  A list of allowed types was chosen over a list of dangerous ones, which differs
+  per system and grows with every installed interpreter.
+- Every other existing file opens in the editor, at its first line. With file
+  opening disabled, its folder is shown.
+- A missing name is reported and never passed on.
+- A symbolic link must be a document by its own name and by its target's.
+
+The tradeoff: a type that is safe but unlisted, such as a `.csv` file or an
+archive, now opens in the editor instead of its usual application. Custom hint
+`command` rules are the user's own programs and are unchanged.
+
 ## Primary references
 
 - [OSC 8 specification](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda): explicit URI and anchor identity, file authority semantics.

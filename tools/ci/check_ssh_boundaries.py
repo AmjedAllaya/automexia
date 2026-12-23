@@ -12,8 +12,9 @@ from pathlib import Path
 import re
 import sys
 import tomllib
+from source_map import SourceTree, logical_path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 PACKAGE = 'automexia-ssh-integration'
 PROTOCOL_PACKAGE = 'automexia-terminal-protocol'
 MAX_SOURCE_FILES = 64
@@ -141,7 +142,7 @@ def validate_repository(root: Path = ROOT) -> dict[str, int]:
         if forbidden.search(s):
             raise ValueError('unexpected effect/code-inclusion sentinel in ' + str(p.relative_to(root)))
         for include in re.findall(r'include_str!\s*\((.*?)\)', s, re.S):
-            owner = (p.relative_to(crate / 'src').as_posix(), include.strip())
+            owner = (logical_path(root, p).relative_to(crate / 'src').as_posix(), include.strip())
             if owner not in resources:
                 raise ValueError('unexpected embedded SSH source owner')
             included.append(owner)

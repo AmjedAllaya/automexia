@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 use crate::automexia::marketplace::MarketItem;
+use crate::automexia::whats_new::NoteLine;
 pub use crate::bindings::shortcut::PaletteAction;
 use crate::bindings::shortcut::{legacy_binding_target, palette_binding_target};
 use crate::renderer::responsive::{elide_end, elide_start, Viewport};
@@ -301,6 +302,7 @@ enum CommandIcon {
     Image,
     History,
     WorkspaceRestore,
+    Update,
     HistoryNext,
     CommandActions,
     ClearScreen,
@@ -450,6 +452,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         ToggleFullscreen => RowPresentation {
             icon: CommandIcon::Fullscreen,
             accent: UiAccent::Blue,
+        },
+        CheckForUpdates => RowPresentation {
+            icon: CommandIcon::Update,
+            accent: UiAccent::Success,
         },
         OpenThemeGallery => RowPresentation {
             icon: CommandIcon::ThemeGallery,
@@ -690,6 +696,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::OpenSettings,
     },
     Command {
+        title: "Update Automexia",
+        shortcut: "Enter",
+        action: PaletteAction::CheckForUpdates,
+    },
+    Command {
         title: "Edit Configuration File",
         shortcut: SHORTCUT_SETTINGS,
         action: PaletteAction::ConfigEditor,
@@ -850,6 +861,8 @@ enum PaletteMode {
         notice: &'static str,
     },
     Fonts(Vec<String>),
+    /// What changed, one row per line. There is nothing to choose.
+    WhatsNew(Vec<NoteLine>),
     Market(Vec<MarketItem>),
     QuickActions {
         items: Vec<QuickActionListItem>,
@@ -886,6 +899,10 @@ enum PaletteRow<'a> {
     Font {
         family: &'a str,
     },
+    Note {
+        text: &'a str,
+        heading: bool,
+    },
     Market {
         id: &'a str,
         name: &'a str,
@@ -920,6 +937,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(None) => "Back to categories",
             PaletteRow::Command { title, .. } => title,
             PaletteRow::Font { family } => family,
+            PaletteRow::Note { text, .. } => text,
             PaletteRow::Market { name, .. } => name,
             PaletteRow::QuickAction { item } => &item.name,
             PaletteRow::QuickActionNotice { message } => message,
@@ -937,7 +955,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(Some(_)) => "Enter ›",
             PaletteRow::Navigation(None) => "Alt+Left",
             PaletteRow::Command { shortcut, .. } => shortcut,
-            PaletteRow::Font { .. } => "",
+            PaletteRow::Font { .. } | PaletteRow::Note { .. } => "",
             PaletteRow::Market {
                 installed: true, ..
             } => "Remove",
@@ -961,6 +979,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(_) => None,
             PaletteRow::Command { action, .. } => Some(action),
             PaletteRow::Font { .. }
+            | PaletteRow::Note { .. }
             | PaletteRow::Market { .. }
             | PaletteRow::QuickAction { .. }
             | PaletteRow::QuickActionNotice { .. }
@@ -988,6 +1007,11 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::Font,
                 accent: UiAccent::Purple,
             },
+            // Only a heading draws it.
+            PaletteRow::Note { .. } => RowPresentation {
+                icon: CommandIcon::Update,
+                accent: UiAccent::Success,
+            },
             PaletteRow::Market {
                 installed: true, ..
             } => RowPresentation {
@@ -1000,7 +1024,9 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::Extension,
                 accent: UiAccent::Cyan,
             },
-            PaletteRow::QuickAction { item } if item.provider_context => {
+            PaletteRow::QuickAction { item }
+                if item.provider_context || item.ssh_host =>
+            {
                 RowPresentation {
                     icon: CommandIcon::Connections,
                     accent: UiAccent::Cyan,
@@ -1528,6 +1554,14 @@ fn draw_command_icon(
             canvas.line(1.0, 12.0, 7.0, 12.0);
             canvas.chevron_left(1.0, 12.0, 2.0);
         }
+        CommandIcon::Update => {
+            canvas.line(11.0, 2.5, 11.0, 13.0);
+            canvas.line(7.0, 9.5, 11.0, 13.5);
+            canvas.line(15.0, 9.5, 11.0, 13.5);
+            canvas.line(3.0, 13.0, 3.0, 19.0);
+            canvas.line(3.0, 19.0, 19.0, 19.0);
+            canvas.line(19.0, 13.0, 19.0, 19.0);
+        }
         CommandIcon::ClearScreen => {
             canvas.outline(2.0, 3.0, 18.0, 14.0, 2.5);
             canvas.line(7.0, 19.5, 15.0, 19.5);
@@ -1670,6 +1704,8 @@ pub struct CommandPalette {
     pub selected_index: usize,
     scroll_offset: usize,
     pub has_adaptive_theme: bool,
+    /// Whether this run can update at all.
+    pub offers_updates: bool,
     /// Effective labels built at construction/reload, never on the input path.
     /// The immutable typed registry and legacy adapter remain the only owners.
     registry_shortcuts: Vec<(PaletteAction, String)>,
@@ -1705,6 +1741,7 @@ impl Default for CommandPalette {
             selected_index: 0,
             scroll_offset: 0,
             has_adaptive_theme: false,
+            offers_updates: crate::automexia::update_background::switched_on(),
             registry_shortcuts: Vec::new(),
             shortcut_editor: None,
             shortcut_change: None,
@@ -1952,6 +1989,16 @@ impl CommandPalette {
         self.caret_blink_start = Instant::now();
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
+    }
+
+    /// Show what changed in place of the commands. Escape and Enter close it.
+    pub fn enter_whats_new_mode(&mut self, lines: Vec<NoteLine>) {
+        self.enter_fonts_mode(Vec::new());
+        self.mode = PaletteMode::WhatsNew(lines);
+    }
+
+    pub fn is_whats_new(&self) -> bool {
+        matches!(self.mode, PaletteMode::WhatsNew(_))
     }
 
     pub fn enter_market_mode(&mut self, items: Vec<MarketItem>) {
@@ -2263,10 +2310,11 @@ impl CommandPalette {
                 PaletteMode::QuickActions { .. } => "Quick Actions",
                 PaletteMode::QuickActionReview(_) => "Review Quick Action",
                 PaletteMode::QuickActionPlaceholder { prompt } => prompt.as_str(),
+                PaletteMode::WhatsNew(_) => "What's new",
                 _ => "Items",
             } };
             let count = self.filtered_rows().len();
-            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. }) {
+            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::WhatsNew(_)) {
                 self.filtered_rows().get(self.selected_index).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
             } else { String::new() };
             format!("{scope}; {count} results; selected {}; {selected}; query focused; Enter opens; Alt+Left or empty-query Backspace back; Escape back or closes root", if count == 0 { 0 } else { self.selected_index.min(count - 1) + 1 })
@@ -2300,11 +2348,20 @@ impl CommandPalette {
             return surface;
         }
         let mut input = Node::new(Role::SearchInput);
-        input.set_label("Search commands");
+        let (label, description) = if self.is_whats_new() {
+            (
+                "Search what's new",
+                "Type to search. Arrows scroll; Enter or Escape closes.",
+            )
+        } else {
+            (
+                "Search commands",
+                "Type to search. Arrows choose; Enter opens; Escape goes back.",
+            )
+        };
+        input.set_label(label);
         input.set_value(sanitize_accessible_text(&self.query));
-        input.set_description(
-            "Type to search. Arrows choose; Enter opens; Escape goes back.",
-        );
+        input.set_description(description);
         if let Some(bounds) = physical_bounds(
             [
                 x + PALETTE_PADDING,
@@ -2473,6 +2530,7 @@ impl CommandPalette {
         self.enabled
             && match self.mode {
                 PaletteMode::Commands => self.category.is_some(),
+                PaletteMode::WhatsNew(_) => false,
                 _ => true,
             }
     }
@@ -2605,6 +2663,7 @@ impl CommandPalette {
                 PaletteRow::ActionControl { .. } => None,
                 PaletteRow::Navigation(_) => None,
                 PaletteRow::Command { .. }
+                | PaletteRow::Note { .. }
                 | PaletteRow::Market { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
@@ -2625,6 +2684,7 @@ impl CommandPalette {
                 PaletteRow::Navigation(_) => None,
                 PaletteRow::Command { .. }
                 | PaletteRow::Font { .. }
+                | PaletteRow::Note { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
                 | PaletteRow::PlaceholderContinue(_)
@@ -2685,6 +2745,7 @@ impl CommandPalette {
                         .collect();
                 }
                 let has_adaptive = self.has_adaptive_theme;
+                let updates = self.offers_updates;
                 COMMANDS
                     .iter()
                     .filter(|cmd| {
@@ -2697,6 +2758,9 @@ impl CommandPalette {
                         }
                         if cmd.action == PaletteAction::ToggleAppearanceTheme {
                             return has_adaptive;
+                        }
+                        if cmd.action == PaletteAction::CheckForUpdates {
+                            return updates;
                         }
                         true
                     })
@@ -2721,6 +2785,20 @@ impl CommandPalette {
                 .filter_map(|family| {
                     let score = score(family)?;
                     Some((score, PaletteRow::Font { family }))
+                })
+                .collect(),
+            PaletteMode::WhatsNew(lines) => lines
+                .iter()
+                .filter_map(|line| {
+                    // A search keeps the lines in the order they are read.
+                    score(&line.text)?;
+                    Some((
+                        0,
+                        PaletteRow::Note {
+                            text: &line.text,
+                            heading: line.heading,
+                        },
+                    ))
                 })
                 .collect(),
             PaletteMode::Market(items) => items
@@ -3236,6 +3314,7 @@ impl CommandPalette {
                 .map_or("Search all commands…", Category::title),
             PaletteMode::LastCommandActions { .. } => "Last-command actions",
             PaletteMode::Fonts(_) => "Type a font name...",
+            PaletteMode::WhatsNew(_) => "Search what's new...",
             PaletteMode::Market(_) => "Search extensions...",
             PaletteMode::QuickActions { .. } => "Search Quick Actions...",
             PaletteMode::QuickActionPlaceholder { ref prompt } => prompt,
@@ -3362,18 +3441,21 @@ impl CommandPalette {
             } else {
                 theme.background
             };
-            draw_command_icon(
-                sugarloaf,
-                presentation.icon,
-                icon_x,
-                icon_y,
-                presentation.accent.color(theme),
-                row_fill_color,
-            );
+            let heading = matches!(row, PaletteRow::Note { heading: true, .. });
+            if heading || !matches!(row, PaletteRow::Note { .. }) {
+                draw_command_icon(
+                    sugarloaf,
+                    presentation.icon,
+                    icon_x,
+                    icon_y,
+                    presentation.accent.color(theme),
+                    row_fill_color,
+                );
+            }
 
             let result_opts = DrawOpts {
                 font_size: RESULT_FONT_SIZE,
-                color: color_u8(if is_selected {
+                color: color_u8(if is_selected || heading {
                     theme.text
                 } else {
                     theme.muted_text
@@ -3548,6 +3630,8 @@ impl CommandPalette {
                 "Tab / Arrows: choose | Enter: open | F2: shortcut | Esc / Backspace / Alt+Left: back"
             } else if self.is_action_text() || self.is_action_placeholder() {
                 "Enter: continue | Esc / Alt+Left: back"
+            } else if self.is_whats_new() {
+                "Arrows: scroll | Enter / Esc: close"
             } else {
                 "Tab / Arrows: choose | Enter: select | Esc / Backspace / Alt+Left: back"
             },
@@ -4082,6 +4166,66 @@ mod tests {
     }
 
     #[test]
+    fn what_is_new_is_a_list_to_read_that_escape_closes() {
+        use rio_window::keyboard::{Key, ModifiersState, NamedKey};
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        let line = |text: &str, heading| NoteLine {
+            text: text.to_owned(),
+            heading,
+        };
+        palette.enter_whats_new_mode(vec![
+            line("Automexia 1.2.3", true),
+            line("Quicker starts.", false),
+            line("• Adds two themes.", false),
+        ]);
+        let titles = |palette: &CommandPalette| -> Vec<String> {
+            palette
+                .filtered_rows()
+                .iter()
+                .map(|(_, row)| row.title().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            titles(&palette),
+            ["Automexia 1.2.3", "Quicker starts.", "• Adds two themes."]
+        );
+        assert!(palette
+            .filtered_rows()
+            .iter()
+            .all(|(_, row)| { row.action().is_none() && row.shortcut().is_empty() }));
+        // A search keeps what matches in the order it is read.
+        palette.set_query("s".into());
+        assert_eq!(titles(&palette), ["Quicker starts.", "• Adds two themes."]);
+        palette.set_query(String::new());
+        // Nothing is above it: going back closes it, as Escape does.
+        assert!(!palette.can_go_back());
+        assert!(palette.handle_navigation_key(
+            &Key::Named(NamedKey::Backspace),
+            ModifiersState::empty(),
+            false
+        ));
+        assert!(!palette.is_enabled());
+        palette.set_enabled(true);
+        assert!(!palette.is_whats_new());
+    }
+
+    #[test]
+    fn the_update_command_is_listed_only_when_this_run_can_update() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        for offered in [false, true] {
+            palette.offers_updates = offered;
+            palette.set_query("Update Automexia".into());
+            let listed = palette
+                .filtered_rows()
+                .iter()
+                .any(|(_, row)| row.action() == Some(PaletteAction::CheckForUpdates));
+            assert_eq!(listed, offered);
+        }
+    }
+
+    #[test]
     fn palette_shortcuts_are_complete_and_unique() {
         let mut shortcuts = std::collections::HashMap::new();
         for command in COMMANDS {
@@ -4100,6 +4244,7 @@ mod tests {
                         | PaletteAction::OpenThemeGallery
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
+                        | PaletteAction::CheckForUpdates
                 ));
                 continue;
             }
