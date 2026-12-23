@@ -364,6 +364,21 @@ fn review(criterion: &mut Criterion) {
         bencher.iter(|| render(black_box(&mut deploying), 120, 40, 1_798_100_000));
     });
 
+    let mut searched = Model::default();
+    searched.beside.hits = vec![
+        automexia_review::search::Hit {
+            place: automexia_review::search::Place::Commit,
+            key: "c0ffee0".to_owned(),
+            title: "Refresh the token before it ends".to_owned(),
+            about: "c0ffee0 · dana · 2026-12-23".to_owned(),
+        };
+        30
+    ];
+    searched.query = Some("token".to_owned());
+    criterion.bench_function("draw_30_search_hits", |bencher| {
+        bencher.iter(|| render(black_box(&mut searched), 120, 40, 0));
+    });
+
     let mut model = Model::default();
     model.show_pull(long.clone());
     for (name, mode) in [("draw_brief", Mode::Brief), ("draw_change", Mode::Reading)] {

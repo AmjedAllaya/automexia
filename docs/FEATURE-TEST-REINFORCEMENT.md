@@ -1695,7 +1695,9 @@ option, and a refusal from Git leaves the clone as it was. A key on an added
 line is named by file and line and never repeated, and a security check that
 is off, refused or garbled is reported as not run, never as clean. A
 deployment is decided only after `y`, for the one environment shown, and only
-one the person may approve is offered where the service says so. A real
+one the person may approve is offered where the service says so. A search
+reads commits, records and chats as hostile text too, follows no link out of
+the records folder, and reaches no chat while that extension is off. A real
 account, Windows
 consoles and macOS terminals remain external evidence.
 

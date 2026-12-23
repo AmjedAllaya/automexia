@@ -13,6 +13,7 @@ use clap::Parser;
 use crate::accounts::{Installed, NONE_FOUND};
 use crate::forge::Source;
 use crate::screen::{self, model::Model, view};
+use crate::search::Chats;
 use crate::suggest::{Files, Suggestions};
 use crate::trial::Trials;
 
@@ -37,6 +38,8 @@ pub struct HostFacts {
     pub trials: fn() -> Option<PathBuf>,
     /// How private files are handled.
     pub files: Files,
+    /// The saved chats, for the screen's search.
+    pub chats: Chats,
 }
 
 /// List the pull requests and merge requests waiting for your review, yours
@@ -130,8 +133,13 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
     }
     let drafts = (host.drafts)().map(|folder| Suggestions::new(folder, host.files));
     let trials = (host.trials)().map(|folder| Trials::new(folder, host.files));
-    screen::run(|| installed.accounts(open), drafts, trials)
-        .map_err(|error| format!("The screen stopped: {error}"))
+    screen::run(
+        || installed.accounts(open),
+        drafts,
+        trials,
+        Some(host.chats),
+    )
+    .map_err(|error| format!("The screen stopped: {error}"))
 }
 
 #[cfg(test)]
@@ -146,6 +154,10 @@ mod tests {
             drafts: || None,
             trials: || None,
             files: crate::fixtures::files(),
+            chats: Chats {
+                search: |_| Vec::new(),
+                read: |_| Ok(Vec::new()),
+            },
         }
     }
 

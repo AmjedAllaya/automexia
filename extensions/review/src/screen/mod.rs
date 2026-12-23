@@ -5,6 +5,7 @@ mod compose;
 pub mod content;
 pub mod deploys;
 pub mod drafted;
+pub mod found;
 pub mod model;
 pub mod steps;
 pub mod trying;
@@ -13,6 +14,8 @@ pub mod work;
 
 #[cfg(test)]
 mod deploy_tests;
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -31,6 +34,7 @@ use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::issues::Issue;
 use crate::merge::{Merged, Method};
+use crate::search::{self, Chats};
 use crate::suggest::Suggestions;
 use crate::trial::{self, Outcome, Trials};
 use crate::{inbox, issues, pull, submit};
@@ -340,6 +344,23 @@ fn decide(
     Ok(())
 }
 
+/// Search the services, and this folder and the saved chats. What is found
+/// here is shown even when no service answers.
+fn look(model: &mut Model, sources: &[Source], query: &str) -> Result<(), Error> {
+    let hits = search::everywhere(model.work.here.as_deref(), model.beside.chats, query);
+    let found = match inbox::search(sources, query) {
+        Ok(found) => found,
+        Err(error) if !hits.is_empty() => inbox::Inbox {
+            problems: vec![error.to_string()],
+            ..inbox::Inbox::default()
+        },
+        Err(error) => return Err(error),
+    };
+    model.beside.hits = hits;
+    model.show_results(query, found);
+    Ok(())
+}
+
 /// Do what a key asked for. A failure is shown and changes nothing else.
 pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
@@ -348,9 +369,14 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Reload => inbox::load(sources).map(|found| model.show_inbox(found)),
         Effect::Search { query } => match inbox::reference(query) {
             Some(named) => open_named(model, sources, &named),
-            None => inbox::search(sources, query)
-                .map(|found| model.show_results(query, found)),
+            None => look(model, sources, query),
         },
+        Effect::ReadHit { hit } => {
+            let here = model.work.here.as_deref();
+            search::read(here, model.beside.chats, hit)
+                .map_err(Error::Refused)
+                .map(|lines| model.show_hit(hit.clone(), lines))
+        }
         Effect::Open {
             account,
             repository,
@@ -408,9 +434,11 @@ pub fn run(
     connect: impl FnOnce() -> Vec<Source>,
     drafts: Option<Suggestions>,
     trials: Option<Trials>,
+    chats: Option<Chats>,
 ) -> io::Result<()> {
     let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
+    model.beside.chats = chats;
     let here = std::env::current_dir().ok();
     model.work.here.clone_from(&here);
     let mut trials = Trier::new(trials, here, &mut model);
