@@ -161,7 +161,7 @@ Served by the Git screen extension, which parses its own arguments. See the
 
 | Command | Behavior |
 |---|---|
-| `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull, fetch, rebase, cherry-pick, stashes, history search, branches, conflicts and undo. Without a terminal it prints the plain summary instead. |
+| `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull, fetch, rebase, cherry-pick, stashes, blame, history search, branches, conflicts and undo. Without a terminal it prints the plain summary instead. |
 | `automexia git --plain [<FOLDER>]` | Print the branch, warnings and changed files, then exit. |
 | `automexia git --wait [<FOLDER>]` | As the first form, but if the screen cannot open, show why and wait for `Enter`. The `Ctrl+Shift+G` shortcut uses it for the tab it opens. |
 

@@ -1,6 +1,7 @@
 //! The keyboard screen: the session that carries out what the keys ask for,
 //! and the loop that draws it.
 
+pub mod blame;
 pub mod branches;
 mod branches_view;
 pub mod editor;
@@ -13,6 +14,8 @@ mod sync_steps;
 pub mod terminal;
 pub mod view;
 
+#[cfg(test)]
+mod blame_tests;
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
@@ -35,6 +38,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::actions::{self, Failure};
+use crate::blame as annotate;
 use crate::branches as branch;
 use crate::command::HostFacts;
 use crate::conflict::{self, Conflicted, Side};
@@ -46,6 +50,7 @@ use crate::status::{RepoPath, Status};
 use crate::undo::{self, Journal, Step, Way};
 use crate::{checks, pick, text};
 
+use blame::{Asked, Shown};
 use keys::Parser;
 use model::{Effect, Focus, Mode, Model, Section, TextArea, View};
 use terminal::{while_shielded, Terminal};
@@ -429,6 +434,7 @@ impl<'host> Session<'host> {
                 "Taken off the list. z puts it back.".to_owned()
             }
             Effect::CherryPick(commit) => self.copy(&commit, terminal)?,
+            Effect::Blame(asked) => return self.blame(asked).map(|()| None),
             Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
             Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
             Effect::Integrate { merge } => self.integrate(merge, terminal)?,
@@ -495,6 +501,38 @@ impl<'host> Session<'host> {
             }
         }
         Ok(said)
+    }
+
+    fn blame(&mut self, asked: Asked) -> Result<(), Failure> {
+        let found = match asked {
+            Asked::File { path, deleted } => {
+                annotate::read(&self.git, &path, deleted.then_some("HEAD"))?
+            }
+            Asked::Commit { hash, merge, index } => {
+                let files = annotate::changed_files(&self.git, &hash, merge)?;
+                let path = files
+                    .get(index)
+                    .ok_or_else(|| Failure("That commit changed no file.".to_owned()))?;
+                annotate::read(&self.git, path, Some(&hash))?
+            }
+        };
+        // Start where the change that was being read is.
+        let at = if self.model.view == View::Changes {
+            let shown = if self.model.focus == Focus::Diff {
+                self.model.line
+            } else {
+                self.model.diff.first_change()
+            };
+            self.model.diff.file_line(shown) as usize
+        } else {
+            1
+        };
+        let last = found.lines.len().saturating_sub(1);
+        self.model.mode = Mode::Blame(Box::new(Shown {
+            selected: at.saturating_sub(1).min(last),
+            blame: found,
+        }));
+        Ok(())
     }
 
     fn forget_stored(&mut self) -> Result<String, Failure> {
