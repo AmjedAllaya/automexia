@@ -305,7 +305,7 @@ fn anchor(file: &ChangedFile, line: &PatchLine) -> Option<Anchor> {
 }
 
 /// Every line of `path` that can be commented on.
-fn anchors(pull: &PullRequest, path: &str) -> Vec<Anchor> {
+pub fn anchors(pull: &PullRequest, path: &str) -> Vec<Anchor> {
     pull.files
         .iter()
         .find(|file| file.path == path)
@@ -361,10 +361,12 @@ fn under(lines: &mut Lines, shown: Vec<Line>, what: &Under) {
     lines.extend(shown.into_iter().map(|one| (one, what.clone())));
 }
 
-/// Your words that are not sent, drawn apart from what others wrote.
-fn unsent(body: &str, lead: &str, columns: usize) -> Vec<Line> {
+const YOU_UNSENT: &str = "you, not sent";
+
+/// Words that are not sent, drawn apart from what others wrote.
+fn unsent(who: &str, body: &str, lead: &str, columns: usize) -> Vec<Line> {
     let body: Vec<String> = body.lines().map(str::to_owned).collect();
-    let mut shown = remark("you, not sent", &body, lead, columns);
+    let mut shown = remark(who, &body, lead, columns);
     if let Some(first) = shown.first_mut() {
         first
             .iter_mut()
@@ -405,7 +407,11 @@ fn conversation(
         }
     }
     if let Some(reply) = replies.get(&started.id) {
-        under(&mut lines, unsent(reply, "        ", columns), &what);
+        under(
+            &mut lines,
+            unsent(YOU_UNSENT, reply, "        ", columns),
+            &what,
+        );
     }
     lines
 }
@@ -466,7 +472,15 @@ pub fn change(
         });
         if let Some(written) = written {
             // The cursor on your own words edits them.
-            under(&mut lines, unsent(&written.body, "      ", columns), &what);
+            let who = written.drafted_by().map_or_else(
+                || YOU_UNSENT.to_owned(),
+                |by| format!("{by} drafted this, not sent"),
+            );
+            under(
+                &mut lines,
+                unsent(&who, &written.body, "      ", columns),
+                &what,
+            );
         }
     }
     // Conversations on lines that have since changed are still worth reading.

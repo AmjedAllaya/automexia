@@ -576,6 +576,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-connector"
+version = "0.0.6-alpha"
+dependencies = [
+ "automexia-chats",
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "automexia-review",
+ "clap",
+ "criterion",
+ "proptest",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "automexia-devops"
 version = "0.0.6-alpha"
 dependencies = [
@@ -811,6 +826,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
+ "tempfile",
 ]
 
 [[package]]
@@ -846,6 +862,7 @@ dependencies = [
  "automexia-chats",
  "automexia-command-productivity",
  "automexia-connectivity",
+ "automexia-connector",
  "automexia-devops",
  "automexia-devops-aws",
  "automexia-devops-azure",

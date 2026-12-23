@@ -9,7 +9,7 @@
 
 pub use automexia_chats::{ID, MANIFEST};
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use automexia_chats::command::{provider, HostFacts};
 use automexia_chats::store::Files;
@@ -19,42 +19,19 @@ use crate::automexia::{private_fs, state};
 
 /// The person's explicit choice in the extension list, or the manifest's
 /// default. A machine without a configuration directory keeps the default.
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     state::explicit_choice(&MANIFEST).unwrap_or(MANIFEST.default_enabled)
 }
 
 /// Saved chats live beside the rest of Automexia's files.
-fn folder() -> Option<PathBuf> {
+pub(super) fn folder() -> Option<PathBuf> {
     Some(rio_backend::config::product::try_config_dir_path()?.join("chats"))
 }
 
-fn ensure_folder(folder: &Path) -> Result<(), String> {
-    let failed = || format!("{} cannot be made private", folder.display());
-    if let Some(parent) = folder.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| failed())?;
-    }
-    private_fs::ensure_private_child_directory(folder).map_err(|_| failed())
-}
-
-fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    private_fs::read_bounded_regular(path, limit)
-        .ok()
-        .flatten()
-        .ok_or_else(|| format!("{} cannot be read", path.display()))
-}
-
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let failed = || format!("{} cannot be written", path.display());
-    let parent = path.parent().ok_or_else(failed)?;
-    private_fs::atomic_write_private(parent, path, bytes, usize::MAX, ".chat-")
-        .map_err(|_| failed())
-}
-
-const FILES: Files = Files {
-    ensure_folder,
-    read,
-    write,
+pub(super) const FILES: Files = Files {
+    ensure_folder: private_fs::extension_folder,
+    read: private_fs::extension_read,
+    write: private_fs::extension_write,
 };
 
 /// The extension's offer to the extension host.
@@ -82,18 +59,5 @@ mod tests {
         let names: Vec<_> = host.commands().map(|surface| surface.name).collect();
         assert_eq!(names, ["chat"]);
         assert_eq!(host.assigned_variable_names().count(), 0);
-    }
-
-    #[test]
-    fn saved_files_are_private_and_read_back() {
-        let home = tempfile::tempdir().expect("a folder");
-        let chats = home.path().join("deeper").join("chats");
-        ensure_folder(&chats).expect("made");
-        let file = chats.join("a.json");
-        write(&file, b"[]").expect("written");
-        assert_eq!(read(&file, 16).expect("read"), b"[]");
-        assert!(read(&file, 1).is_err(), "the limit holds");
-        assert!(read(&chats.join("missing.json"), 16).is_err());
-        private_fs::inspect_private_file(&file).expect("private");
     }
 }

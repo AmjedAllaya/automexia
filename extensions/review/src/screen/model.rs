@@ -2,7 +2,7 @@
 //! `Enter` on a decision of the screen that sends a review, and by `y` to a
 //! question about merging or running checks again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::model::TextArea;
@@ -12,6 +12,7 @@ use crate::inbox::{Group, Inbox, Item};
 use crate::merge::Method;
 use crate::pull::PullRequest;
 use crate::submit::{Anchor, Decision, Draft, Review};
+use crate::suggest::Suggestion;
 
 use super::actions::{Confirm, Merging};
 use super::content::{self, Under};
@@ -276,6 +277,43 @@ impl Model {
         self.drafts.get(&pull.reference())
     }
 
+    /// Add comments drafted elsewhere to the review of the pull request on
+    /// screen, and say how many were new. One on a line that already has a
+    /// comment waits until that one is sent or deleted.
+    pub fn offer(&mut self, drafted: &[Suggestion]) -> usize {
+        let Some(pull) = &self.pull else {
+            return 0;
+        };
+        let mut draft = self.drafts.remove(&pull.reference()).unwrap_or_default();
+        let mut added = 0;
+        for suggestion in drafted {
+            let remark = suggestion.remark();
+            if draft.remark_at(&remark.on).is_none() {
+                draft.remarks.push(remark);
+                added += 1;
+            }
+        }
+        // It may have been drafted before the newest commit.
+        content::follow(&mut draft, pull);
+        if !draft.is_empty() {
+            self.drafts.insert(pull.reference(), draft);
+        }
+        added
+    }
+
+    /// The drafted comments still in the review of `reference`.
+    pub fn offered(&self, reference: &str) -> BTreeSet<u64> {
+        self.drafts
+            .get(reference)
+            .map_or_else(BTreeSet::new, |draft| {
+                draft
+                    .remarks
+                    .iter()
+                    .filter_map(|remark| remark.from.as_ref().map(|origin| origin.id))
+                    .collect()
+            })
+    }
+
     /// Change the draft of the pull request on screen.
     fn edit_draft(&mut self, change: impl FnOnce(&mut Draft)) {
         let Some(key) = self.draft_key() else {
@@ -428,10 +466,17 @@ impl Model {
 
     /// Leave, unless words would be lost and this is the first time asked.
     fn quit(&mut self, asked_before: bool) -> Option<Effect> {
+        // A comment an app drafted and you did not touch is kept, not lost.
         let drafted: usize = self
             .drafts
             .values()
-            .map(|draft| draft.remarks.len() + usize::from(!draft.summary.is_empty()))
+            .map(|draft| {
+                let written = draft
+                    .remarks
+                    .iter()
+                    .filter(|remark| remark.drafted_by().is_none());
+                written.count() + usize::from(!draft.summary.is_empty())
+            })
             .sum();
         let unsent = drafted + self.replies.len();
         if unsent == 0 || asked_before {

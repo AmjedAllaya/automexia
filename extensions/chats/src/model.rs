@@ -18,6 +18,8 @@ pub enum Source {
     ChatGpt,
     Claude,
     Gemini,
+    /// An AI app that saved the chat itself, not one of the three.
+    Other,
 }
 
 impl Source {
@@ -26,6 +28,7 @@ impl Source {
             Self::ChatGpt => "ChatGPT",
             Self::Claude => "Claude",
             Self::Gemini => "Gemini",
+            Self::Other => "AI app",
         }
     }
 }
