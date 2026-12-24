@@ -1818,6 +1818,7 @@
             "extensions/git-screen/src/screen/branch_tests.rs",
             "extensions/git-screen/src/screen/conflict_tests.rs",
             "extensions/git-screen/src/conflict.rs",
+            "extensions/git-screen/src/screen/sync_tests.rs",
             "apps/automexia-terminal/tests/git_command.rs",
             "apps/automexia-terminal/src/screen/git_screen.rs"
           ],
@@ -1831,6 +1832,7 @@
             "extensions/git-screen/src/checks.rs",
             "extensions/git-screen/src/screen/keys.rs",
             "extensions/git-screen/src/property_tests.rs",
+            "extensions/git-screen/src/sync.rs",
             "docs/adr/0119-git-screen-extension.md"
           ],
           "rationale": "Repository content is hostile: typed argv without a shell, literal pathspecs, fsmonitor and external diff off for reads, defused control characters, pasted text that presses no key, and restores confined to the working files."

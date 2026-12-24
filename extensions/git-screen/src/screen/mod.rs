@@ -8,6 +8,7 @@ pub mod history;
 mod history_view;
 pub mod keys;
 pub mod model;
+mod sync_steps;
 pub mod terminal;
 pub mod view;
 
@@ -21,6 +22,8 @@ mod history_tests;
 mod journey_tests;
 #[cfg(test)]
 mod line_tests;
+#[cfg(test)]
+mod sync_tests;
 
 use std::fs;
 use std::io::{self, Write};
@@ -29,13 +32,14 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::actions::{self, Failure};
-use crate::branches::{self as branch, Branch};
+use crate::branches as branch;
 use crate::command::HostFacts;
 use crate::conflict::{self, Conflicted, Side};
 use crate::diff::{self, Diff};
 use crate::git::Git;
 use crate::history as log;
 use crate::status::{RepoPath, Status};
+use crate::sync;
 use crate::undo::{self, Journal, Step, Way};
 use crate::{checks, pick, text};
 
@@ -376,8 +380,13 @@ impl<'host> Session<'host> {
             Effect::Commit { message, amend } => {
                 self.commit(&message, amend, terminal)?
             }
-            Effect::Push => self.push(terminal)?,
+            Effect::Push => return self.push(terminal),
             Effect::Pull => self.pull(terminal)?,
+            Effect::Fetch => self.fetch(terminal)?,
+            Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
+            Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
+            Effect::Integrate { merge } => self.integrate(merge, terminal)?,
+            Effect::Replace(to) => self.replace(&to, terminal)?,
             Effect::Revert(commit) => self.revert(&commit, terminal)?,
             Effect::Switch {
                 branch: to,
@@ -389,7 +398,9 @@ impl<'host> Session<'host> {
             Effect::DeleteBranches(gone) => {
                 branch::delete(&self.git, &mut self.journal, &gone)?
             }
-            Effect::Merge(other) => self.merge(&other, terminal)?,
+            Effect::Merge(other) => {
+                self.merge(&other.name, &other.reference, terminal)?
+            }
             Effect::PreviewUndo(step) => {
                 let preview = undo::preview(&self.git, &step)?;
                 self.model
@@ -445,9 +456,16 @@ impl<'host> Session<'host> {
         operation: &str,
         terminal: &mut dyn Handover,
     ) -> Result<String, Failure> {
+        // Git forgets where a rebase started once it is done.
+        let rebased = sync::interrupted_rebase(&self.git);
         let succeeded = terminal.run(self.git.command([operation, "--continue"]))?;
         match checks::unfinished_operation(self.git.git_dir()) {
-            None if succeeded => Ok(format!("The {operation} is finished.")),
+            None if succeeded => match rebased {
+                Some((branch, previous)) => self
+                    .record_rebase(branch, previous, "its new base")
+                    .map(|_| "The rebase is finished. z takes it back.".to_owned()),
+                None => Ok(format!("The {operation} is finished.")),
+            },
             None => Err(Failure(format!("The {operation} did not go on."))),
             Some(_) => Err(Failure(format!(
                 "The {operation} stopped again. Solve what is left, then press C."
@@ -477,27 +495,6 @@ impl<'host> Session<'host> {
             return Ok(None);
         }
         Ok(Some(actions::resolve(&self.git, &path)?))
-    }
-
-    fn push(&mut self, terminal: &mut dyn Handover) -> Result<String, Failure> {
-        let command = actions::push_command(&self.git, &self.model.status)?;
-        if !terminal.run(command)? {
-            return Err(Failure(
-                "Push failed. If the remote has new commits, press p first.".to_owned(),
-            ));
-        }
-        Ok("Pushed.".to_owned())
-    }
-
-    fn pull(&mut self, terminal: &mut dyn Handover) -> Result<String, Failure> {
-        let command = actions::pull_command(&self.git, &self.model.status)?;
-        let previous = actions::head(&self.git)?;
-        if !terminal.run(command)? {
-            return Err(Failure(
-                "Pull stopped. If both sides have new commits, use git pull.".to_owned(),
-            ));
-        }
-        actions::record_pull(&self.git, &mut self.journal, previous)
     }
 
     fn begin_amend(&mut self) -> Result<(), Failure> {
@@ -543,22 +540,6 @@ impl<'host> Session<'host> {
             self.keep_draft("")?;
         }
         actions::record_commit(&self.git, &mut self.journal, pending)
-    }
-
-    fn merge(
-        &mut self,
-        other: &Branch,
-        terminal: &mut dyn Handover,
-    ) -> Result<String, Failure> {
-        let command = branch::merge_command(&self.git, other)?;
-        let previous = actions::head(&self.git)?;
-        if !terminal.run(command)? {
-            return Err(Failure(
-                "The merge stopped. Solve it in Changes, then C commits it; X aborts."
-                    .to_owned(),
-            ));
-        }
-        branch::record_merge(&self.git, &mut self.journal, previous, other)
     }
 
     fn revert(
