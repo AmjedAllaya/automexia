@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -525,6 +526,37 @@ class CollectTests(unittest.TestCase, GoldenMixin):
         self.assertEqual((replay.missing, replay.unused), ([], []))
         self.golden("state.json", train.render(state))
         self.assertEqual(state["variables"], {"AUTOMEXIA_RELEASE_TRAIN": None, "AUTOMEXIA_TRAIN_SKIP": "2027-W01"})
+
+    def test_lists_too_large_for_one_reply_are_read_in_smaller_pages(self) -> None:
+        class SmallPagesOnly:
+            """Refuses a list reply of more than 25 items, as the byte limit does to large ones."""
+
+            def __init__(self, inner):
+                self.inner, self.refused = inner, 0
+
+            def get(self, path):
+                route, _, query = path.partition("?")
+                arguments = dict(urllib.parse.parse_qsl(query))
+                if "per_page" not in arguments:
+                    return self.inner.get(path)
+                size, page = int(arguments["per_page"]), int(arguments.get("page", 1))
+                if size > 25:
+                    self.refused += 1
+                    raise audit.ResponseTooLarge("too large")
+                start = (page - 1) * size
+                arguments.update(per_page=100, page=start // 100 + 1)
+                if "/actions/workflows/" in route:
+                    del arguments["page"]
+                reply = self.inner.get(f"{route}?{urllib.parse.urlencode(arguments)}")
+                body, key = reply.body, next((key for key in ("check_runs", "workflow_runs")
+                                              if isinstance(reply.body, dict) and key in reply.body), None)
+                items = (body[key] if key else body)[start % 100: start % 100 + size]
+                return reply._replace(body={**body, key: items} if key else items)
+
+        narrow = SmallPagesOnly(audit.ReplayTransport(self.recording))
+        state = train.collect(narrow, REPOSITORY, train.parse_time(NOW), self.root, {}, lambda _: HEAD)
+        self.assertEqual(state, self.collect()[0])
+        self.assertGreater(narrow.refused, 0)
 
     def test_the_collector_only_reads(self) -> None:
         class Reads:

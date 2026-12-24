@@ -47,6 +47,8 @@ CERTIFICATE_HINT = (
     "audit again. Never turn certificate checking off to get past this"
 )
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+# Page sizes that divide one another, so a large page splits into smaller ones exactly.
+SMALLER_PAGE = {100: 50, 50: 25, 25: 5, 5: 1}
 MAX_RECORDING_BYTES = 4 * 1024 * 1024
 MAX_CODEOWNERS_BYTES = 128 * 1024
 REQUEST_TIMEOUT_SECONDS = 30
@@ -92,6 +94,10 @@ class AuditError(RuntimeError):
     """A failure that stops the audit. Its message is safe to print."""
 
 
+class ResponseTooLarge(AuditError):
+    """A reply over the byte limit. A list can still be read in smaller pages."""
+
+
 class Response(NamedTuple):
     status: int
     body: Any
@@ -120,6 +126,28 @@ def clean(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
     return text
 
 
+def whole_page(fetch: Callable[[int, int], Any], page: int, size: int) -> Any:
+    """Page `page` of a list read `size` items at a time.
+
+    Items are large and uneven, so a page can pass the byte limit while each item does not.
+    Such a page is asked for again as smaller pages that cover the same items.
+    """
+    try:
+        return fetch(page, size)
+    except ResponseTooLarge:
+        smaller = SMALLER_PAGE.get(size)
+        if smaller is None:
+            raise
+    parts = size // smaller
+    items: list[Any] = []
+    for part in range((page - 1) * parts + 1, page * parts + 1):
+        batch = whole_page(fetch, part, smaller)
+        items.extend(batch)
+        if len(batch) < smaller:
+            break
+    return items
+
+
 def names_list(names: list[str]) -> str:
     """Render a sorted, bounded list of names with its count."""
     unique = sorted({clean(name, 100) for name in names if str(name).strip()})
@@ -136,7 +164,7 @@ def plural(count: int, noun: str) -> str:
 
 def _decode_json(raw: bytes, strict: bool) -> Any:
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise AuditError(f"a GitHub API response exceeded {MAX_RESPONSE_BYTES} bytes")
+        raise ResponseTooLarge(f"a GitHub API response exceeded {MAX_RESPONSE_BYTES} bytes")
     if not raw.strip():
         return None
     try:

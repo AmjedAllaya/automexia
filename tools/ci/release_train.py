@@ -718,11 +718,16 @@ def _pages(transport: Any, path: str, key: str | None, max_pages: int) -> tuple[
     """Every item of a paged list, and whether the last page was full so more may exist."""
     items: list = []
     separator = "&" if "?" in path else "?"
-    for page in range(1, max_pages + 1):
-        body = _fetch(transport, f"{path}{separator}per_page={PAGE_SIZE}&page={page}")
+
+    def read(page: int, size: int) -> list:
+        body = _fetch(transport, f"{path}{separator}per_page={size}&page={page}")
         batch = body.get(key) if key is not None and isinstance(body, dict) else body
         if not isinstance(batch, list):
             raise TrainError(f"GitHub returned an unexpected body for {path.split('?')[0]}")
+        return batch
+
+    for page in range(1, max_pages + 1):
+        batch = audit.whole_page(read, page, PAGE_SIZE)
         items.extend(batch)
         if len(batch) < PAGE_SIZE:
             return items, False
@@ -776,14 +781,22 @@ def fragment_summary(root: Path) -> dict[str, Any]:
 
 
 def _latest_run(transport: Any, repository: str, workflow: str, branch: str) -> dict[str, Any] | None:
-    query = urllib.parse.urlencode({"branch": branch, "status": "completed", "exclude_pull_requests": "true",
-                                    "per_page": PAGE_SIZE})
-    body = _fetch(transport, f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}", optional=True)
-    if body is None:
+    def read(page: int, size: int) -> list | None:
+        query = urllib.parse.urlencode({"branch": branch, "status": "completed", "exclude_pull_requests": "true",
+                                        "per_page": size, **({"page": page} if page > 1 else {})})
+        # Only the first request may say that the repository has no such workflow.
+        body = _fetch(transport, f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}",
+                      optional=size == PAGE_SIZE)
+        if body is None:
+            return None
+        found = body.get("workflow_runs") if isinstance(body, dict) else None
+        if not isinstance(found, list):
+            raise TrainError(f"GitHub returned an unexpected body for the runs of {workflow}")
+        return found
+
+    runs = audit.whole_page(read, 1, PAGE_SIZE)
+    if runs is None:
         return None
-    runs = body.get("workflow_runs") if isinstance(body, dict) else None
-    if not isinstance(runs, list):
-        raise TrainError(f"GitHub returned an unexpected body for the runs of {workflow}")
 
     def shape(run: Any) -> dict[str, Any] | None:
         stamp = _stamp(run.get("created_at")) if isinstance(run, dict) else None

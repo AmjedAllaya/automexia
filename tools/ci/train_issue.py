@@ -80,16 +80,26 @@ def send(client: train_prepare.Client, method: str, path: str, body: dict, what:
     return train_prepare.checked(client.request(method, f"/repos/{client.repository}/{path}", body), what)
 
 
+def list_page(client: train_prepare.Client, path: str, what: str, page: int, size: int) -> list[Any]:
+    """One page of a list, read in smaller requests when a single reply would be too large."""
+    separator = "&" if "?" in path else "?"
+
+    def read(number: int, per_page: int) -> list[Any]:
+        body = get(client, f"{path}{separator}per_page={per_page}&page={number}", f"listing {what}")
+        if not isinstance(body, list):
+            raise TrainError(f"GitHub returned {what} in an unexpected shape")
+        return body
+
+    return audit.whole_page(read, page, size)
+
+
 def pages(client: train_prepare.Client, path: str, what: str) -> list[Any]:
     """Every page of a list, or an error when it is longer than the train reads."""
     items: list[Any] = []
-    separator = "&" if "?" in path else "?"
     for page in range(1, MAX_PAGES + 1):
-        body = get(client, f"{path}{separator}per_page={PAGE_SIZE}&page={page}", what)
-        if not isinstance(body, list):
-            raise TrainError(f"GitHub returned {what} in an unexpected shape")
-        items.extend(body)
-        if len(body) < PAGE_SIZE:
+        batch = list_page(client, path, what, page, PAGE_SIZE)
+        items.extend(batch)
+        if len(batch) < PAGE_SIZE:
             return items
     raise TrainError(f"{what} is longer than the train reads; close old issues or comments")
 
@@ -101,10 +111,8 @@ def pages(client: train_prepare.Client, path: str, what: str) -> list[Any]:
 
 def release_pull_requests(client: train_prepare.Client, default_branch: str) -> tuple[list[dict[str, Any]], bool]:
     """The open train/ pull requests of this repository, and whether GitHub's list was cut short."""
-    query = urllib.parse.urlencode({"state": "open", "base": default_branch, "per_page": PAGE_SIZE})
-    found = get(client, f"pulls?{query}", "listing the open pull requests")
-    if not isinstance(found, list):
-        raise TrainError("GitHub returned the pull request list in an unexpected shape")
+    query = urllib.parse.urlencode({"state": "open", "base": default_branch})
+    found = list_page(client, f"pulls?{query}", "the open pull requests", 1, PAGE_SIZE)
     result = []
     for item in found:
         head = item.get("head") if isinstance(item, dict) else None

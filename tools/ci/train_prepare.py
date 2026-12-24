@@ -216,6 +216,10 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class ResponseTooLarge(TrainError, audit.ResponseTooLarge):
+    """The train's client met a reply over its byte limit."""
+
+
 class Client:
     """JSON requests to one repository on the GitHub API. Any other path or method is refused."""
 
@@ -264,7 +268,7 @@ class Client:
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise TrainError(f"could not reach the GitHub API: {clean(getattr(error, 'reason', error), 120)}") from None
         if len(raw) > MAX_RESPONSE_BYTES:
-            raise TrainError("a GitHub API response was too large")
+            raise ResponseTooLarge(f"a GitHub API response was too large: {method} {clean(path.split('?')[0], 120)}")
         try:
             parsed = json.loads(raw.decode("utf-8")) if raw else None
         except (UnicodeDecodeError, ValueError):
