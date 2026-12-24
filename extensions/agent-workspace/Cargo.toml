@@ -13,14 +13,14 @@ repository.workspace = true
 automexia-text = { workspace = true }
 automexia-extension-api = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
-dirs = "7.0.0"
+dirs = { workspace = true }
 ed25519-dalek = { workspace = true }
 getrandom = "0.4.3"
 glob = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-toml = "1.1.4"
+toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

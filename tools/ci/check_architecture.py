@@ -10,7 +10,8 @@ files; it never runs cargo. It fails when
 * an exception no longer matches a dependency that is both present and denied,
   so the list of exceptions can only shrink;
 * the workspace dependency graph has a cycle;
-* an engine crate mentions the product name more often than the rules record.
+* an engine crate mentions the product name more often than the rules record;
+* Cargo.lock resolves more crate names in several versions than the rules record.
 
 Run `check_architecture.py --report` to print the current graph by area.
 """
@@ -280,6 +281,34 @@ def check_references(rules: dict, counts: dict[str, int]) -> tuple[list[str], li
     return failures, notices
 
 
+def duplicated_crates(root: Path) -> list[str]:
+    """The crate names that Cargo.lock resolves in more than one version."""
+    versions: dict[str, set[str]] = {}
+    lock = root / "Cargo.lock"
+    for package in read_toml(lock).get("package", []) if lock.is_file() else []:
+        versions.setdefault(package["name"], set()).add(package["version"])
+    return sorted(name for name, found in versions.items() if len(found) > 1)
+
+
+def check_duplicates(rules: dict, duplicates: list[str]) -> tuple[list[str], list[str]]:
+    limit = rules.get("lockfile", {}).get("duplicated_crates")
+    if limit is None:
+        return [], []
+    count = len(duplicates)
+    if count > limit:
+        return [
+            f"Cargo.lock holds {count} crates in more than one version, over the {limit} "
+            f"recorded in {RULES_RELATIVE}; `cargo tree --duplicates` shows which "
+            "dependency brings the second version"
+        ], []
+    if count < limit:
+        return [], [
+            f"NOTICE: Cargo.lock now holds {count} crates in more than one version, below the "
+            f"recorded {limit}; lower lockfile.duplicated_crates in {RULES_RELATIVE}"
+        ]
+    return [], []
+
+
 def validate(root: Path = ROOT) -> int:
     """Raise ValueError on a violation; return the number of dependency edges checked."""
     rules = load_rules(root)
@@ -289,6 +318,9 @@ def validate(root: Path = ROOT) -> int:
     counts = product_references(root, packages, rules["areas"].get("engine", {}).get("members", []))
     reference_failures, notices = check_references(rules, counts)
     failures += reference_failures
+    duplicate_failures, duplicate_notices = check_duplicates(rules, duplicated_crates(root))
+    failures += duplicate_failures
+    notices += duplicate_notices
     for notice in notices:
         print(notice, file=sys.stderr)
     if failures:

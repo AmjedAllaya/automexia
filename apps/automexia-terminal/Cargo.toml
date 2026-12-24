@@ -82,7 +82,7 @@ automexia-image = { workspace = true }
 automexia-ui-model = { workspace = true }
 global-hotkey = "0.11.0"
 tracing = { workspace = true }
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "registry"] }
 wgpu = { workspace = true }
 rio-backend = { workspace = true }
 time = { workspace = true }
@@ -116,8 +116,8 @@ automexia-devops-gcp = { workspace = true }
 automexia-devops-kubernetes = { workspace = true }
 automexia-devops-openshift = { workspace = true }
 automexia-devops-teleport = { workspace = true }
-blake3 = "1.8.5"
-dirs = "7.0.0"
+blake3 = { workspace = true }
+dirs = { workspace = true }
 notify = "9.0.0"
 rustc-hash = { workspace = true }
 rapidhash = { version = "4.4.1", default-features = false }
@@ -133,7 +133,7 @@ flate2 = { workspace = true }
 getrandom = "0.4.3"
 zeroize = "1.8.2"
 sha2 = "0.11.0"
-toml = "1.1.4"
+toml = { workspace = true }
 tempfile = { workspace = true }
 taffy = { version = "=0.13.0", features = ["flexbox","grid"] }
 teletypewriter = { workspace = true }
@@ -169,7 +169,7 @@ ahash = { version = "0.8.12", default-features = false, features = ["std"] }
 dunce = "1.0.5"
 rfd = { workspace = true, features = ["common-controls-v6"] }
 tinyvec = { version = "1.8.1", features = ["alloc"] }
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { workspace = true, features = [
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Registry",
