@@ -9,7 +9,8 @@ use automexia_extension_api::integration::{CommandProvider, CommandSurface};
 use clap::error::ErrorKind;
 use clap::Parser;
 
-use crate::git::Git;
+use crate::git::{find_program, Git, GitError};
+use crate::practice::Practice;
 use crate::screen::{self, view, Session};
 
 /// The command word the application routes to this extension.
@@ -27,6 +28,9 @@ pub struct HostFacts {
     pub present_help: fn(&str) -> String,
     /// Open a file at a line with the application's editor preference.
     pub open_file: fn(&Path, u32) -> Result<(), String>,
+    /// The folder that practice repositories are made in, which only this
+    /// person can write to.
+    pub practice_home: fn() -> Option<PathBuf>,
 }
 
 /// Open a keyboard screen for daily Git work in this terminal. Press ? on the
@@ -44,6 +48,10 @@ pub struct Arguments {
     /// the screen would otherwise close before the reason could be read.
     #[arg(long)]
     pub wait: bool,
+    /// Learn the keys on a made-up repository. Your projects are not touched,
+    /// and it is deleted when you leave.
+    #[arg(long, conflicts_with = "folder")]
+    pub practice: bool,
 }
 
 struct Provider {
@@ -109,11 +117,30 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    let folder = arguments.folder.clone().unwrap_or_else(|| ".".into());
-    let git = Git::open(&folder).map_err(|error| error.to_string())?;
+    // Held until the screen closes, which removes the practice folder.
+    let practice = arguments
+        .practice
+        .then(|| {
+            let program = std::env::var_os("PATH")
+                .and_then(|path| find_program("git", &path))
+                .ok_or(GitError::Missing)?;
+            Practice::create(program, (host.practice_home)().as_deref())
+        })
+        .transpose()
+        .map_err(|error| format!("Practice could not be prepared: {error}"))?;
+    let git = match &practice {
+        Some(practice) => practice.git(),
+        None => {
+            let folder = arguments.folder.clone().unwrap_or_else(|| ".".into());
+            Git::open(&folder).map_err(|error| error.to_string())?
+        }
+    };
+    let mut session = Session::new(git, host);
+    if practice.is_some() {
+        session = session.practising();
+    }
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if arguments.plain || !terminal {
-        let session = Session::new(git, host);
         if let Some(notice) = &session.model.notice {
             let _ = writeln!(io::stderr(), "{}", notice.text);
         }
@@ -121,7 +148,7 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
         let _ = io::stdout().lock().write_all(text.as_bytes());
         return Ok(());
     }
-    screen::run(git, host).map_err(|error| format!("The screen stopped: {error}"))
+    screen::run(session).map_err(|error| format!("The screen stopped: {error}"))
 }
 
 #[cfg(test)]
@@ -133,6 +160,7 @@ mod tests {
             enabled,
             present_help: str::to_owned,
             open_file: |_, _| Ok(()),
+            practice_home: || None,
         }
     }
 
@@ -156,6 +184,7 @@ mod tests {
             folder: None,
             plain: true,
             wait: false,
+            practice: false,
         };
         assert!(open(&off, &arguments).unwrap_err().contains("turned off"));
         let folder = tempfile::tempdir().expect("a folder");
@@ -163,6 +192,7 @@ mod tests {
             folder: Some(folder.path().join("nothing")),
             plain: true,
             wait: false,
+            practice: false,
         };
         assert!(open(&host(|| true), &missing).is_err());
     }
