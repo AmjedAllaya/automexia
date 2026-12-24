@@ -66,6 +66,11 @@ impl EventedAnonRead {
         self.consumer.is_full()
     }
 
+    #[cfg(test)]
+    pub(super) fn buffered_bytes(&self) -> usize {
+        self.consumer.len()
+    }
+
     /// Irreversible consumer retirement. Keep draining the native pipe while
     /// ConPTY closes, even when the ring has no remaining VT consumer.
     pub(super) fn discard_remaining(&self) {
