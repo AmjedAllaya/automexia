@@ -59,6 +59,30 @@ fixed. An action you already added is marked **Added**.
 The same starters are available outside the app: `automexia packs list`,
 `automexia packs show <pack>` and `automexia packs enable <pack> <action>`.
 
+## Instructions you use again
+
+A Quick Action can keep the words you give an AI agent, so you do not type them
+again. Make a **One command** action such as
+`claude "Explain the last commit and what could break"`. Choosing it puts the
+line on your prompt; change what you like and press Enter. For words that are
+different every time, use **Command with blanks**, such as `claude {task}`.
+
+Ready-made sets of four (review my changes, explain this project, fix the
+failing tests, test my changes) are in files you can import:
+
+| Agent | File |
+| --- | --- |
+| Claude Code | [claude-code.toml](../examples/agent-tasks/claude-code.toml) |
+| Codex | [codex.toml](../examples/agent-tasks/codex.toml) |
+| Antigravity | [antigravity.toml](../examples/agent-tasks/antigravity.toml) |
+
+Save the file you want, then in Quick Actions choose **Import and export**, then
+**Import actions from a file**. Each file carries a checksum, so change the
+words after importing: open the action in **Edit or delete actions**. A file
+edited by hand is refused. Gemini CLI users with an organization licence or an
+API key can import the Antigravity set and change the program from `agy` to
+`gemini`.
+
 ## Risk levels
 
 Risk is a label you set so Automexia knows how carefully to ask.

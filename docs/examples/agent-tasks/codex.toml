@@ -1,0 +1,148 @@
+# Instructions you use again, for Codex. Import them in Quick Actions under
+# Import and export. Each one is put on your prompt for you to read, change
+# and send with Enter. Nothing runs by itself.
+# Codex takes the instruction as its first message.
+schema_version = 1
+source_revision = 4
+source_digest = "de430642e0133e0dfcd88fe17b09b6cca4e6862e154b7a7c6fdf732c7557dbb7"
+conflict_policy = "reject"
+
+[[actions]]
+id = "task.codex.review-changes"
+display_name = "Codex: review my changes"
+description = "Read the changes not committed yet and say what is wrong with them."
+tags = [
+    "task",
+    "codex",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "codex"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Review the changes that are not committed yet. List bugs, risks and missing tests, the most serious first. Do not change any file."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.codex.explain-project"
+display_name = "Codex: explain this project"
+description = "Get your bearings in a folder you do not know."
+tags = [
+    "task",
+    "codex",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "codex"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Explain what this project does, how it is laid out and how to build and test it. Do not change any file."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.codex.fix-tests"
+display_name = "Codex: fix the failing tests"
+description = "Find why tests fail and fix the cause."
+tags = [
+    "task",
+    "codex",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "codex"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Run the tests, find why any of them fail and fix the cause. Do not weaken or skip a test. Say what you changed."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.codex.write-tests"
+display_name = "Codex: test my changes"
+description = "Add tests for what is not committed yet."
+tags = [
+    "task",
+    "codex",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "codex"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Write tests for the changes that are not committed yet, then run them. Say what they do not cover."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
