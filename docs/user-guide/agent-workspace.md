@@ -401,10 +401,12 @@ are `~/.claude` and `~/.codex`, or those named by `CLAUDE_CONFIG_DIR` and
 `CODEX_HOME`. A session in another system, such as inside WSL, is read by
 running the command there.
 
-## Reusing instructions
+## Reusing instructions, and approving from your phone
 
 Keep the instructions you give often as
-[Quick Actions](quick-actions.md#instructions-you-use-again).
+[Quick Actions](quick-actions.md#instructions-you-use-again). To answer an
+agent while you are away, see
+[Approve from your phone](phone-approvals.md).
 
 ## One worktree per agent task
 
