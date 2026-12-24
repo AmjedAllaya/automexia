@@ -1,0 +1,379 @@
+//! One pull request: what it is for, how it fares and what it changes.
+
+use std::collections::BTreeMap;
+use std::thread;
+
+use automexia_git_screen::text::printable;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+
+use crate::gh::{Error, Host};
+use crate::inbox::{is_repository, login, Person};
+use crate::markup::readable;
+use crate::reading;
+
+/// Most of each list asked for, which is one page.
+const PAGE: &str = "100";
+
+/// What a check or status came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Outcome {
+    Failed,
+    Running,
+    Passed,
+    Skipped,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub name: String,
+    pub outcome: Outcome,
+}
+
+/// What a reviewer last decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Approved,
+    ChangesRequested,
+    Commented,
+}
+
+/// A remark on a line of a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineComment {
+    pub author: String,
+    pub body: Vec<String>,
+    pub path: String,
+    /// The line it is on, or `None` once the line is gone.
+    pub line: Option<u64>,
+    /// The line is numbered in the old file.
+    pub old_side: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedFile {
+    pub path: String,
+    pub previous: Option<String>,
+    pub added: bool,
+    pub removed: bool,
+    pub additions: u64,
+    pub deletions: u64,
+    /// Its hunks, or `None` for a binary or very large change.
+    pub patch: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequest {
+    pub repository: String,
+    pub number: u64,
+    pub title: String,
+    pub author: String,
+    pub draft: bool,
+    pub head: String,
+    pub base: String,
+    /// The newest commit, which is the one being read.
+    pub commit: String,
+    /// It cannot be merged into its base as it is.
+    pub conflicts: bool,
+    pub description: Vec<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    /// Files changed, which may be more than are listed.
+    pub changed: u64,
+    /// In the order to read them.
+    pub files: Vec<ChangedFile>,
+    pub checks: Vec<Check>,
+    pub verdicts: BTreeMap<String, Verdict>,
+    pub line_comments: Vec<LineComment>,
+    pub conversation: Vec<(String, Vec<String>)>,
+}
+
+#[derive(Deserialize)]
+struct Pull {
+    title: String,
+    body: Option<String>,
+    user: Option<Person>,
+    #[serde(default)]
+    draft: bool,
+    head: Side,
+    base: Side,
+    additions: u64,
+    deletions: u64,
+    changed_files: u64,
+    mergeable_state: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Side {
+    #[serde(rename = "ref")]
+    name: String,
+    sha: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    filename: String,
+    previous_filename: Option<String>,
+    status: String,
+    additions: u64,
+    deletions: u64,
+    patch: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CheckRuns {
+    check_runs: Vec<CheckRun>,
+}
+
+#[derive(Deserialize)]
+struct CheckRun {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Combined {
+    statuses: Vec<CommitStatus>,
+}
+
+#[derive(Deserialize)]
+struct CommitStatus {
+    context: String,
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct Review {
+    user: Option<Person>,
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    user: Option<Person>,
+    body: Option<String>,
+    #[serde(default)]
+    path: String,
+    line: Option<u64>,
+    original_line: Option<u64>,
+    side: Option<String>,
+}
+
+/// The lines of a text written by someone, each made safe to show.
+fn lines(text: Option<&str>) -> Vec<String> {
+    readable(text.unwrap_or_default())
+        .lines()
+        .map(|line| printable(line.trim_end().as_bytes()))
+        .collect()
+}
+
+fn ask<T: DeserializeOwned>(
+    host: &dyn Host,
+    path: &str,
+    what: &'static str,
+) -> Result<T, Error> {
+    let answer = host.get(path, &[("per_page", PAGE)])?;
+    serde_json::from_slice(&answer).map_err(|_| Error::Unreadable(what))
+}
+
+fn check_outcome(status: &str, conclusion: Option<&str>) -> Outcome {
+    if status != "completed" {
+        return Outcome::Running;
+    }
+    match conclusion {
+        Some("success" | "neutral") => Outcome::Passed,
+        Some("skipped") => Outcome::Skipped,
+        _ => Outcome::Failed,
+    }
+}
+
+/// Check runs and commit statuses in one list, failures first.
+fn checks(runs: CheckRuns, combined: Combined) -> Vec<Check> {
+    let runs = runs.check_runs.into_iter().map(|run| Check {
+        name: printable(run.name.as_bytes()),
+        outcome: check_outcome(&run.status, run.conclusion.as_deref()),
+    });
+    let statuses = combined.statuses.into_iter().map(|status| Check {
+        name: printable(status.context.as_bytes()),
+        outcome: match status.state.as_str() {
+            "success" => Outcome::Passed,
+            "pending" => Outcome::Running,
+            _ => Outcome::Failed,
+        },
+    });
+    let mut checks: Vec<Check> = runs.chain(statuses).collect();
+    checks.sort_by_key(|check| check.outcome);
+    checks
+}
+
+/// Each reviewer's last decision. A later comment does not take one back.
+fn verdicts(reviews: Vec<Review>) -> BTreeMap<String, Verdict> {
+    let mut decided = BTreeMap::new();
+    for review in reviews {
+        let author = login(review.user);
+        match review.state.as_str() {
+            "APPROVED" => {
+                decided.insert(author, Verdict::Approved);
+            }
+            "CHANGES_REQUESTED" => {
+                decided.insert(author, Verdict::ChangesRequested);
+            }
+            "COMMENTED" => {
+                decided.entry(author).or_insert(Verdict::Commented);
+            }
+            "DISMISSED" => {
+                decided.remove(&author);
+            }
+            // A review still being written is not one yet.
+            _ => {}
+        }
+    }
+    decided
+}
+
+fn line_comment(comment: Comment) -> LineComment {
+    let old_side = comment.side.as_deref() == Some("LEFT");
+    LineComment {
+        author: login(comment.user),
+        body: lines(comment.body.as_deref()),
+        path: printable(comment.path.as_bytes()),
+        line: comment.line.or(comment.original_line.filter(|_| old_side)),
+        old_side,
+    }
+}
+
+fn changed_file(file: File) -> ChangedFile {
+    ChangedFile {
+        path: printable(file.filename.as_bytes()),
+        previous: file
+            .previous_filename
+            .map(|name| printable(name.as_bytes())),
+        added: file.status == "added",
+        removed: file.status == "removed",
+        additions: file.additions,
+        deletions: file.deletions,
+        patch: file.patch,
+    }
+}
+
+/// Everything about one pull request.
+pub fn load(
+    host: &dyn Host,
+    repository: &str,
+    number: u64,
+) -> Result<PullRequest, Error> {
+    if !is_repository(repository) {
+        return Err(Error::Unreadable("the repository"));
+    }
+    let base = format!("repos/{repository}");
+    let pull: Pull = ask(host, &format!("{base}/pulls/{number}"), "the pull request")?;
+    let commit = pull.head.sha.clone();
+    if commit.is_empty() || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(Error::Unreadable("the pull request"));
+    }
+    let paths = [
+        format!("{base}/pulls/{number}/files"),
+        format!("{base}/commits/{commit}/check-runs"),
+        format!("{base}/commits/{commit}/status"),
+        format!("{base}/pulls/{number}/reviews"),
+        format!("{base}/pulls/{number}/comments"),
+        format!("{base}/issues/{number}/comments"),
+    ];
+    let [files, runs, combined, reviews, comments, conversation] = &paths;
+    // Asked at once, so that it takes as long as the slowest of them.
+    let (files, runs, combined, reviews, comments, conversation) =
+        thread::scope(|scope| {
+            let files = scope.spawn(|| ask::<Vec<File>>(host, files, "the files"));
+            let runs = scope.spawn(|| ask::<CheckRuns>(host, runs, "the checks"));
+            let combined = scope.spawn(|| ask::<Combined>(host, combined, "the checks"));
+            let reviews =
+                scope.spawn(|| ask::<Vec<Review>>(host, reviews, "the reviews"));
+            let comments =
+                scope.spawn(|| ask::<Vec<Comment>>(host, comments, "the comments"));
+            let conversation =
+                scope.spawn(|| ask::<Vec<Comment>>(host, conversation, "the discussion"));
+            (
+                joined(files),
+                joined(runs),
+                joined(combined),
+                joined(reviews),
+                joined(comments),
+                joined(conversation),
+            )
+        });
+    let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
+    reading::order(&mut files);
+    Ok(PullRequest {
+        repository: repository.to_owned(),
+        number,
+        title: printable(pull.title.as_bytes()),
+        author: login(pull.user),
+        draft: pull.draft,
+        head: printable(pull.head.name.as_bytes()),
+        base: printable(pull.base.name.as_bytes()),
+        commit,
+        conflicts: pull.mergeable_state.as_deref() == Some("dirty"),
+        description: lines(pull.body.as_deref()),
+        additions: pull.additions,
+        deletions: pull.deletions,
+        changed: pull.changed_files,
+        files,
+        checks: checks(runs?, combined?),
+        verdicts: verdicts(reviews?),
+        line_comments: comments?.into_iter().map(line_comment).collect(),
+        conversation: conversation?
+            .into_iter()
+            .map(|comment| (login(comment.user), lines(comment.body.as_deref())))
+            .collect(),
+    })
+}
+
+fn joined<T>(asked: thread::ScopedJoinHandle<'_, Result<T, Error>>) -> Result<T, Error> {
+    asked
+        .join()
+        .unwrap_or(Err(Error::Unreadable("the pull request")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::Fake;
+
+    #[test]
+    fn a_pull_request_is_read_with_its_checks_and_discussion() {
+        let pull = load(&Fake::default(), "acme/web", 41).expect("read");
+        assert_eq!(pull.title, "Fix token refresh");
+        assert_eq!(pull.author, "dana");
+        assert_eq!(
+            (pull.head.as_str(), pull.base.as_str()),
+            ("fix-token", "main")
+        );
+        assert!(!pull.conflicts);
+        let checks: Vec<_> = pull
+            .checks
+            .iter()
+            .map(|check| (check.name.as_str(), check.outcome))
+            .collect();
+        assert_eq!(
+            checks,
+            [
+                ("lint", Outcome::Failed),
+                ("tests", Outcome::Running),
+                ("build", Outcome::Passed),
+            ]
+        );
+        // Approving and then commenting stays an approval.
+        assert_eq!(pull.verdicts.get("sam"), Some(&Verdict::Approved));
+        assert_eq!(pull.line_comments.len(), 1);
+        assert_eq!(pull.conversation[0].0, "sam");
+        assert_eq!(pull.description[0], "Stops the random logouts.");
+    }
+
+    #[test]
+    fn a_name_that_could_leave_the_repository_is_never_asked_for() {
+        let host = Fake::default();
+        assert!(load(&host, "acme/web/../..", 1).is_err());
+        assert!(host.asked().is_empty());
+    }
+}

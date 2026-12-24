@@ -130,7 +130,7 @@ fn overview_of(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
 
 /// Keep the reason in view until the person presses Enter. Input that has
 /// ended is not waited for.
-fn hold(input: &mut impl BufRead, output: &mut impl Write) {
+pub fn hold(input: &mut impl BufRead, output: &mut impl Write) {
     let _ = write!(output, "Press Enter to close. ");
     let _ = output.flush();
     let mut line = Vec::new();
