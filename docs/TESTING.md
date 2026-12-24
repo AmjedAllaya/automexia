@@ -3222,6 +3222,17 @@ check. The client is tested for its allowlist (no delete, merge, tag, release, o
 repository or other branch), its header and body handling, oversized and unreadable
 replies and refused redirects.
 
+`test_release_train_setup.py` drives the owner's setup tool against an in-memory
+repository behind the `gh` command line and a fictional App: reading the status
+changes nothing, the train starts in report-only mode and a chosen mode is kept, the
+train is not turned on without the App, an environment is limited to the default
+branch without dropping its reviewers or deleting another allowed branch, and a
+sign-in without administrator rights is refused. The App creation runs its real local
+page: the manifest asks for exactly the train's permissions and no webhook, a wrong
+state, code, host or second answer is refused, an App with other permissions is not
+stored, and the private key reaches only the environment secret, never an argument,
+a page or the output.
+
 `test_train_gate.py` proves the pull request gate over directories and over real git
 history. A pristine preparation passes, and so do a reviewer's rewrite of the highlights
 and of the known issues; every other file, status, edit of an untouched manifest, version
