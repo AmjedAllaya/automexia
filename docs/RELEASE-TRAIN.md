@@ -284,6 +284,11 @@ says it and never fails) or `enforce`. The check is not a required one yet, so
 enforcing is a later decision. When GitHub cannot be read, `report` says so and
 passes, and `enforce` fails.
 
+The freeze check, the plan and the report refuse any GitHub reply above 2 MiB. A
+list is read 100 items at a time, and a page that is larger than that limit is
+read again as smaller pages of the same items, so a busy week still reads. A single
+item above the limit is still an error.
+
 ### Delivery metrics
 
 The weekly report ends with DORA's five delivery measures and a few supporting
