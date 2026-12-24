@@ -1639,5 +1639,8 @@ literal value, never as an option or a pattern, and a revert is refused for a
 commit that is not on the current branch. A switch that Git refuses leaves the
 branch and the changes as they were, and each branch change is undone to the
 same commits, upstream and unsaved content. Pasted text and split input
-sequences must never press a key that changes anything. Windows consoles, macOS
+sequences must never press a key that changes anything. Opening from a shortcut
+starts a typed program only for a folder of this computer or of a reported Linux
+distribution, never for a remote pane, and a tab that cannot open the screen
+keeps its reason. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.

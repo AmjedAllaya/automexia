@@ -11,16 +11,6 @@
       "trigger": "ModifiersState(0x0)+Keycode { key: Named(Copy), location: Standard }"
     },
     {
-      "action": "ViewTableOutput",
-      "effective": true,
-      "mode": "BindingMode(0x0)",
-      "not_mode": "BindingMode(VI | SEARCH)",
-      "origin": "built_in_or_legacy_user",
-      "platform": "Windows",
-      "profile": "automexia",
-      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F7), location: Standard }"
-    },
-    {
       "action": "LastCommandActions",
       "effective": true,
       "mode": "BindingMode(0x0)",
@@ -29,6 +19,16 @@
       "platform": "Windows",
       "profile": "automexia",
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F8), location: Standard }"
+    },
+    {
+      "action": "CopyTableOutput",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F9), location: Standard }"
     },
     {
       "action": "ClearSelection",
@@ -854,6 +854,16 @@
       "action": "Esc(\"\\u{7f}\")",
       "effective": true,
       "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH | ALL_KEYS_AS_ESC | BACKARROW_KEY)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Backspace), location: Standard }"
+    },
+    {
+      "action": "Esc(\"\\u{8}\")",
+      "effective": true,
+      "mode": "BindingMode(BACKARROW_KEY)",
       "not_mode": "BindingMode(VI | SEARCH | ALL_KEYS_AS_ESC)",
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
@@ -864,6 +874,16 @@
       "action": "Esc(\"\\u{1b}\\u{7f}\")",
       "effective": true,
       "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH | DISAMBIGUATE_KEYS | ALL_KEYS_AS_ESC | BACKARROW_KEY)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(ALT)+Keycode { key: Named(Backspace), location: Standard }"
+    },
+    {
+      "action": "Esc(\"\\u{1b}\\u{8}\")",
+      "effective": true,
+      "mode": "BindingMode(BACKARROW_KEY)",
       "not_mode": "BindingMode(VI | SEARCH | DISAMBIGUATE_KEYS | ALL_KEYS_AS_ESC)",
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
@@ -874,6 +894,16 @@
       "action": "Esc(\"\\u{7f}\")",
       "effective": true,
       "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH | DISAMBIGUATE_KEYS | ALL_KEYS_AS_ESC | BACKARROW_KEY)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT)+Keycode { key: Named(Backspace), location: Standard }"
+    },
+    {
+      "action": "Esc(\"\\u{8}\")",
+      "effective": true,
+      "mode": "BindingMode(BACKARROW_KEY)",
       "not_mode": "BindingMode(VI | SEARCH | DISAMBIGUATE_KEYS | ALL_KEYS_AS_ESC)",
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
@@ -939,6 +969,16 @@
       "platform": "Windows",
       "profile": "automexia",
       "trigger": "ModifiersState(SHIFT | ALT)+Keycode { key: Named(Tab), location: Standard }"
+    },
+    {
+      "action": "ViewTableOutput",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(ALT_SCREEN | VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"x\"), location: Standard }"
     },
     {
       "action": "Quit",
@@ -1119,6 +1159,16 @@
       "platform": "Windows",
       "profile": "automexia",
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"h\"), location: Standard }"
+    },
+    {
+      "action": "OpenGitScreen",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(ALT_SCREEN | VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"g\"), location: Standard }"
     },
     {
       "action": "OpenActionCenter",
@@ -1751,6 +1801,16 @@
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F5), location: Standard }"
     },
     {
+      "action": "CheckForUpdates",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(ALT_SCREEN | VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F6), location: Standard }"
+    },
+    {
       "action": "RestorePreviousSession",
       "effective": true,
       "mode": "BindingMode(0x0)",
@@ -1761,7 +1821,17 @@
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F12), location: Standard }"
     },
     {
-      "action": "Hint(Hint { regex: Some(\"(?:https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:)(?:(?:\\\\[[:0-9a-fA-F]+(?:[:0-9a-fA-F]*)+\\\\](?::[0-9]+)?)|[\\\\w\\\\-.~:/?#@!$&*+,;=%]+(?:[\\\\(\\\\[]\\\\w*[\\\\)\\\\]])?)+(?<![,.])|(?:\\\\.\\\\./|\\\\./|(?<!\\\\w)~/|(?:[\\\\w][\\\\w\\\\-.]*/)*(?<!\\\\w)\\\\$[A-Za-z_]\\\\w*/|\\\\.[\\\\w][\\\\w\\\\-.]*/|(?<![\\\\w~/])/(?!/))(?:(?=[\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.)[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?:(?<!:) (?!\\\\w+://)(?!\\\\.{0,2}/)(?!~/)[\\\\w\\\\-.~:/?#@!$&*+;=%]*[/.])*(?<!:)(?: +(?= *$))?|(?![\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.)[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?:(?<!:) (?!\\\\w+://)(?!\\\\.{0,2}/)(?!~/)[\\\\w\\\\-.~:/?#@!$&*+;=%]+)*(?<!:)(?: +(?= *$))?)|(?=[\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.)(?<!\\\\$\\\\d*)(?<!\\\\w)[\\\\w][\\\\w\\\\-.]*/[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?<!:)(?: +(?= *$))?\"), hyperlinks: true, post_processing: true, persist: false, action: Action { action: Open }, mouse: HintMouse { enabled: true, mods: [\"Alt\"] }, binding: Some(HintBinding { key: \"O\", mods: [\"Control\", \"Alt\"], mode: [] }) })",
+      "action": "ViewTableOutput",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F7), location: Standard }"
+    },
+    {
+      "action": "Hint(Hint { regex: Some(\"(?:https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:)(?:(?:\\\\[[:0-9a-fA-F]+\\\\](?::[0-9]+)?)|[\\\\w\\\\-.~:/?#@!$&*+,;=%]+(?:[\\\\(\\\\[]\\\\w*[\\\\)\\\\]])?)+(?<![,.])|(?:\\\\.\\\\./|\\\\./|(?<!\\\\w)~/|(?:[\\\\w][\\\\w\\\\-.]*/)*(?<!\\\\w)\\\\$[A-Za-z_]\\\\w*/|\\\\.[\\\\w][\\\\w\\\\-.]*/|(?<![\\\\w~/])/(?!/))(?:(?=[\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.)[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?:(?<![:;!?]) (?!\\\\w+://)(?!\\\\.{0,2}/)(?!~/)[\\\\w\\\\-.~:/?#@!$&*+;=%]*[/.])*(?:(?<![:.;!?])|(?<=/\\\\.)(?!\\\\.)|(?<=/\\\\.\\\\.)(?!\\\\.))|(?![\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.)[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?:(?<![:;!?]) (?!\\\\w+://)(?!\\\\.{0,2}/)(?!~/)[\\\\w\\\\-.~:/?#@!$&*+;=%]+)*(?:(?<![:.;!?])|(?<=/\\\\.)(?!\\\\.)|(?<=/\\\\.\\\\.)(?!\\\\.)))(?:\\\\(\\\\d+(?:,\\\\d+)?\\\\))?|(?=[\\\\w\\\\-.~:/?#@!$&*+;=%]*\\\\.[\\\\w\\\\-.~:/?#@!$&*+;=%])(?<!\\\\$\\\\d*)(?<!\\\\w)[\\\\w][\\\\w\\\\-.]*/[\\\\w\\\\-.~:/?#@!$&*+;=%]+(?:(?<![:.;!?])|(?<=/\\\\.)(?!\\\\.)|(?<=/\\\\.\\\\.)(?!\\\\.))(?:\\\\(\\\\d+(?:,\\\\d+)?\\\\))?|(?<![\\\\w\\\\-.~/\\\\\\\\:?#@!$&*+;=%])(?:[\\\\w][\\\\w\\\\-]*(?:\\\\.[\\\\w\\\\-]+)*\\\\.[A-Za-z]\\\\w*(?<!\\\\.com)(?<!\\\\.net)|(?:[A-Z][A-Za-z]*file|makefile|justfile))(?:(?::\\\\d+){1,2}(?![\\\\w/])|\\\\(\\\\d+(?:,\\\\d+)?\\\\)(?= ?: \\\\S))\"), hyperlinks: true, post_processing: true, persist: false, action: Action { action: Open }, mouse: HintMouse { enabled: true, mods: [\"Alt\"] }, binding: Some(HintBinding { key: \"O\", mods: [\"Control\", \"Alt\"], mode: [] }) })",
       "effective": true,
       "mode": "BindingMode(0x0)",
       "not_mode": "BindingMode(VI | SEARCH)",

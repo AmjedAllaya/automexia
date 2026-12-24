@@ -73,6 +73,19 @@ extension.
 - *A core command.* The feature is optional and writes to repositories, so it
   belongs outside the terminal core.
 
+## Opening it from a shortcut
+
+The shortcut and the command palette entry start `automexia git --wait` as the
+program of a new tab, with a typed executable and arguments, in the folder the
+pane's shell last reported. Nothing is typed into the person's shell. A pane in a
+remote shell is refused, because its files are elsewhere. A Windows pane whose
+shell reports a Linux distribution starts the system's `wsl.exe` with that
+distribution and folder as separate arguments. A fixed script, which holds no
+text from the pane, runs there under `sh -lc` so that a command installed for one
+user is found and a missing or older Automexia is explained before the tab
+closes. On Windows the console launcher `amx.exe` is started, since the desktop
+program cannot use a pane's console.
+
 ## Consequences
 
 - The application gains one binding file,

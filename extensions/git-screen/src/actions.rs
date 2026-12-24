@@ -515,6 +515,19 @@ pub fn private_folder(git: &Git) -> PathBuf {
     git.git_dir().join("automexia")
 }
 
+/// Delete a file the screen keeps; one that is not there is already gone.
+pub fn remove_if_there(file: &Path) -> Result<(), Failure> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Delete the message of the last commit made here.
+pub fn forget_message(git: &Git) -> Result<(), Failure> {
+    remove_if_there(&private_folder(git).join("commit-message"))
+}
+
 /// What is needed to record a commit after it ran.
 pub struct PendingCommit {
     previous: Option<String>,

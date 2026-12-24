@@ -8,6 +8,14 @@ keyboard. In a shell inside a repository, run:
 amx git
 ```
 
+Or press `Ctrl+Shift+G` (`Cmd+Shift+G` on macOS), or choose **Git screen** in
+the command palette. That opens the screen in a new tab for the folder of the
+pane you are in, without typing anything into its shell. With native macOS tabs
+it opens beside the pane instead. In a WSL pane on Windows it runs inside that
+distribution, which needs Automexia installed there. It does not open from an
+SSH pane: run `amx git` in that shell. If it cannot open, the tab says why and
+waits for `Enter`.
+
 The standalone executable uses `automexia git`. On Windows use `amx git`, which
 makes the shell wait for the screen. A folder argument opens another
 repository: `amx git ../other-project`.
@@ -159,8 +167,9 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 
 The journal holds the last 100 steps and survives closing the screen. It lives
 in the repository's `.git/automexia` folder, together with a kept commit
-message, and is never committed or pushed; delete that folder to clear it.
-Before a discard, the file is saved in the repository's local object store. Git
+message, and is never committed or pushed. Press `x` in the list and then `y` to
+forget both; your files, commits and branches stay as they are. Before a
+discard, the file is saved in the repository's local object store. Git
 removes such unreferenced copies after its usual two weeks, so undo is for
 recent mistakes, not a backup.
 
