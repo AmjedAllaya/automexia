@@ -1814,6 +1814,7 @@
             "extensions/git-screen/src/undo.rs",
             "extensions/git-screen/src/patch.rs",
             "extensions/git-screen/src/screen/line_tests.rs",
+            "extensions/git-screen/src/screen/history_tests.rs",
             "apps/automexia-terminal/tests/git_command.rs"
           ],
           "rationale": "Keys are driven against real repositories with a local remote; the readers and the model have unit tests."

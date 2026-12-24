@@ -563,6 +563,39 @@ pub fn prepare_commit(
     Ok((command, pending))
 }
 
+/// A commit that takes back `commit` of this branch. For a merge, what it
+/// brought in from the other side.
+pub fn prepare_revert(
+    git: &Git,
+    commit: &str,
+    title: &str,
+    merge: bool,
+) -> Result<(Command, PendingCommit), Failure> {
+    if crate::checks::unfinished_operation(git.git_dir()).is_some() {
+        return Err(Failure(
+            "Finish the merge or rebase first, then revert.".to_owned(),
+        ));
+    }
+    if git
+        .read(["merge-base", "--is-ancestor", commit, "HEAD"], 1)
+        .is_err()
+    {
+        return Err(Failure("That commit is not on this branch.".to_owned()));
+    }
+    let mut command = git.command(["revert", "--no-edit"]);
+    if merge {
+        command.args(["--mainline", "1"]);
+    }
+    command.arg(commit);
+    let pending = PendingCommit {
+        previous: head(git)?,
+        amend: false,
+        summary: format!("Revert \"{title}\""),
+        concluding: false,
+    };
+    Ok((command, pending))
+}
+
 /// Record a commit that succeeded.
 pub fn record_commit(
     git: &Git,

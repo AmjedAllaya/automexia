@@ -4,6 +4,7 @@ use std::hint::black_box;
 
 use automexia_git_screen::checks::{secrets_in_diff, Findings};
 use automexia_git_screen::diff;
+use automexia_git_screen::history::parse_log;
 use automexia_git_screen::patch::Patch;
 use automexia_git_screen::screen::keys::{Key, Parser};
 use automexia_git_screen::screen::model::Model;
@@ -60,8 +61,33 @@ fn screen(criterion: &mut Criterion) {
         });
     });
 
+    // A page of the history, as a long-lived repository prints it.
+    let page: Vec<u8> = (0..300)
+        .flat_map(|number| {
+            format!(
+                "* \x00{number:040}\x00{number:07}\x001700000000\x00{number:040}\x00Dana Fox\x00\x00Change number {number}\n"
+            )
+            .into_bytes()
+        })
+        .collect();
+    criterion.bench_function("parse_log_300_commits", |bencher| {
+        bencher.iter(|| parse_log(black_box(&page), 300));
+    });
+
     criterion.bench_function("secret_scan_5000_lines", |bencher| {
         bencher.iter(|| secrets_in_diff(black_box(&change)));
+    });
+
+    let mut history = Model::new("repo".to_owned());
+    history.key(Key::Char('2'));
+    history.history.update(parse_log(&page, 300));
+    criterion.bench_function("history_key_and_frame_200x60", |bencher| {
+        let mut down = true;
+        bencher.iter(|| {
+            down = !down;
+            history.key(if down { Key::Char('j') } else { Key::Char('k') });
+            render(&mut history, 200, 60)
+        });
     });
 
     let mut model = Model::new("repo".to_owned());

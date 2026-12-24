@@ -7,8 +7,10 @@
 use crate::actions;
 use crate::checks::Findings;
 use crate::diff::Diff;
+use crate::history::Commit;
 use crate::patch::Patch;
 use crate::pick::{Chosen, Way};
+use crate::screen::history::History;
 use crate::screen::keys::Key;
 use crate::status::{Entry, RepoPath, Status};
 use crate::undo::Step;
@@ -26,6 +28,15 @@ pub enum Section {
 pub struct Row {
     pub section: Section,
     pub entry: usize,
+}
+
+/// What the screen is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// The changed files.
+    Changes,
+    /// The commits.
+    History,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +178,8 @@ pub enum Effect {
     BeginAmend,
     Push,
     Pull,
+    /// Take a commit back with a new one.
+    Revert(Box<Commit>),
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -196,6 +209,10 @@ pub enum Mode {
     Help {
         scroll: usize,
     },
+    /// The box that searches the history.
+    Search {
+        area: TextArea,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +233,8 @@ pub struct Model {
     pub name: String,
     pub status: Status,
     pub findings: Findings,
+    pub view: View,
+    pub history: History,
     pub rows: Vec<Row>,
     pub selected: usize,
     pub diff: Diff,
@@ -263,6 +282,8 @@ impl Model {
             name,
             status: Status::default(),
             findings: Findings::default(),
+            view: View::Changes,
+            history: History::default(),
             rows: Vec::new(),
             selected: 0,
             diff: Diff::default(),
@@ -403,6 +424,11 @@ impl Model {
             Mode::Message { .. } => self.message(key),
             Mode::Confirm { .. } => self.answer(key),
             Mode::Timeline { selected } => self.timeline(key, *selected),
+            Mode::Search { .. } => {
+                self.notice = None;
+                self.search_key(key);
+                None
+            }
             Mode::Help { scroll } => {
                 let scroll = *scroll;
                 self.mode = match key {
@@ -541,8 +567,44 @@ impl Model {
         );
     }
 
+    fn show_view(&mut self, view: View) {
+        if self.view != view {
+            self.view = view;
+            self.focus = Focus::List;
+            self.anchor = None;
+        }
+    }
+
+    /// The keys that mean the same in every view. `None` for any other key.
+    fn common_key(&mut self, key: &Key) -> Option<Option<Effect>> {
+        match key {
+            Key::Char('q') | Key::Control('c') => return Some(Some(Effect::Quit)),
+            Key::Char('1') => self.show_view(View::Changes),
+            Key::Char('2') => self.show_view(View::History),
+            Key::Char('P') => return Some(Some(Effect::Push)),
+            Key::Char('p') => return Some(Some(Effect::Pull)),
+            Key::Char('z') => {
+                if self.steps.is_empty() {
+                    self.say("Nothing to undo yet. A push cannot be undone.");
+                } else {
+                    self.mode = Mode::Timeline { selected: 0 };
+                }
+            }
+            Key::Char('R') | Key::Control('l') => return Some(Some(Effect::Refresh)),
+            Key::Char('?') => self.mode = Mode::Help { scroll: 0 },
+            _ => return None,
+        }
+        Some(None)
+    }
+
     fn browse(&mut self, key: Key) -> Option<Effect> {
         self.notice = None;
+        if let Some(effect) = self.common_key(&key) {
+            return effect;
+        }
+        if self.view == View::History {
+            return self.history_key(&key);
+        }
         let reading = self.focus == Focus::Diff;
         if reading {
             if let Some(effect) = self.read_key(&key) {
@@ -550,7 +612,6 @@ impl Model {
             }
         }
         match key {
-            Key::Char('q') | Key::Control('c') => return Some(Effect::Quit),
             Key::Escape | Key::Left | Key::BackTab | Key::Char('h') => {
                 self.focus = Focus::List;
             }
@@ -577,20 +638,9 @@ impl Model {
             Key::Char('d') => self.discard(),
             Key::Char('c') => self.begin_commit(),
             Key::Char('A') => return Some(Effect::BeginAmend),
-            Key::Char('P') => return Some(Effect::Push),
-            Key::Char('p') => return Some(Effect::Pull),
-            Key::Char('z') => {
-                if self.steps.is_empty() {
-                    self.say("Nothing to undo yet. A push cannot be undone.");
-                } else {
-                    self.mode = Mode::Timeline { selected: 0 };
-                }
-            }
             Key::Char('e') => {
                 return self.entry().map(|entry| Effect::Edit(entry.path.clone()))
             }
-            Key::Char('R') | Key::Control('l') => return Some(Effect::Refresh),
-            Key::Char('?') => self.mode = Mode::Help { scroll: 0 },
             Key::Paste(_) => {
                 self.say("Pasted text is ignored here. Press c to write a message.");
             }

@@ -23,6 +23,8 @@ pub enum LineKind {
     Removed,
     Hunk,
     Context,
+    /// The name of the file whose lines follow.
+    File,
     /// A sentence from the screen, not part of the file.
     Note,
 }
@@ -202,6 +204,60 @@ fn truncate(mut diff: Diff) -> Diff {
     diff
 }
 
+/// The diff of several files, as one commit changes them, each under its name.
+pub fn parse_files(output: &[u8], truncated: bool) -> Diff {
+    let mut all = Diff::default();
+    let mut start = 0;
+    let mut starts: Vec<usize> = Vec::new();
+    for line in output.split_inclusive(|byte| *byte == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            starts.push(start);
+        }
+        start += line.len();
+    }
+    // What comes before the first file is the summary of all of them.
+    let summary = output.get(..*starts.first().unwrap_or(&output.len()));
+    for line in split_lines(summary.unwrap_or_default()) {
+        if !line.is_empty() && all.lines.len() < MAX_DIFF_LINES {
+            all.push(LineKind::Context, line);
+        }
+    }
+    for (number, from) in starts.iter().enumerate() {
+        let to = starts.get(number + 1).copied().unwrap_or(output.len());
+        let file = output.get(*from..to).unwrap_or_default();
+        if all.lines.len() >= MAX_DIFF_LINES {
+            return truncate(all);
+        }
+        all.push(LineKind::File, file_name(file));
+        let room = MAX_DIFF_LINES - all.lines.len();
+        let mut lines = parse(file, false).lines;
+        let cut = lines.len() > room;
+        lines.truncate(room);
+        all.lines.append(&mut lines);
+        if cut {
+            return truncate(all);
+        }
+    }
+    if truncated {
+        return truncate(all);
+    }
+    all
+}
+
+/// The name in a `diff --git a/x b/x` line, or the whole of an unusual one.
+fn file_name(file: &[u8]) -> &[u8] {
+    let line = split_lines(file).next().unwrap_or_default();
+    let names = line.strip_prefix(b"diff --git ").unwrap_or(line);
+    // Unrenamed, the line is `a/NAME b/NAME`.
+    let length = names.len().saturating_sub(5) / 2;
+    let first = names.get(2..2 + length);
+    let second = names.get(5 + length..);
+    match (first, second) {
+        (Some(first), Some(second)) if first == second => first,
+        _ => names,
+    }
+}
+
 /// A file Git does not track yet, shown as all new lines.
 fn new_file(git: &Git, path: &RepoPath) -> Diff {
     let full = git.root().join(path.to_path());
@@ -333,6 +389,33 @@ mod tests {
                 (LineKind::Removed, "-old"),
                 (LineKind::Added, "+new"),
                 (LineKind::Context, " same"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_commit_names_each_file_above_its_lines() {
+        let diff = parse_files(
+            b" 2 files changed\n\ndiff --git a/one two b/one two\n@@ -1 +1 @@\n-a\n+b\n\
+              diff --git a/old b/new\nrename from old\nrename to new\n",
+            false,
+        );
+        let seen: Vec<_> = diff
+            .lines
+            .iter()
+            .map(|line| (line.kind, line.text.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (LineKind::Context, " 2 files changed"),
+                (LineKind::File, "one two"),
+                (LineKind::Hunk, "@@ -1 +1 @@"),
+                (LineKind::Removed, "-a"),
+                (LineKind::Added, "+b"),
+                (LineKind::File, "a/old b/new"),
+                (LineKind::Note, "rename from old"),
+                (LineKind::Note, "rename to new"),
             ]
         );
     }
