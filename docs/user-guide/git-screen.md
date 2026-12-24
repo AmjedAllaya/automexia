@@ -56,6 +56,24 @@ author that your shell names are left out, and nothing reaches the network. The
 folder is removed when you leave. One left by a screen that was killed is
 removed the next time, once it is a day old.
 
+## All your repositories
+
+`amx git --all` lists every Git repository in the current folder and up to four
+folders below it, and `amx git --all ~/projects` looks somewhere else. Each row
+says what is only on this computer or was left half done: files not committed,
+commits that no remote has, on any branch, work set aside, a merge or rebase
+that stopped, and how far the branch was behind at the last fetch. Those come
+first. `j` `k` move, `Enter` opens the screen for that repository and `q` there
+brings you back, `r` reads everything again and `q` leaves. In a pipe, or with
+`--plain`, the list is printed.
+
+Looking changes nothing and fetches nothing. Hidden folders, `node_modules` and
+links are passed over, at most 200 repositories are listed, and a repository is
+not looked into for more of them. A submodule is read only for the commit it is
+at. A repository whose own settings name a filter program is listed without
+being read, because reading it would run that program; `Enter` reads it, as
+opening it by hand would.
+
 ## Keys
 
 | Key | What it does | Git command |

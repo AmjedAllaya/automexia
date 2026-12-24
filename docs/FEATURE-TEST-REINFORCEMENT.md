@@ -1643,7 +1643,9 @@ references, index and files stay as they were, and a file name that looks like a
 pattern selects only itself. The practice repository must reach nothing outside
 its own folder: do every exercise it offers with its keys, start it from a shell
 that names another repository and author, and check that the folder is gone
-afterwards. Pasted text and split input
+afterwards. The list of repositories reads folders nobody chose by name, so a
+filter named in one of them must not run, links must not be followed and the
+folders, repositories and bytes read stay bounded. Pasted text and split input
 sequences must never press a key that changes anything. Opening from a shortcut
 starts a typed program only for a folder of this computer or of a reported Linux
 distribution, never for a remote pane, and a tab that cannot open the screen

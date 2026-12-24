@@ -24,7 +24,7 @@ unlisted product capability is available.
 | Named places | `amx cd desktop` changes to a named folder from the platform's own answers, including the Windows folders in WSL, with no history or stored data | [Go to a named place](user-guide/places.md) |
 | Directory opening | `amx open` hands an existing directory to the desktop file manager, with a non-launching destination preview | [Open a directory](user-guide/open-directory.md) |
 | File editing | `amx edit` requests VS Code or Insiders at a file/line/column, with user preferences, disable and no-launch preview | [Edit a file](user-guide/edit-file.md) |
-| Git screen | `amx git` shows changed files, diffs and warnings, and stages, commits, pushes, pulls and undoes from the keyboard with the installed Git; `--practice` teaches the keys on a made-up repository | [Git screen](user-guide/git-screen.md) |
+| Git screen | `amx git` shows changed files, diffs and warnings, and stages, commits, pushes, pulls and undoes from the keyboard with the installed Git; `--all` lists what is unsaved or unpushed in every repository under a folder, and `--practice` teaches the keys on a made-up repository | [Git screen](user-guide/git-screen.md) |
 | Repository navigation | `amx repo` opens GitHub.com/GitLab.com repository or issue pages from local Git metadata, with offline preview | [Open a repository](user-guide/open-repository.md) |
 | Agent workspace | First version, off by default: shows which AI coding agent pane is working or waiting and answers approvals from one terminal board | [Agent workspace](user-guide/agent-workspace.md) |
 | Local and inline images | Bounded local raster preview plus Sixel, Kitty, and iTerm2 protocol images | [Image previews](IMAGE-PREVIEWS.md) |

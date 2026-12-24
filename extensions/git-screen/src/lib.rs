@@ -24,6 +24,7 @@
 //! * [`blame`] says who last changed each line.
 //! * [`tidy`] reorders, joins, rewords or drops the newest commits.
 //! * [`worktree`] makes and removes more folders of one repository.
+//! * [`overview`] lists the repositories under a folder and what is only there.
 //! * [`practice`] makes a made-up repository for learning the keys.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
@@ -37,6 +38,7 @@ pub mod conflict;
 pub mod diff;
 pub mod git;
 pub mod history;
+pub mod overview;
 pub mod patch;
 pub mod pick;
 pub mod practice;
