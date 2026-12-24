@@ -89,6 +89,8 @@ pub struct Entry {
     pub untracked: bool,
     pub conflicted: bool,
     pub submodule: bool,
+    /// A submodule whose checked out commit is not the one staged here.
+    pub submodule_moved: bool,
 }
 
 /// The state of a repository's branch and files.
@@ -140,6 +142,7 @@ fn tracked(record: &[u8], fields_before_path: usize) -> Option<Entry> {
         untracked: false,
         conflicted: false,
         submodule,
+        submodule_moved: submodule && record.get(6) == Some(&b'C'),
     })
 }
 
@@ -170,6 +173,7 @@ pub fn parse(output: &[u8]) -> Status {
                 untracked: false,
                 conflicted: true,
                 submodule: record.get(5) == Some(&b'S'),
+                submodule_moved: false,
             }),
             Some(b'?') => record.get(2..).map(|path| Entry {
                 path: RepoPath(path.to_vec()),
@@ -179,6 +183,7 @@ pub fn parse(output: &[u8]) -> Status {
                 untracked: true,
                 conflicted: false,
                 submodule: false,
+                submodule_moved: false,
             }),
             _ => continue,
         };
@@ -228,6 +233,21 @@ mod tests {
     }
 
     const HASHES: &str = "100644 100644 100644 1111111 2222222";
+
+    #[test]
+    fn a_submodule_moved_only_when_its_commit_changed() {
+        let status = parse(&records(&[
+            &format!("1 .M SC.. {HASHES} moved"),
+            &format!("1 .M S.M. {HASHES} edited"),
+            &format!("1 M. S... {HASHES} staged"),
+        ]));
+        let seen: Vec<_> = status
+            .entries
+            .iter()
+            .map(|entry| (entry.submodule, entry.submodule_moved))
+            .collect();
+        assert_eq!(seen, [(true, true), (true, false), (true, false)]);
+    }
 
     #[test]
     fn a_branch_and_every_kind_of_record_are_read() {

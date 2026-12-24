@@ -158,6 +158,26 @@ fn paths_of(entries: &[&Entry]) -> Vec<RepoPath> {
     paths
 }
 
+/// The paths whose index entries differ between the two readings.
+pub(crate) fn index_changes(
+    paths: &[RepoPath],
+    before: &BTreeMap<RepoPath, IndexEntry>,
+    after: &BTreeMap<RepoPath, IndexEntry>,
+) -> Vec<PathIndex> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let before = before.get(path).cloned();
+            let after = after.get(path).cloned();
+            (before != after).then(|| PathIndex {
+                path: path.clone(),
+                before,
+                after,
+            })
+        })
+        .collect()
+}
+
 /// Run `change` on the index and journal what it did to `paths`.
 pub(crate) fn journalled(
     git: &Git,
@@ -169,18 +189,7 @@ pub(crate) fn journalled(
     let before = index_entries(git, paths)?;
     change()?;
     let after = index_entries(git, paths)?;
-    let changed: Vec<PathIndex> = paths
-        .iter()
-        .filter_map(|path| {
-            let before = before.get(path).cloned();
-            let after = after.get(path).cloned();
-            (before != after).then(|| PathIndex {
-                path: path.clone(),
-                before,
-                after,
-            })
-        })
-        .collect();
+    let changed = index_changes(paths, &before, &after);
     if !changed.is_empty() {
         journal.push(Record::Index {
             paths: changed,
@@ -437,7 +446,7 @@ pub fn discard_refusal(entry: &Entry) -> Option<&'static str> {
     if entry.conflicted {
         Some("Solve the conflict first; a conflicted file is not discarded.")
     } else if entry.submodule {
-        Some("A submodule is not discarded from here.")
+        Some("A submodule is not discarded: u puts it back.")
     } else if entry.untracked && entry.path.0.ends_with(b"/") {
         Some("A folder with its own repository is not deleted from here.")
     } else if !entry.untracked && entry.worktree == Some(Change::Added) {

@@ -213,6 +213,9 @@ pub fn parse(output: &[u8], truncated: bool) -> Diff {
                 in_hunk = false;
                 continue;
             }
+            // A submodule's commits, gained and lost.
+            Some(b' ') if !in_hunk && line.starts_with(b"  > ") => LineKind::Added,
+            Some(b' ') if !in_hunk && line.starts_with(b"  < ") => LineKind::Removed,
             // Git's own remarks, such as a missing line feed at the end.
             Some(b'\\') if in_hunk => LineKind::Note,
             Some(b'+') if in_hunk => LineKind::Added,
@@ -223,7 +226,8 @@ pub fn parse(output: &[u8], truncated: bool) -> Diff {
                 || line.starts_with(b"old mode")
                 || line.starts_with(b"new mode")
                 || line.starts_with(b"rename ")
-                || line.starts_with(b"Subproject") =>
+                || line.starts_with(b"Subproject")
+                || line.starts_with(b"Submodule ") =>
             {
                 LineKind::Note
             }
@@ -383,7 +387,8 @@ pub fn read(git: &Git, entry: &Entry, staged: bool) -> Result<Diff, GitError> {
     if entry.untracked {
         return Ok(new_file(git, &entry.path));
     }
-    let mut arguments: Vec<OsString> = ["diff", "-M", "--submodule=short"]
+    // A submodule is shown as the commits it gained and lost.
+    let mut arguments: Vec<OsString> = ["diff", "-M", "--submodule=log"]
         .iter()
         .chain(&PATCH_OPTIONS)
         .map(OsString::from)
@@ -432,6 +437,13 @@ mod tests {
                 (LineKind::Context, " same"),
             ]
         );
+    }
+
+    #[test]
+    fn a_submodule_shows_the_commits_it_gained_and_lost() {
+        let diff = parse(b"Submodule lib 111..222:\n  > Two\n  < One\n", false);
+        let kinds: Vec<_> = diff.lines.iter().map(|line| line.kind).collect();
+        assert_eq!(kinds, [LineKind::Note, LineKind::Added, LineKind::Removed]);
     }
 
     #[test]
