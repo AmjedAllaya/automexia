@@ -17,10 +17,11 @@
 //! * [`status`], [`diff`] and [`checks`] read a repository.
 //! * [`undo`] and [`actions`] change it, and record how to change it back.
 //! * [`pick`] takes only the marked lines of a change, with [`patch`].
-//! * [`history`] reads the commits.
+//! * [`history`] reads the commits, and [`branches`] reads and changes branches.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
+pub mod branches;
 pub mod checks;
 pub mod command;
 pub mod diff;

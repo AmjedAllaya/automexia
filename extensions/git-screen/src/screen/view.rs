@@ -4,8 +4,8 @@
 //! reads the same without colour. Narrow panes show one panel at a time.
 
 use crate::diff::{DiffLine, LineKind};
-use crate::screen::history_view;
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
+use crate::screen::{branches_view, history_view};
 use crate::status::{Change, Entry};
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
@@ -90,22 +90,25 @@ fn header(model: &Model) -> Line {
 
 /// The views and the key of each, the shown one standing out.
 fn tabs(model: &Model) -> Line {
-    [(View::Changes, "1 changes"), (View::History, "2 history")]
-        .into_iter()
-        .flat_map(|(view, name)| {
-            let style = if model.view == view {
-                Style::Title
-            } else {
-                Style::Dim
-            };
-            [(Style::Plain, "   ".to_owned()), (style, name.to_owned())]
-        })
-        .collect()
+    [
+        (View::Changes, "1 changes"),
+        (View::History, "2 history"),
+        (View::Branches, "3 branches"),
+    ]
+    .into_iter()
+    .flat_map(|(view, name)| {
+        let style = if model.view == view {
+            Style::Title
+        } else {
+            Style::Dim
+        };
+        [(Style::Plain, "   ".to_owned()), (style, name.to_owned())]
+    })
+    .collect()
 }
 
-/// The search box, and the column its cursor is in.
-fn search_box(area: &TextArea, columns: usize) -> (Line, usize) {
-    let label = "find: ";
+/// A one-line box, and the column its cursor is in.
+fn input_box(label: &str, area: &TextArea, columns: usize) -> (Line, usize) {
     let typed = area.text.get(..area.cursor).unwrap_or_default();
     let room = columns.saturating_sub(label.len() + 1);
     let before = fit_end(typed, room);
@@ -328,19 +331,35 @@ fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
         return lines;
     }
     let left = (columns * 35 / 100).clamp(30, 48);
-    let right = columns - left - 2;
-    let mut names = list(model, left, rows).into_iter();
-    let mut changes = diff(model, rows).into_iter();
+    two_panels(
+        list(model, left, rows),
+        diff(model, rows),
+        (left, columns - left - 2),
+        rows,
+        model.focus,
+    )
+}
+
+/// The list and what it shows, side by side.
+pub(super) fn two_panels(
+    list: Vec<Line>,
+    shown: Vec<Line>,
+    (left, right): (usize, usize),
+    rows: usize,
+    focus: Focus,
+) -> Vec<Line> {
+    let rule = if focus == Focus::Diff {
+        Style::Plain
+    } else {
+        Style::Dim
+    };
+    let mut list = list.into_iter();
+    let mut shown = shown.into_iter();
     (0..rows)
         .map(|_| {
-            let mut joined = padded(names.next().unwrap_or_default(), left);
-            let style = if model.focus == Focus::Diff {
-                Style::Plain
-            } else {
-                Style::Dim
-            };
-            joined.push((style, "│ ".to_owned()));
-            joined.extend(padded(changes.next().unwrap_or_default(), right));
+            let mut joined = padded(list.next().unwrap_or_default(), left);
+            joined.push((rule, "│ ".to_owned()));
+            joined.extend(padded(shown.next().unwrap_or_default(), right));
             joined
         })
         .collect()
@@ -445,9 +464,9 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 19] = [
+pub const HELP: [(&str, &str, &str); 23] = [
     ("j k ↑ ↓", "Move", ""),
-    ("1 2", "Show the changes or the history", ""),
+    ("1 2 3", "Show changes, history or branches", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
     (
         "space",
@@ -482,6 +501,14 @@ pub const HELP: [(&str, &str, &str); 19] = [
     ("/", "History: words, author:, file:, line:", "git log"),
     ("a", "History: show every branch", "git log --all"),
     ("t", "History: take back a commit", "git revert"),
+    ("n", "New branch, here or at a commit", "git checkout -b"),
+    ("space", "Branches: switch to it", "git checkout"),
+    ("M", "Branches: merge it into yours", "git merge"),
+    (
+        "d D",
+        "Branches: delete one, or all merged",
+        "git branch -D",
+    ),
     ("R", "Read the repository again", "git status"),
     ("?", "These keys", ""),
     ("q", "Leave", ""),
@@ -518,11 +545,20 @@ fn key_hints(model: &Model) -> &'static str {
         Mode::Timeline { .. } => "enter preview   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
         Mode::Search { .. } => "enter find   esc back",
+        Mode::Name { .. } => "enter create   esc back",
+        Mode::Choose { .. } => "press a letter   esc stay",
+        Mode::Browse if model.view == View::Branches => {
+            if model.focus == Focus::Diff {
+                "j k scroll   esc back   ? keys"
+            } else {
+                "space switch   n new   M merge   d delete   D tidy   ? keys"
+            }
+        }
         Mode::Browse if model.view == View::History => {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "enter read   / find   a all   t revert   1 changes   ? keys"
+                "enter read   / find   a all   t revert   n branch   ? keys"
             }
         }
         Mode::Browse if model.focus == Focus::Diff => {
@@ -562,6 +598,20 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
             history_view::browse(model, columns, body_rows)
         }
         Mode::Search { .. } => history_view::browse(model, columns, body_rows),
+        Mode::Browse if model.view == View::Branches => {
+            branches_view::browse(model, columns, body_rows)
+        }
+        Mode::Name { .. } if model.view == View::History => {
+            history_view::browse(model, columns, body_rows)
+        }
+        Mode::Name { .. } => branches_view::browse(model, columns, body_rows),
+        Mode::Choose {
+            question, detail, ..
+        } => {
+            let mut lines = vec![line(Style::Title, question.clone())];
+            lines.extend(detail.iter().map(|text| line(Style::Plain, text.clone())));
+            lines
+        }
         Mode::Browse => browse(model, columns, body_rows),
         Mode::Message { area, amend } => {
             let (lines, (column, row)) = message(model, area, *amend, columns, body_rows);
@@ -584,8 +634,13 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     };
     let rule = line(Style::Dim, "─".repeat(columns));
     let notice = match (&model.mode, &model.notice) {
-        (Mode::Search { area }, _) => {
-            let (shown, column) = search_box(area, columns);
+        (Mode::Search { area }, _) | (Mode::Name { area, .. }, _) => {
+            let label = if matches!(model.mode, Mode::Search { .. }) {
+                "find: "
+            } else {
+                "new branch: "
+            };
+            let (shown, column) = input_box(label, area, columns);
             cursor = Some((
                 u16::try_from(column).unwrap_or(u16::MAX),
                 u16::try_from(body_rows + 4).unwrap_or(u16::MAX),

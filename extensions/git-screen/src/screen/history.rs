@@ -164,6 +164,14 @@ impl Model {
                 self.say(which);
             }
             Key::Char('t') => self.ask_revert(),
+            Key::Char('n') => {
+                if let Some(commit) = history.commit() {
+                    self.mode = Mode::Name {
+                        area: TextArea::default(),
+                        start: Some(commit.hash.clone()),
+                    };
+                }
+            }
             _ => {}
         }
         None

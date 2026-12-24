@@ -38,7 +38,8 @@ extension.
    characters before they are shown. Paths are passed as literal pathspecs.
 5. **Undo is recorded before anything changes.** Discarded content is written to
    the object store as a blob; staging records index entries; commits and pulls
-   record the commit moved from. The journal is a bounded file in
+   record the commit moved from; branch changes record where each branch
+   pointed, what was checked out and which stash holds changes set aside. The journal is a bounded file in
    `.git/automexia`, written atomically, and a damaged one is set aside rather
    than replaced. Undo checks that the repository still looks as the step left
    it and says so when it does not. Restoring refuses paths that leave the
@@ -77,7 +78,7 @@ extension.
 - The application gains one binding file,
   `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
 - `git` becomes a command name that no core command may take.
-- Branches, merge and rebase are later work.
+- Rebase, cherry-pick and pull requests are later work.
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 
