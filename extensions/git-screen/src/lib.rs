@@ -23,6 +23,7 @@
 //! * [`stash`] sets changes aside and brings them back.
 //! * [`blame`] says who last changed each line.
 //! * [`tidy`] reorders, joins, rewords or drops the newest commits.
+//! * [`worktree`] makes and removes more folders of one repository.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -43,6 +44,7 @@ pub mod sync;
 pub mod text;
 pub mod tidy;
 pub mod undo;
+pub mod worktree;
 
 #[cfg(test)]
 mod property_tests;

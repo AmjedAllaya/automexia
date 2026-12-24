@@ -10,6 +10,7 @@ use std::process::Command;
 use crate::actions::{self, Failure};
 use crate::diff::{Diff, DiffLine, LineKind};
 use crate::git::{Git, GitError, MAX_ANSWER_BYTES};
+use crate::status::RepoPath;
 use crate::text::printable;
 use crate::undo::{Gone, Journal, Place, Record};
 
@@ -41,6 +42,8 @@ pub struct Branch {
     pub commit: String,
     /// The default branch of a remote points at a branch of this name.
     pub default: bool,
+    /// The folder of another worktree that has it checked out.
+    pub worktree: Option<RepoPath>,
 }
 
 /// `ahead 1, behind 2`, as Git writes it without brackets.
@@ -57,7 +60,8 @@ fn distance(track: &str) -> (usize, usize) {
 }
 
 const FIELDS: &str = "--format=%(HEAD)%00%(refname)%00%(upstream:short)%00\
-                      %(upstream:track,nobracket)%00%(committerdate:unix)%00%(objectname)%00%(symref)";
+                      %(upstream:track,nobracket)%00%(committerdate:unix)%00%(objectname)%00\
+                      %(worktreepath)%00%(symref)";
 
 fn parse(output: &[u8]) -> Vec<Branch> {
     // `refs/remotes/origin/HEAD` names the remote's default branch.
@@ -99,6 +103,11 @@ fn parse(output: &[u8]) -> Vec<Branch> {
                 merged: false,
                 at: fields.next()?.parse().unwrap_or(0),
                 commit: fields.next()?.into_owned(),
+                // The one of this folder is the current branch, not another.
+                worktree: fields
+                    .next()
+                    .filter(|folder| !current && !folder.is_empty())
+                    .map(|folder| RepoPath::new(&folder)),
                 reference,
             })
         })
@@ -380,6 +389,7 @@ pub fn finished(branches: &[Branch]) -> Vec<Branch> {
                 && !branch.remote
                 && !branch.current
                 && !branch.default
+                && branch.worktree.is_none()
                 && !MAIN_NAMES.contains(&branch.name.as_str())
         })
         .cloned()
@@ -507,10 +517,10 @@ mod tests {
     #[test]
     fn the_list_is_read_with_distances_and_without_remote_heads() {
         let output =
-            b"*\0refs/heads/fix\0origin/fix\0ahead 3, behind 2\x00100\x00aaa\x00\n\
-            \x20\0refs/heads/old\0origin/old\0gone\x0050\x00bbb\x00\n\
-            \x20\0refs/remotes/origin/HEAD\0\0\x00100\x00aaa\x00refs/remotes/origin/old\n\
-            \x20\0refs/remotes/origin/feature/x\0\0\x0090\x00ccc\x00\n\
+            b"*\0refs/heads/fix\0origin/fix\0ahead 3, behind 2\x00100\x00aaa\x00/w/a\x00\n\
+            \x20\0refs/heads/old\0origin/old\0gone\x0050\x00bbb\x00/w/b\x00\n\
+            \x20\0refs/remotes/origin/HEAD\0\0\x00100\x00aaa\x00\x00refs/remotes/origin/old\n\
+            \x20\0refs/remotes/origin/feature/x\0\0\x0090\x00ccc\x00\x00\n\
             broken line\n";
         let all = parse(output);
         let names: Vec<&str> = all.iter().map(|branch| branch.name.as_str()).collect();
@@ -519,6 +529,9 @@ mod tests {
         assert!(all[1].gone && !all[1].current);
         assert!(all[1].default && !all[0].default);
         assert!(all[2].remote);
+        // The current folder is not another worktree.
+        assert_eq!(all[0].worktree, None);
+        assert_eq!(all[1].worktree, Some(RepoPath::new("/w/b")));
         assert_eq!(short_of(&all[2].name), "feature/x");
     }
 }
