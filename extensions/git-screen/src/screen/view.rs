@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
-use crate::screen::{branches_view, history_view, stashes};
+use crate::screen::{blame, branches_view, history_view, stashes};
 use crate::status::{Change, Entry};
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
@@ -477,7 +477,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 33] = [
+pub const HELP: [(&str, &str, &str); 34] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -531,6 +531,7 @@ pub const HELP: [(&str, &str, &str); 33] = [
         "git stash pop",
     ),
     ("y", "History: copy the commit here", "git cherry-pick"),
+    ("b", "Who last changed each line of a file", "git blame"),
     (
         "d D",
         "Branches: delete one, or all merged",
@@ -589,6 +590,7 @@ fn fixed_hints(model: &Model) -> &'static str {
         Mode::Confirm { .. } => "y yes   n no",
         Mode::Timeline { .. } => "enter preview   x forget all   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
+        Mode::Blame(_) => "j k move   enter go to its commit   esc back",
         Mode::Search { .. } => "enter find   esc back",
         Mode::Name { .. } => "enter create   esc back",
         Mode::Choose { .. } => "press a letter   esc stay",
@@ -686,6 +688,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         }
         Mode::Timeline { selected } => timeline(model, *selected, body_rows),
         Mode::Help { scroll } => help(*scroll, columns, body_rows),
+        Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
     };
     let rule = line(Style::Dim, "─".repeat(columns));
     let notice = match (&model.mode, &model.notice) {
@@ -709,6 +712,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
             };
             line(style, printable(notice.text.as_bytes()))
         }
+        (Mode::Blame(shown), None) => line(Style::Dim, blame::about(shown)),
         (_, None) => Line::new(),
     };
     let mut top = header(model);
