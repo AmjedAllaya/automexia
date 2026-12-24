@@ -59,6 +59,7 @@ These guides cover current behavior, configuration, development, and release sta
 | Testing | [Testing](TESTING.md) |
 | Manual workflows | [Manual feature testing](MANUAL-FEATURE-TESTING.md) |
 | Release trust | [Release trust](RELEASE-TRUST.md) |
+| Signing accounts | [Signing accounts](SIGNING-ACCOUNTS.md) |
 | Weekly release train | [Release train runbook](RELEASE-TRAIN.md) |
 | In-app updates | [Updates guide](UPDATES.md) and [threat model](UPDATES-THREAT-MODEL.md) |
 | Installers, package managers and code signing | [Package channels](PACKAGE-CHANNELS.md) |
