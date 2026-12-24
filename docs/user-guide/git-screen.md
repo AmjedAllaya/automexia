@@ -2,7 +2,7 @@
 
 The Git screen shows what changed in a repository and lets you stage, commit,
 push, pull, rebase, look through the history, work with branches, solve
-conflicts and undo from the keyboard. In a shell inside a repository, run:
+conflicts, set changes aside and undo from the keyboard. In a shell inside a repository, run:
 
 ```sh
 amx git
@@ -46,7 +46,7 @@ the change one at a time.
 
 | Key | What it does | Git command |
 |---|---|---|
-| `1` `2` `3` | Show the changes, the history or the branches | |
+| `1` `2` `3` `4` | Show the changes, the history, the branches or the stashes | |
 | `j` `k`, arrows | Move through the files, or the lines of a change | |
 | `Enter`, `Tab` | Read the change; `Esc` goes back | `git diff` |
 | `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll the change | |
@@ -61,6 +61,10 @@ the change one at a time.
 | `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
 | `z` | List what can be undone | |
 | `e` | Open the file in your editor | |
+| `s` | Set changes aside: everything, or the selected file | `git stash push -u` |
+| `Space`, `a` | In the stashes: restore one, or restore and keep it | `git stash apply` |
+| `d` | In the stashes: drop one, after asking | `git stash drop` |
+| `y` | In the history: copy the commit onto your branch, after asking | `git cherry-pick` |
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
@@ -119,6 +123,11 @@ brought in. `Enter` reads them, `Esc` goes back, and `1` returns to the changes.
   path, and `line:ttl` commits that added or removed that text.
 - `t` reverts the commit with a new one, after asking. It works for commits of
   the current branch, and `z` removes the revert again while it is not pushed.
+
+To bring one commit from another branch into yours, press `a`, move to it and
+press `y`. It is copied as a new commit; `z` takes the copy back while it is not
+pushed. A copy that stops on a conflict is solved as in
+[Conflicts](#conflicts), then `C` goes on.
 
 The list reads 300 commits at a time and reads more as you near its end. A
 search for changed lines looks at the newest 5,000 commits.
@@ -192,6 +201,21 @@ newer. The screen never force-pushes `main`, `master`, `trunk`, `develop`,
 `development` or the remote's default branch, and leaves a branch that pushes
 elsewhere or follows another name to `git`.
 
+## Setting work aside
+
+`s` in the changes puts them away for later: `a` takes every change, new files
+included, and `f` only the selected file. Press `4` for what is set aside, the
+newest first, with its files and changes beside it.
+
+- `Space` brings an entry back and removes it from the list.
+- `a` brings it back and keeps it in the list.
+- `d` drops it, after asking.
+- `z` undoes setting aside, restoring and dropping: the entry or the changes
+  come back.
+
+When an entry clashes with your files it stays in the list, and the files show
+as conflicts.
+
 ## Warnings
 
 The second line lists what deserves a look before you commit or push:
@@ -220,6 +244,9 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 | Pull | Moving the branch back, keeping unsaved changes |
 | Switch or new branch | Going back, deleting the new branch and restoring changes set aside |
 | Delete a branch | Making it again where it pointed |
+| Copy a commit, not yet pushed | Moving the branch back, keeping unsaved changes |
+| Set changes aside | Bringing them back |
+| Restore or drop a stash | Putting it back on the list; dropped ones last about two weeks |
 | Merge or rebase not yet pushed | Moving the branch back, keeping unsaved changes |
 
 The journal holds the last 100 steps and survives closing the screen. It lives
@@ -250,5 +277,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Reordering or squashing commits, cherry-pick, blame, a list of stashes,
-worktrees and pull requests are not part of this screen. Use `git` for them.
+Reordering or squashing commits, blame, worktrees and pull requests are not
+part of this screen. Use `git` for them.

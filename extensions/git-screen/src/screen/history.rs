@@ -164,6 +164,7 @@ impl Model {
                 self.say(which);
             }
             Key::Char('t') => self.ask_revert(),
+            Key::Char('y') => self.ask_copy(),
             Key::Char('n') => {
                 if let Some(commit) = history.commit() {
                     self.mode = Mode::Name {
@@ -175,6 +176,26 @@ impl Model {
             _ => {}
         }
         None
+    }
+
+    fn ask_copy(&mut self) {
+        let Some(commit) = self.history.commit().cloned() else {
+            return;
+        };
+        let Some(current) = self.status.branch.clone() else {
+            self.say("Switch to a branch first.");
+            return;
+        };
+        if commit.merge {
+            self.say("A merge is not copied; merge its branch instead.");
+            return;
+        }
+        let question = format!("Copy {} {} onto {current}?", commit.short, commit.title);
+        let detail = vec![
+            "Its change becomes a new commit here.".to_owned(),
+            "z takes it back while it is not pushed.".to_owned(),
+        ];
+        self.ask(question, detail, Effect::CherryPick(Box::new(commit)));
     }
 
     fn ask_revert(&mut self) {

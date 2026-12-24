@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::{self, Failure};
 use crate::branches;
 use crate::git::Git;
+use crate::stash;
 use crate::status::RepoPath;
 use crate::text::printable;
 
@@ -126,6 +127,22 @@ pub enum Record {
         previous: String,
         now: String,
     },
+    /// A commit was copied onto `branch`.
+    Picked {
+        branch: String,
+        previous: String,
+        now: String,
+        title: String,
+    },
+    /// Changes were set aside.
+    Stashed {
+        commit: String,
+    },
+    /// An entry left the list of changes set aside.
+    Dropped {
+        commit: String,
+        message: String,
+    },
 }
 
 impl Record {
@@ -148,6 +165,9 @@ impl Record {
             },
             Self::Merge { name, .. } => format!("merged {name}"),
             Self::Rebase { branch, .. } => format!("rebased {branch}"),
+            Self::Picked { title, .. } => format!("copied {title}"),
+            Self::Stashed { .. } => "set changes aside".to_owned(),
+            Self::Dropped { message, .. } => format!("took off the list: {message}"),
         };
         crate::text::printable(text.as_bytes())
     }
@@ -422,6 +442,26 @@ fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Fa
             still_on(git, branch)?;
             going_back(git, "rebase", previous, now)?
         }
+        Record::Picked {
+            branch,
+            previous,
+            now,
+            ..
+        } => {
+            still_on(git, branch)?;
+            going_back(git, "copy", previous, now)?
+        }
+        Record::Stashed { commit } => {
+            stash::position(git, commit)?;
+            (
+                Way::Restore,
+                vec!["The changes set aside come back.".to_owned()],
+            )
+        }
+        Record::Dropped { .. } => (
+            Way::Restore,
+            vec!["It goes back on the list; your files stay as they are.".to_owned()],
+        ),
         _ => return Err(Failure("That step is not about a branch.".to_owned())),
     })
 }
@@ -501,7 +541,10 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
         | Record::Branch { .. }
         | Record::Delete { .. }
         | Record::Merge { .. }
-        | Record::Rebase { .. } => preview_branches(git, &step.record)?,
+        | Record::Rebase { .. }
+        | Record::Picked { .. }
+        | Record::Stashed { .. }
+        | Record::Dropped { .. } => preview_branches(git, &step.record)?,
     };
     Ok(Preview {
         way,
@@ -577,7 +620,8 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
         },
         Record::Pull { previous, .. }
         | Record::Merge { previous, .. }
-        | Record::Rebase { previous, .. } => {
+        | Record::Rebase { previous, .. }
+        | Record::Picked { previous, .. } => {
             // `--keep` refuses rather than losing a change on disk.
             git.change(["reset", "--quiet", "--keep", previous], &[])?;
         }
@@ -589,6 +633,10 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
             git.change(["branch", "--quiet", "-D", "--", name], &[])?;
         }
         Record::Delete { branches } => bring_back(git, branches)?,
+        Record::Stashed { commit } => {
+            branches::take_back(git, commit)?;
+        }
+        Record::Dropped { commit, message } => stash::keep_again(git, commit, message)?,
     }
     journal.forget(step)?;
     if let Some(record) = replaced {
