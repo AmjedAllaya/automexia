@@ -42,6 +42,12 @@ A symbol and a word tell each file's state, so nothing depends on colour, and
 `NO_COLOR` turns colour off. A pane narrower than 90 columns shows the list and
 the change one at a time.
 
+Press `|` to read changes side by side: what was there on the left, what is
+there now on the right, with line numbers. It takes the whole pane while a
+change is being read, in the changes, the history, the branches, the stashes and
+a comparison, and needs 80 columns. Press `|` again for one column. Marking and
+staging lines work the same in both.
+
 ## Trying the keys safely
 
 `amx git --practice` opens the screen on a made-up repository. It has staged,
@@ -93,6 +99,7 @@ opening it by hand would.
 | `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
 | `z` | List what can be undone | |
 | `e` | Open the file in your editor | |
+| `\|` | Show a change being read as two columns, old and new | |
 | `s` | Set changes aside: everything, or the selected file | `git stash push -u` |
 | `Space`, `a` | In the stashes: restore one, or restore and keep it | `git stash apply` |
 | `d` | In the stashes: drop one, after asking | `git stash drop` |

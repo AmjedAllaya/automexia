@@ -11,6 +11,7 @@ mod history_view;
 pub mod keys;
 pub mod model;
 pub mod overview;
+pub mod split;
 pub mod stashes;
 mod storage_steps;
 mod sync_steps;
