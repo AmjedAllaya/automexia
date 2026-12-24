@@ -1816,6 +1816,8 @@
             "extensions/git-screen/src/screen/line_tests.rs",
             "extensions/git-screen/src/screen/history_tests.rs",
             "extensions/git-screen/src/screen/branch_tests.rs",
+            "extensions/git-screen/src/screen/conflict_tests.rs",
+            "extensions/git-screen/src/conflict.rs",
             "apps/automexia-terminal/tests/git_command.rs",
             "apps/automexia-terminal/src/screen/git_screen.rs"
           ],
