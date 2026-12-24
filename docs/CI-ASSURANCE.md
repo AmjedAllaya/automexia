@@ -1295,8 +1295,11 @@ target with the default features, without linking or running tests. Each job the
 runs the few tests that only its own system can run. The Windows job runs
 `cargo test -p teletypewriter --lib --locked`, because the ConPTY pipes and
 their worker threads exist only on Windows and a hang or a lost byte there does
-not show in a compile. The macOS job runs the updater tests and the `sugarloaf`
-font-face and Metal-layer tests. The macOS
+not show in a compile. Its close tests give a program 60 seconds to start and
+fill the output ring before their ten-second close budgets begin, so a slow
+hosted runner does not fail them; one test starts silent for longer than ten
+seconds to keep that wait honest. The macOS job runs the updater tests and the
+`sugarloaf` font-face and Metal-layer tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more
