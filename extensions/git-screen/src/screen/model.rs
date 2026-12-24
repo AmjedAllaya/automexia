@@ -14,6 +14,7 @@ use crate::patch::Patch;
 use crate::pick::{Chosen, Way};
 use crate::screen::blame::{Asked, Shown};
 use crate::screen::branches::Branches;
+use crate::screen::compare::Shown as Compared;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
 use crate::screen::stashes::Stashes;
@@ -241,6 +242,11 @@ pub enum Effect {
     CherryPick(Box<Commit>),
     /// Show who last changed each line of a file.
     Blame(Asked),
+    /// Set two branches, named by their references, beside each other.
+    Compare {
+        first: String,
+        second: String,
+    },
     /// Make a folder of its own for a branch.
     AddWorktree(Box<Branch>),
     RemoveWorktree {
@@ -297,6 +303,8 @@ pub enum Mode {
     },
     /// A file with who last changed each line.
     Blame(Box<Shown>),
+    /// Two branches beside each other.
+    Compare(Box<Compared>),
     /// The newest commits being reordered, joined or dropped.
     Tidy(Box<Tidy>),
     /// The box that searches the history.
@@ -552,6 +560,11 @@ impl Model {
             Mode::Blame(_) => {
                 self.notice = None;
                 self.blame_key(&key);
+                None
+            }
+            Mode::Compare(_) => {
+                self.notice = None;
+                self.compare_key(&key);
                 None
             }
             Mode::Help { scroll } => {
