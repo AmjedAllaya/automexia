@@ -11,6 +11,7 @@ mod keyboard_tests;
 
 pub(crate) mod preview;
 mod scan;
+pub(crate) use scan::match_at;
 pub(crate) const MAX_HINT_MATCHES: usize = 256;
 pub(crate) const MAX_HINT_BYTES: usize = 4096;
 
@@ -399,6 +400,10 @@ pub(crate) fn safe_open_target(text: &str) -> bool {
     if !safe_hint_text(text) || text.starts_with('-') {
         return false;
     }
+    // `file:line` opens in an editor, never through the platform handler.
+    if crate::automexia::file_link::parse(text).is_some() {
+        return !text.starts_with("\\\\");
+    }
     match url::Url::parse(text) {
         Ok(url) => {
             if !url.username().is_empty() || url.password().is_some() {
@@ -428,8 +433,9 @@ pub(crate) fn safe_open_target(text: &str) -> bool {
 }
 
 fn safe_hint_text(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_HINT_BYTES && !text.chars().any(|c|
-        c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    !text.is_empty()
+        && text.len() <= MAX_HINT_BYTES
+        && !text.chars().any(automexia_text::is_forbidden_in_shown_text)
 }
 
 /// URI scheme prefixes that should never be resolved as file paths.
@@ -486,33 +492,14 @@ pub fn resolve_path_for_opening(text: &str, cwd: Option<&Path>) -> Option<PathBu
         return None;
     }
 
-    // Expand a recognized path prefix. Anything falling through is treated as
-    // a bare relative path (e.g. `src/main.rs`).
-    let expanded: PathBuf = if let Some(rest) = text.strip_prefix("~/") {
-        dirs::home_dir()?.join(rest)
-    } else if text == "~" {
-        dirs::home_dir()?
-    } else if let Some(rest) = text.strip_prefix('$') {
-        let (var_name, tail) = rest.split_once('/').unwrap_or((rest, ""));
-        if var_name.is_empty() {
-            return None;
-        }
-        let value = std::env::var(var_name).ok()?;
-        let base = PathBuf::from(value);
-        if tail.is_empty() {
-            base
-        } else {
-            base.join(tail)
-        }
-    } else {
-        PathBuf::from(text)
-    };
-
-    let absolute = if expanded.is_absolute() {
-        expanded
-    } else {
-        cwd?.join(expanded)
-    };
+    let absolute = crate::automexia::file_link::expand_path(text, cwd)?;
+    // Even looking at a network share can send it the user's credentials.
+    if absolute
+        .to_str()
+        .is_some_and(crate::automexia::file_link::would_send_credentials)
+    {
+        return None;
+    }
 
     if absolute.exists() {
         Some(absolute)

@@ -3,12 +3,13 @@ from pathlib import Path
 import unittest
 
 import check_context_contributions as checker
+from source_map import SourceTree
 
 
 class ContextAdmissionGuards(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        root = Path(__file__).resolve().parents[2]
+        root = SourceTree.at(Path(__file__).resolve().parents[2])
         cls.sources = {owner: (root / path).read_text(encoding="utf-8") for owner, path in checker.SOURCES.items()}
 
     def test_current_sources(self) -> None:

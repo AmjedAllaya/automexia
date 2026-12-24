@@ -2944,6 +2944,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ssh-integration",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-terminal-protocol",
                 "base64",
@@ -2956,7 +2957,13 @@ fn verify_architecture() -> TaskResult {
         ),
         (
             "automexia-extension-api",
-            &["criterion", "serde", "serde_json", "unicode-segmentation"],
+            &[
+                "automexia-text",
+                "criterion",
+                "serde",
+                "serde_json",
+                "unicode-segmentation",
+            ],
         ),
         (
             "automexia-extension-runtime",
@@ -2965,6 +2972,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-connectivity",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "automexia-strict-json",
                 "base64",
@@ -2978,6 +2986,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-command-productivity",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-extension-api",
                 "blake3",
@@ -2992,6 +3001,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "dirs",
                 "libc",
@@ -3007,6 +3017,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-ssh",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "glob",
                 "libc",
@@ -3022,6 +3033,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-aws",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3034,6 +3046,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-azure",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3045,6 +3058,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-gcp",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3057,6 +3071,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-kubernetes",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3072,6 +3087,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-openshift",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-devops-kubernetes",
@@ -3083,6 +3099,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-teleport",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3098,6 +3115,7 @@ fn verify_architecture() -> TaskResult {
             "automexia-ecosystem",
             &[
                 "automexia-strict-json",
+                "automexia-text",
                 "criterion",
                 "proptest",
                 "serde",
@@ -3109,6 +3127,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem-runtime",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-ecosystem",
                 "base64",
@@ -3131,6 +3150,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ui-model",
             &[
+                "automexia-text",
                 "accesskit",
                 "loom",
                 "proptest",
@@ -3578,11 +3598,13 @@ fn verify_architecture() -> TaskResult {
             && powershell_view.contains("0xF107F")
             && powershell_view.contains("0xF0C82")
             && powershell_view.contains("0xF19F6")
-            && powershell_view.contains("255;92;122")
+            && powershell_view.contains("$ansiColor = '31'")
             && powershell_view.contains("PSVersionTable.PSVersion.Major -ge 7")
             && powershell_view.contains("[Console]::IsOutputRedirected")
             && powershell_view.contains("WindowSize.Width -ge 96")
-            && powershell_view.contains("38;5;${legacyColor}"),
+            && powershell_view.contains("$escape[${ansiColor}m")
+            && !powershell_view.contains("38;2;")
+            && !powershell_view.contains("38;5;"),
         "PowerShell filesystem view does not keep composite folder badges and width-safe colors beside native object names",
     )?;
     let posix_folder_filter =
@@ -6523,7 +6545,10 @@ fn verify_ssh_planning_dependency(dependency: &serde_json::Value) -> TaskResult 
     let accepted = matches!(
         (name, kind),
         (
-            "automexia-connectivity" | "automexia-terminal-protocol" | "base64",
+            "automexia-connectivity"
+                | "automexia-terminal-protocol"
+                | "automexia-text"
+                | "base64",
             None
         ) | ("proptest", Some("dev"))
     );

@@ -928,7 +928,7 @@ fn normalize_builtin_version(action: &mut QuickAction) {
 fn parse_version(value: &str) -> Option<[u32; 4]> {
     if value.is_empty()
         || value.len() > MAX_TOOL_VERSION_BYTES
-        || value.chars().any(is_unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return None;
     }
@@ -1002,7 +1002,7 @@ fn safe_id(value: &str) -> bool {
 fn safe_text(value: &str, allow_empty: bool) -> bool {
     (allow_empty || !value.trim().is_empty())
         && value.len() <= 4096
-        && !value.chars().any(is_unsafe_character)
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn valid_documentation_url(value: &str) -> bool {
@@ -1029,15 +1029,9 @@ fn valid_documentation_url(value: &str) -> bool {
 fn safe_argument(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && !value
-            .chars()
-            .any(|character| is_unsafe_character(character) || character.is_whitespace())
-}
-
-fn is_unsafe_character(character: char) -> bool {
-    character == '\0'
-        || character.is_control()
-        || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        && !value.chars().any(|character| {
+            automexia_text::is_forbidden(character) || character.is_whitespace()
+        })
 }
 
 fn has_duplicates<T: Copy + Eq + std::hash::Hash>(values: &[T]) -> bool {

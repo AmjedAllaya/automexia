@@ -91,7 +91,7 @@ class CollectorTests(unittest.TestCase):
         for revision in range(40):
             state = {"settings": {"catalog_revision": revision, "color_open_generation": 2,
                 "previous_color_dismissal": 100, "query": "private query", "color_editor": {
-                    "draft_color": "private color", "palette": {"focus": "Swatch(0)", "browsing": True}}}}
+                    "draft_color": "private color", "palette": {"focus": "Swatch(Saved, 0)"}}}}
             probe.record_picker_state(history, state)
             probe.record_picker_state(history, state)
         self.assertEqual(len(history), 32)
@@ -105,15 +105,15 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(report["picker_history"], history)
         self.assertNotIn("private", json.dumps(report))
 
-    def test_native_color_failure_keeps_only_fixed_focus_and_browsing(self):
+    def test_native_color_failure_keeps_only_fixed_focus(self):
         import json
         probe = unix_ui_probe()
-        for focus in ('Hex', 'Suggested', 'Swatch(0)', 'Swatch(128)', 'private text', 'Swatch(1234)'):
+        private = ('private text', 'Swatch(Saved, 1234)', 'Swatch(private, 0)', 'Format(private)')
+        for focus in ('Value', 'Area', 'Format(Rgb)', 'Swatch(Theme, 0)', 'Swatch(Recent, 15)') + private:
             state = probe.native_failure_state({'settings': {'color_editor': {
-                'draft_color': 'private color', 'palette': {'focus': focus, 'browsing': True,
+                'draft_color': 'private color', 'palette': {'focus': focus,
                                                           'controls': ['private values']}}}})
-            self.assertEqual(state['settings']['color_browsing'], True)
-            if focus in ('private text', 'Swatch(1234)'):
+            if focus in private:
                 self.assertNotIn('color_focus', state['settings'])
             else:
                 self.assertEqual(state['settings']['color_focus'], focus)
@@ -161,7 +161,7 @@ class CollectorTests(unittest.TestCase):
             root = Path(parent)
             normal = root / 'normal-profile'
             normal.mkdir()
-            sentinel = normal / 'user-preferences-v17.toml'
+            sentinel = normal / 'user-preferences-v19.toml'
             sentinel.write_bytes(b'visual preferences must survive unchanged')
             original = sentinel.read_bytes()
             for fail in (False, True):
@@ -185,7 +185,7 @@ class CollectorTests(unittest.TestCase):
                                 self.assertNotIn(name, env)
                             state = config / 'state'
                             state.mkdir()
-                            for name in ('user-preferences-v17.toml', 'user-preferences-v17.previous.toml'):
+                            for name in ('user-preferences-v19.toml', 'user-preferences-v19.previous.toml'):
                                 (state/name).write_text('[visual.interface]\nopacity = 0\n')
                             if fail:
                                 raise probe.Failure('injected native failure')

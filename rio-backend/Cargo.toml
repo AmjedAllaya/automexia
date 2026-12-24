@@ -23,11 +23,11 @@ tracing = { workspace = true }
 # simd, image_rs, …) moved with the terminal core to `rio-vt`. What remains
 # here is config loading + the sugarloaf renderer glue.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-toml = "1.1.4"
+toml = { workspace = true }
 base64 = { workspace = true }
 regex = { workspace = true }
 onig = { workspace = true }
-dirs = "7.0.0"
+dirs = { workspace = true }
 serde = { workspace = true }
 tempfile = { workspace = true }
 rio-graphics = { workspace = true, features = ["glyph"] }
@@ -59,3 +59,6 @@ wayland = ["rio-vt/wayland", "rio-window?/wayland"]
 # native Vulkan/Metal backends aren't available, and as an opt-in for
 # librashader CRT/scanline filters on Linux/macOS). Implies `renderer`.
 wgpu = ["renderer", "dep:wgpu", "sugarloaf/wgpu", "rio-vt/wgpu"]
+
+[lints]
+workspace = true

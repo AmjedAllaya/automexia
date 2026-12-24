@@ -19,5 +19,8 @@ wasm-opt = ["-O", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "
 
 [dependencies]
 librio = { path = "../librio", version = "0.0.6-alpha", default-features = false }
-wasm-bindgen = "0.2.106"
-js-sys = "0.3.83"
+wasm-bindgen = { workspace = true }
+js-sys = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,11 +1,15 @@
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
+mod focus;
 pub mod launch;
 pub mod launch_broker;
 pub(crate) mod paste;
 mod recovery;
 pub mod renderable;
+mod start_folder;
+#[cfg(test)]
+mod start_folder_tests;
 pub mod title;
 #[cfg(any(windows, test))]
 mod wsl_preflight;
@@ -27,7 +31,7 @@ use launch::{LiveSessionMetadata, SessionLaunchDescriptor};
 use renderable::Cursor;
 use renderable::RenderableContent;
 use rio_backend::config::layout::Margin;
-use rio_backend::config::Shell;
+use rio_backend::config::{working_dir, Shell};
 use smallvec::{smallvec, SmallVec};
 
 use rio_backend::crosswords::{Crosswords, MIN_COLUMNS, MIN_LINES};
@@ -393,6 +397,8 @@ pub struct ContextManagerConfig {
     pub title: rio_backend::config::title::Title,
     pub keyboard: rio_backend::config::keyboard::Keyboard,
     pub scrollback_history_limit: usize,
+    /// Whether panes let programs replace the clipboard with OSC 52.
+    pub program_clipboard_write: bool,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -434,6 +440,9 @@ pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
     current_route: usize,
+    /// The pane last reported as focused (DECSET 1004); `None` while the
+    /// window is unfocused. A new window counts as focused until told not.
+    focused_route: Option<usize>,
     #[allow(unused)]
     capacity: usize,
     event_proxy: T,
@@ -449,6 +458,16 @@ pub struct ContextManager<T: EventListener> {
     restored_topologies: VecDeque<RestoredTopLevel>,
     #[cfg(windows)]
     wsl_preflight: wsl_preflight::WslPreflight,
+}
+
+/// Take the folder of the running program, unless it has since been removed or
+/// cannot be entered. The configured folder then stays.
+#[cfg(not(target_os = "windows"))]
+fn inherit_folder(configured: &mut Option<String>, running: &std::path::Path) {
+    let running = running.to_string_lossy();
+    if working_dir::is_usable(&running) {
+        *configured = Some(running.into_owned());
+    }
 }
 
 pub fn create_dead_context<T: rio_backend::event::EventListener>(
@@ -598,6 +617,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             config.scrollback_history_limit,
         );
         terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
+        terminal.set_program_clipboard_write(config.program_clipboard_write);
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
         #[cfg(not(target_os = "windows"))]
@@ -887,14 +907,22 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             cfg!(windows),
         );
 
-        let launch_descriptor = SessionLaunchDescriptor::new(
+        let starting_directory = config
+            .working_dir
+            .as_deref()
+            // An empty setting is an unset one.
+            .filter(|directory| !directory.is_empty())
+            .map(|directory| {
+                working_dir::expand_home(directory, dirs::home_dir().as_deref())
+            });
+        let mut launch_descriptor = SessionLaunchDescriptor::new(
             launch_program,
             launch_args,
             launch_environment,
             config.profile_identity.clone(),
-            config.working_dir.clone(),
+            starting_directory,
         );
-        let environment_capsule =
+        let mut environment_capsule =
             launch_descriptor.environment_capsule(SessionId::new(route_id as u64), 1)?;
         let _launch_contract = launch_descriptor.launch_contract(
             OperationId::new(route_id as u64),
@@ -921,6 +949,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             return Ok(context);
         }
 
+        // No process can start in a folder that is not there. The session then
+        // starts as if none had been asked for.
+        if let Some(directory) = launch_descriptor.starting_directory() {
+            if !working_dir::is_usable(directory) {
+                start_folder::explain(directory, &event_proxy, window_id);
+                launch_descriptor.clear_starting_directory();
+                environment_capsule.cwd = None;
+            }
+        }
+
         // Capacity is reserved before native process creation, including errors
         // and rapid close/open storms. Never launch an unowned overflow worker.
         let worker_slot = config
@@ -942,6 +980,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             config.scrollback_history_limit,
         );
         terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
+        terminal.set_program_clipboard_write(config.program_clipboard_write);
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
         }
@@ -1149,6 +1188,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 scaled_margin,
@@ -1194,6 +1234,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 Margin::default(),
@@ -1614,6 +1655,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .send_event(RioEvent::OpenProfiles, self.window_id);
     }
 
+    pub fn check_for_updates(&self) {
+        self.event_proxy
+            .send_event(RioEvent::CheckForUpdates, self.window_id);
+    }
+
     pub fn open_theme_gallery(&self) {
         self.event_proxy
             .send_event(RioEvent::OpenThemeGallery, self.window_id);
@@ -1740,8 +1786,34 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     }
 
     #[inline]
+    /// The color the tab shows: a preview, else the saved one.
     pub fn custom_color(&self, index: usize) -> Option<[f32; 4]> {
-        self.contexts.get(index).and_then(|grid| grid.custom_color)
+        self.contexts
+            .get(index)
+            .and_then(|grid| grid.preview_color.or(grid.custom_color))
+    }
+
+    /// Show a color on one tab without setting it; `None` ends every preview.
+    pub(crate) fn preview_tab_color(
+        &mut self,
+        preview: Option<(&TabColorTarget, [u8; 4])>,
+    ) {
+        for grid in &mut self.contexts {
+            grid.preview_color = None;
+        }
+        if let Some((target, color)) = preview {
+            if let Some(grid) = self.tab_color_grid(target) {
+                grid.preview_color = Some(color.map(|value| value as f32 / 255.0));
+            }
+        }
+    }
+
+    fn tab_color_grid(&mut self, target: &TabColorTarget) -> Option<&mut ContextGrid<T>> {
+        self.contexts.iter_mut().find(|grid| {
+            let mut routes = grid.route_ids();
+            routes.sort_unstable();
+            routes == target.0
+        })
     }
 
     pub(crate) fn tab_color_target(&self, index: usize) -> Option<TabColorTarget> {
@@ -1758,16 +1830,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         target: &TabColorTarget,
         color: Option<[u8; 4]>,
     ) -> bool {
-        for grid in &mut self.contexts {
-            let mut routes = grid.route_ids();
-            routes.sort_unstable();
-            if routes == target.0 {
-                grid.custom_color =
-                    color.map(|color| color.map(|value| value as f32 / 255.0));
-                return true;
-            }
-        }
-        false
+        let Some(grid) = self.tab_color_grid(target) else {
+            return false;
+        };
+        grid.custom_color = color.map(|color| color.map(|value| value as f32 / 255.0));
+        true
     }
 
     #[inline]
@@ -2259,6 +2326,25 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        if self.config.program_clipboard_write != config.program_clipboard_write {
+            self.config.program_clipboard_write = config.program_clipboard_write;
+            // Every live terminal, including hidden local tabs and closed tabs
+            // that can still be restored.
+            let parked = self
+                .parked_topologies
+                .iter_mut()
+                .map(|entry| &mut entry.grid);
+            for grid in self.contexts.iter_mut().chain(parked) {
+                for item in grid.contexts_mut().values_mut() {
+                    for context in item.contexts_mut() {
+                        context
+                            .terminal
+                            .lock()
+                            .set_program_clipboard_write(config.program_clipboard_write);
+                    }
+                }
+            }
+        }
         crate::automexia::builtins::agent_workspace::publish_settings(config);
         if cursor_changed {
             for grid in self.contexts_mut() {
@@ -2567,7 +2653,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     *current_context.main_fd,
                     current_context.shell_pid,
                 ) {
-                    working_dir = Some(path.to_string_lossy().to_string());
+                    inherit_folder(&mut working_dir, &path);
                 }
             }
 
@@ -2926,6 +3012,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: config.title,
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
+            program_clipboard_write: config.program_clipboard_write,
         };
 
         let current = self.current();
@@ -2997,7 +3084,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     *current_context.main_fd,
                     current_context.shell_pid,
                 ) {
-                    working_dir = Some(path.to_string_lossy().to_string());
+                    inherit_folder(&mut working_dir, &path);
                 }
             }
 
@@ -4020,6 +4107,57 @@ pub mod test {
         manager.add_context(true, 2);
         assert_eq!(manager.len(), 3);
         assert_eq!(manager.config.scrollback_history_limit, 4321);
+    }
+
+    #[test]
+    fn the_clipboard_permission_reaches_every_live_terminal() {
+        let window_id = WindowId::from(0);
+        let mut manager =
+            ContextManager::start_with_capacity(3, VoidListener {}, window_id).unwrap();
+        manager.add_context(true, 1);
+        // A closed tab that can still be restored keeps a live terminal too.
+        let parked = create_dead_context(
+            VoidListener {},
+            window_id,
+            100,
+            100,
+            ContextDimension::default(),
+        );
+        manager.parked_topologies.push_back(ParkedTopLevel {
+            grid: ContextGrid::new(
+                parked,
+                Margin::default(),
+                manager.config.split_color,
+                manager.config.split_active_color,
+                manager.config.panel,
+            ),
+            index: 0,
+            parked_at: Instant::now(),
+        });
+        let allowed = |manager: &ContextManager<VoidListener>| {
+            manager
+                .contexts
+                .iter()
+                .chain(manager.parked_topologies.iter().map(|entry| &entry.grid))
+                .flat_map(|grid| grid.contexts().values())
+                .flat_map(|item| item.contexts())
+                .map(|context| context.terminal.lock().program_clipboard_write())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(allowed(&manager), [false; 3]);
+
+        let mut config = rio_backend::config::Config {
+            program_clipboard_write: true,
+            ..Default::default()
+        };
+        manager.update_core_preferences(&config, false);
+        assert_eq!(allowed(&manager), [true; 3]);
+        assert!(manager.config.program_clipboard_write);
+
+        config.program_clipboard_write = false;
+        manager.update_core_preferences(&config, false);
+        assert_eq!(allowed(&manager), [false; 3]);
+        assert!(!manager.config.program_clipboard_write);
     }
 
     #[test]

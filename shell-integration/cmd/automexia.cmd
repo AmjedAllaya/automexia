@@ -65,7 +65,7 @@ set "AUTOMEXIA_CMD_DONE=%AUTOMEXIA_ESC%]133;D%AUTOMEXIA_ESC%\"
 rem CMD expands $P every time it paints a prompt, so OSC 7, the window title,
 rem and the complete semantic path update immediately after every `cd`. The
 rem first blank row and path row are terminal-owned; CMD owns only lambda/input.
-set "PROMPT=%AUTOMEXIA_CMD_IDENTITY%%AUTOMEXIA_CMD_DONE%$E]2;CMD - $P$E\$E]7;file:///$P$E\$E]1337;SetUserVar=automexia_prompt_active=MQ==$E\$E]133;A$E\$S$_$E]133;P;k=c$E\$E[38;2;98;176;255m$P$E[0m$_$E]133;P;k=c$E\$E[38;2;45;212;191m%AUTOMEXIA_CMD_PROMPT_GLYPH%$E[0m$S$E]133;B$E\"
+set "PROMPT=%AUTOMEXIA_CMD_IDENTITY%%AUTOMEXIA_CMD_DONE%$E]2;CMD - $P$E\$E]7;file:///$P$E\$E]1337;SetUserVar=automexia_prompt_active=MQ==$E\$E]133;A$E\$S$_$E]133;P;k=c$E\$E[34m$P$E[0m$_$E]133;P;k=c$E\$E[36m%AUTOMEXIA_CMD_PROMPT_GLYPH%$E[0m$S$E]133;B$E\"
 
 rem CMD has no object formatting system. These interactive DOSKEY macros call
 rem a display-only PowerShell helper and leave built-in DIR and cmd /c intact.

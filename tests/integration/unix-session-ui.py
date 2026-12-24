@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Native Linux/macOS launch, PTY, features and UI regression scenarios.
 
-Linux runs under isolated Xvfb or isolated Sway (CI pins lavapipe). macOS reuses the owned AX/Quartz
+Linux runs under isolated Xvfb or isolated Sway (CI pins lavapipe). `--hide-gpu` hides every Vulkan
+driver to prove the CPU fallback. macOS reuses the owned AX/Quartz
 driver and requires preauthorized Accessibility access. macOS pixels are checked
 by the separate controlled-raster suite; real display scaling is recorded, not forced.
 Only synthetic commands run in temporary homes. Reports exclude terminal text.
@@ -434,12 +435,14 @@ def fixture_environment(home, config, program, control, snapshot, scale):
 
 
 def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: float | None, launch_mode: str,
-             display_server: str = "x11", appearance_theme: str | None = None) -> dict:
+             display_server: str = "x11", appearance_theme: str | None = None, hide_gpu: bool = False) -> dict:
     label = f"{backend}-{shell}-{scale if scale is not None else 'native'}-{launch_mode}"
     if display_server == "wayland":
         label = "wayland-" + label
     if appearance_theme is not None:
         label = f"appearance-{appearance_theme}-" + label
+    if hide_gpu:
+        label = "no-gpu-" + label
     output = captures / label
     output.mkdir(parents=True, exist_ok=True)
     with fixture_workspace() as (temporary, cleanup_diagnostics), ExitStack() as stack:
@@ -491,6 +494,12 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
             env["ZDOTDIR"] = str(home)
         else:
             env["USER"] = "fixture"
+        if hide_gpu:
+            # Vulkan stays configured, but its loader finds no driver, as on a
+            # machine without one. Everything below expects the CPU renderer.
+            no_driver = str(home / "no-vulkan-driver.json")
+            env.update(VK_DRIVER_FILES=no_driver, VK_ICD_FILENAMES=no_driver)
+            backend = "cpu"
         wayland = None
         if display_server == "wayland":
             wayland = stack.enter_context(WaylandDisplay(scale or 1.0))
@@ -627,6 +636,9 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 ready_ms = round((time.monotonic() - started) * 1000, 3)
                 expected = "wgpu" if backend == "webgpu" else backend
                 check(initial.get("renderer_backend") == expected, "unexpected renderer fallback")
+                if hide_gpu:
+                    check(b"GPU rendering is unavailable" in (home / "stderr.log").read_bytes(),
+                          "CPU renderer was not reached through the GPU fallback")
                 if scale is not None:
                     check(abs(initial.get("scale_factor", 0) - scale) < .01, "scale not applied")
                 check(initial.get("scale_factor", 0) > 0, "invalid native scale")
@@ -770,7 +782,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                         restart()
                         assert_body("reset-restart", 1.0)
                     # Config remains the test-owned source; no UI save rewrites it.
-                    saved = config / "state/user-preferences-v17.toml"
+                    saved = config / "state/user-preferences-v19.toml"
                     if saved.exists():
                         preferences = tomllib.loads(saved.read_text(encoding="utf-8"))
                         check("opacity" not in preferences.get("visual", {}).get("interface", {}),
@@ -785,6 +797,25 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 check("RC_LOADED" in text and "PROFILE_LOADED" in text, "startup/profile environment lost")
                 result = command("false")
                 check(any(row.get("result_exit_code") == 1 for row in result.get("semantic_rows", [])), "failed command status lost")
+                if backend == "cpu" and shell == "default" and scale == 1.0 and launch_mode == "default":
+                    # DECSET 1004: a program hears that its pane lost focus to
+                    # another tab and got it back. Reports arrive as input, so
+                    # the shell itself reads and stores the two reports.
+                    before = wait(integrated_ready, "focus fixture prompt not presented")
+                    received = home / "focus-reports.bin"
+                    send("write-line:stty -icanon -echo min 1; printf '\\033[?1004hAMX_%s\\n' FOCUS_READY; "
+                         "head -c 6 > focus-reports.bin; printf '\\033[?1004l'; stty icanon echo")
+                    wait(lambda s: "AMX_FOCUS_READY" in active(s).get("visible_text", ""),
+                         "focus report fixture did not start")
+                    send("local-tab")
+                    wait(lambda s: active(s).get("local_tab_count") == 2, "focus report tab did not open")
+                    send("select-local:0")
+                    wait(lambda s: received.is_file() and received.read_bytes() == b"\x1b[O\x1b[I",
+                         "pane did not hear focus leave and return")
+                    send("close-local:1")
+                    wait(lambda s: active(s).get("local_tab_count") == 1 and integrated_ready(s) and
+                         s.get("latest_prompt_id") != before.get("latest_prompt_id"),
+                         "focus report fixture did not finish")
                 result = command("printf 'NAME  STATUS   AGE\\napi   Running  2d\\nweb   Pending  1d\\n'")
                 check(result.get("inline_table_count", 0) >= 1, "inline table not rendered")
                 # Captured GNU formats, with synthetic values and paths. The
@@ -921,7 +952,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                      sample_tag(shared_style, "tags.slot.user.page")[3]),
                      "inherit did not restore shared geometry and complete its save")
                 tag_search("")
-                saved_tags = tomllib.loads((config / "state/user-preferences-v17.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
+                saved_tags = tomllib.loads((config / "state/user-preferences-v19.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
                 check(saved_tags["shared"]["size"] == 125 and "user" not in saved_tags.get("tags", {}),
                       "tag styles did not persist through their existing preference owner")
                 for _ in range(3):
@@ -1113,15 +1144,13 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 wait(lambda s: s.get("settings", {}).get("active_category") == "interface.header.background",
                      "header appearance page did not open")
                 color_row()
-                color_focus("Hex")
-                palette_control("Suggested")
-                suggested = color_focus("Swatch(0)")
-                swatch = color_editor(suggested)["palette"]["controls"][-1]
+                opened = color_focus("Value")
+                swatch = [c for c in color_editor(opened)["palette"]["controls"]
+                          if c["focus"].startswith("Swatch(Theme, ")][-1]
                 chosen = swatch["value"]
                 palette_control(swatch["focus"])
                 selected = color_focus("Apply")
                 check(color_editor(selected)["draft_color"] == chosen, "pointer selection changed color")
-                check(not color_editor(selected)["palette"]["browsing"], "selection trapped palette focus")
                 capture("color-selected")
                 key("x")  # Must not replace the selected value with a text character.
                 selected = color_focus("Apply")
@@ -1130,21 +1159,33 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 wait(lambda s: s.get("settings", {}).get("ready") and not color_editor(s) and
                      not s["settings"].get("save_pending"), "Apply shortcut did not save color")
                 color_row()
-                selected = color_focus("Hex")
+                selected = color_focus("Value")
                 check(color_editor(selected)["draft_color"] == chosen,
                       f"Apply shortcut color mismatch: chosen={chosen}, reopened={color_editor(selected)['draft_color']}")
                 key("F3")
-                color_focus("FavoriteToggle")
-                palette_control("Favorites")
-                color_focus("Swatch(0)")
+                wait(lambda s: s.get("settings", {}).get("ready") and
+                     not s["settings"].get("save_pending") and any(
+                         c["focus"] == "Swatch(Saved, 0)"
+                         for c in color_editor(s).get("palette", {}).get("controls", [])),
+                     "saved color was not offered")
+
+                def swatch_focus(s):
+                    focus = color_editor(s).get("palette", {}).get("focus") or ""
+                    return focus if focus.startswith("Swatch(") else ""
+
+                key("Down")  # Into the grid, at the row holding the color.
+                entered = wait(swatch_focus, "Down did not reach the swatches")
+                if not swatch_focus(entered).startswith("Swatch(Saved"):
+                    key("Down")
+                color_focus("Swatch(Saved, 0)")
                 key("Return")
                 selected = color_focus("Apply")
-                check(color_editor(selected)["draft_color"] == chosen, "keyboard favorite changed color")
+                check(color_editor(selected)["draft_color"] == chosen, "keyboard saved color changed it")
                 key("x")
                 key("Escape")
                 wait(lambda s: not color_editor(s), "Escape did not cancel chosen color")
                 color_row()
-                selected = color_focus("Hex")
+                selected = color_focus("Value")
                 check(color_editor(selected)["draft_color"] == chosen, "cancellation changed saved color")
                 key("Escape")
                 wait(lambda s: not color_editor(s), "color editor did not close")
@@ -1264,11 +1305,12 @@ def native_failure_state(state: dict) -> dict:
             focus = palette.get("focus")
             # Fixed control identities only; never include draft hex or values.
             if isinstance(focus, str) and (focus in (
-                    "Favorites", "Suggested", "FavoriteToggle", "Hex", "Apply", "Cancel")
-                    or re.fullmatch(r"Swatch\([0-9]{1,3}\)", focus)):
+                    "Area", "Hue", "Opacity", "Original", "Value", "Copy", "Save",
+                    "Reset", "Cancel", "Apply")
+                    or re.fullmatch(
+                        r"Format\((Hex|Rgb|Hsl)\)|"
+                        r"Swatch\((Shades|Theme|Saved|Recent), [0-9]{1,2}\)", focus)):
                 result["settings"]["color_focus"] = focus
-            if type(palette.get("browsing")) is bool:
-                result["settings"]["color_browsing"] = palette["browsing"]
     for key in ("scale_factor", "window_width", "window_height", "palette_enabled", "prompt_active"):
         value = state.get(key)
         if isinstance(value, (int, float)) and math.isfinite(value):
@@ -1280,7 +1322,7 @@ def record_picker_state(history: list, state: dict) -> None:
     # Keep only fixed semantic state transitions. No colors, text, paths or IDs.
     settings = native_failure_state(state).get("settings", {})
     keys = ("catalog_revision", "last_color_dismissal", "previous_color_dismissal",
-            "color_open_generation", "color_focus", "color_browsing")
+            "color_open_generation", "color_focus")
     current = {key: settings[key] for key in keys if key in settings}
     if "color_focus" not in current and not history:
         return
@@ -1330,6 +1372,8 @@ def main() -> int:
     parser.add_argument("--launch-mode", choices=("default", "fork"), action="append")
     parser.add_argument("--display-server", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--appearance-only", action="store_true")
+    parser.add_argument("--hide-gpu", action="store_true",
+                        help="Linux: configure Vulkan with no driver, so the CPU fallback must take over")
     parser.add_argument("--timeout", type=int, default=480)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 1800:
@@ -1345,16 +1389,20 @@ def main() -> int:
         parser.error("Wayland scenarios require Linux")
     if not MACOS and "metal" in (args.backend or []):
         parser.error("Metal requires macOS")
+    if args.hide_gpu and (MACOS or args.backend not in (None, ["vulkan"])):
+        parser.error("--hide-gpu exercises the Linux Vulkan renderer only")
     if MACOS and args.scale:
         parser.error("macOS records its real display scale; controlled raster tests cover synthetic scales")
-    for backend in args.backend or (["cpu", "webgpu"] if MACOS else ["cpu", "vulkan"]):
+    default_backends = ["cpu", "webgpu"] if MACOS else ["vulkan"] if args.hide_gpu else ["cpu", "vulkan"]
+    for backend in args.backend or default_backends:
         for shell in args.shell or ["default", "bash", "zsh", "fish"]:
             for scale in args.scale or ([None] if MACOS else [1.0, 1.5]):
                 for launch_mode in args.launch_mode or (["default", "fork"] if MACOS else ["default"]):
                     try:
                         themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day", "obsidian-mist", "catppuccin-mocha", "catppuccin-latte"] if args.appearance_only else [None]
                         for theme in themes:
-                            result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode, args.display_server, theme)
+                            result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode,
+                                              args.display_server, theme, args.hide_gpu)
                             if theme != themes[-1]:
                                 results.append(result)
                                 print(json.dumps(result), flush=True)

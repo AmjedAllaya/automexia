@@ -722,7 +722,7 @@ impl SearchOverlay {
                 layout.surface.y + 4.0,
                 layout.surface.width,
                 layout.surface.height,
-                [0.0, 0.0, 0.0, 0.38],
+                theme.shadow(0.38),
                 DEPTH_SHADOW,
                 surface_radius,
                 ORDER,

@@ -6,6 +6,7 @@ publish = false
 license.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-keybindings = { workspace = true }
 fs2 = "0.4.3"
 image_rs = { workspace = true }
@@ -14,7 +15,10 @@ serde = { workspace = true }
 serde_json = "1.0"
 sha2 = "0.11.0"
 tempfile = { workspace = true }
-toml = "1.1.4"
+toml = { workspace = true }
 
 [dev-dependencies]
 automexia-update = { workspace = true }
+
+[lints]
+workspace = true

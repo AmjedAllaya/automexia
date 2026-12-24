@@ -1,0 +1,142 @@
+schema = 1
+
+# Dependency rules for the Cargo workspace. tools/ci/check_architecture.py reads
+# this file from validate_repository.py and fails when a workspace crate depends
+# on a crate its area is not allowed to use, when a crate has no area, or when
+# the engine mentions the product more often than recorded below.
+#
+# Every workspace member belongs to exactly one area. An area lists the areas its
+# members may depend on (its own area is always allowed). Normal, build and dev
+# dependencies are all checked, on every target.
+
+[areas.foundation]
+summary = "Small crates with no workspace dependencies that every other area may use."
+may_depend_on = []
+members = [
+    "automexia-extension-api",
+    "automexia-image",
+    "automexia-keybindings",
+    "automexia-strict-json",
+    "automexia-terminal-protocol",
+    "automexia-text",
+    "automexia-update",
+]
+
+[areas.engine]
+summary = "Terminal, windowing, rendering and font code derived from the Rio engine. Knows nothing of the product."
+may_depend_on = []
+members = [
+    "corcovado",
+    "rio-backend",
+    "rio-fonts",
+    "rio-grapheme-width",
+    "rio-graphics",
+    "rio-notifier",
+    "rio-vt",
+    "rio-window",
+    "sugarloaf",
+    "teletypewriter",
+]
+
+[areas.vendored]
+summary = "Patched third-party crates kept in the tree."
+may_depend_on = ["engine"]
+members = [
+    "accesskit_macos",
+    "accesskit_unix",
+    "accesskit_windows",
+    "inout",
+]
+
+[areas.domain]
+summary = "Product logic that does not draw or run a window: connections, command productivity, ecosystem, view models."
+may_depend_on = ["foundation"]
+members = [
+    "automexia-command-productivity",
+    "automexia-connectivity",
+    "automexia-devops",
+    "automexia-ecosystem",
+    "automexia-ecosystem-runtime",
+    "automexia-extension-runtime",
+    "automexia-ssh-integration",
+    "automexia-ui-model",
+    "automexia-update-helper",
+]
+
+[areas.adapters]
+summary = "Provider and workspace adapters that implement the extension contract on top of the domain crates."
+may_depend_on = ["foundation", "domain"]
+members = [
+    "automexia-agent-workspace",
+    "automexia-devops-aws",
+    "automexia-devops-azure",
+    "automexia-devops-gcp",
+    "automexia-devops-kubernetes",
+    "automexia-devops-openshift",
+    "automexia-devops-ssh",
+    "automexia-devops-teleport",
+    "automexia-git-screen",
+]
+
+[areas.embedding]
+summary = "Library entry points that embed the terminal in another host."
+may_depend_on = ["foundation", "domain", "engine"]
+members = [
+    "librio",
+    "librio-wasm",
+]
+
+[areas.app]
+summary = "The Automexia terminal application. Nothing depends on it."
+may_depend_on = ["foundation", "domain", "adapters", "engine", "vendored", "test-support"]
+members = [
+    "automexia-terminal",
+]
+
+[areas.test-support]
+summary = "Fixtures and benchmarks used only by tests and tooling."
+may_depend_on = ["foundation", "domain", "engine"]
+members = [
+    "automexia-process-test-fixture",
+    "automexia-renderer-benchmarks",
+]
+
+[areas.tooling]
+summary = "Repository automation."
+may_depend_on = ["foundation"]
+members = [
+    "xtask",
+]
+
+# Edges that break the area rules today. Each one names the step of the cleanup
+# that removes it. The list may only shrink: an entry whose dependency no longer
+# exists, or is now allowed, fails the check until the entry is deleted.
+
+[[exceptions]]
+from = "rio-backend"
+to = "automexia-keybindings"
+until = "P7.2"
+reason = "The engine configuration reads the product keybinding model."
+
+[[exceptions]]
+from = "rio-vt"
+to = "automexia-terminal-protocol"
+until = "P7.3"
+reason = "The VT state carries the product's terminal protocol types."
+
+# Crates that Cargo.lock holds in more than one version. The number may not grow.
+# Lower it when the count drops.
+
+[lockfile]
+duplicated_crates = 60
+
+# Occurrences of the product name (any case) in engine source after comments are
+# removed, test files excluded. A crate may not exceed its number; a crate that is
+# not listed has none. Lower the number when the count drops.
+
+[engine_product_references]
+rio-backend = 32
+rio-vt = 90
+rio-window = 5
+sugarloaf = 6
+teletypewriter = 11

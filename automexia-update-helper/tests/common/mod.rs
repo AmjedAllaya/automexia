@@ -71,7 +71,7 @@ impl Fetch for Memory {
 // A tiny release of two portable archives, signed with a throwaway key that was
 // discarded after signing.
 pub const KEYS: &[ReleaseKey] = &[ReleaseKey {
-    public_key: "RWR3WxiwOoHDbz8Z5IXnJvwiyYrSfxNoIxXODMuYLmRf/KRr5dQly4oU",
+    public_key: "RWQyENZxPTmnqLcw3y5tyNkyX/UMvzqNfM6aWr0kyeUyBU4s6TvYeznI",
     first_version: "1.0.0-alpha",
     last_version: None,
     revoked: false,
@@ -102,6 +102,27 @@ pub const DMG: &str = "automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg";
 pub const DMG_BYTES: &[u8] = include_bytes!(
     "../fixtures/throwaway-release/automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg"
 );
+pub const NOTES: &[u8] = include_bytes!("../fixtures/throwaway-release/update-info.json");
+/// The release before [`TAG`], signed by the same key, with its own notes.
+pub const EARLIER_TAG: &str = "v1.2.2-alpha";
+pub const EARLIER: [(&str, &[u8]); 4] = [
+    (
+        "SHA256SUMS",
+        include_bytes!("../fixtures/throwaway-release/earlier/SHA256SUMS"),
+    ),
+    (
+        "SHA256SUMS.minisig",
+        include_bytes!("../fixtures/throwaway-release/earlier/SHA256SUMS.minisig"),
+    ),
+    (
+        "release-manifest.json",
+        include_bytes!("../fixtures/throwaway-release/earlier/release-manifest.json"),
+    ),
+    (
+        "update-info.json",
+        include_bytes!("../fixtures/throwaway-release/earlier/update-info.json"),
+    ),
+];
 pub const DISK_IMAGE: &str = r#"{"schema":1,"package":"macos-dmg"}"#;
 pub const PACKAGED: &str = r#"{"schema":1,"package":"linux-deb","arch":"x64"}"#;
 pub const INSTALLER: &str = r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#;
@@ -109,21 +130,44 @@ pub const LINUX: &str = r#"{"schema":1,"package":"linux-portable","arch":"x64"}"
 pub const WINDOWS: &str = r#"{"schema":1,"package":"windows-portable","arch":"x64"}"#;
 
 pub fn url(name: &str) -> String {
-    format!("https://github.com/AmjedAllaya/automexia/releases/download/{TAG}/{name}")
+    tagged_url(TAG, name)
 }
 
-/// The network as GitHub would answer it for that release.
-pub fn release() -> Memory {
+pub fn tagged_url(tag: &str, name: &str) -> String {
+    format!("https://github.com/AmjedAllaya/automexia/releases/download/{tag}/{name}")
+}
+
+fn listing(tags: &[&str]) -> Vec<u8> {
     let assets: Vec<String> = SIGNED_FILES
         .iter()
         .map(|name| format!(r#"{{"name":"{name}","state":"uploaded"}}"#))
         .collect();
-    let listing = format!(
-        r#"[{{"tag_name":"{TAG}","draft":false,"assets":[{}]}}]"#,
-        assets.join(",")
-    );
+    let releases: Vec<String> = tags
+        .iter()
+        .map(|tag| {
+            format!(
+                r#"{{"tag_name":"{tag}","draft":false,"assets":[{}]}}"#,
+                assets.join(",")
+            )
+        })
+        .collect();
+    format!("[{}]", releases.join(",")).into_bytes()
+}
+
+/// The network as GitHub would answer it for that release and the one before.
+pub fn two_releases() -> Memory {
+    let mut memory = release();
+    memory.serve(RELEASES_API_URL, &listing(&[TAG, EARLIER_TAG]));
+    for (name, bytes) in EARLIER {
+        memory.serve(&tagged_url(EARLIER_TAG, name), bytes);
+    }
+    memory
+}
+
+/// The network as GitHub would answer it for that release.
+pub fn release() -> Memory {
     let mut memory = Memory::default();
-    memory.serve(RELEASES_API_URL, listing.as_bytes());
+    memory.serve(RELEASES_API_URL, &listing(&[TAG]));
     for (name, bytes) in SIGNED_FILES.iter().zip([CHECKSUMS, SIGNATURE, MANIFEST]) {
         memory.serve(&url(name), bytes);
     }
@@ -132,6 +176,7 @@ pub fn release() -> Memory {
     memory.serve(&url(MSI), MSI_BYTES);
     memory.serve(&url(DEB), DEB_BYTES);
     memory.serve(&url(DMG), DMG_BYTES);
+    memory.serve(&url("update-info.json"), NOTES);
     memory
 }
 
@@ -145,6 +190,9 @@ pub struct Installed {
     pub receipt: Option<&'static str>,
     pub kept: Kept,
     pub proof: RefCell<Option<Proof>>,
+    pub notes: RefCell<Option<Vec<u8>>>,
+    /// Keeping the notes fails, for example on a full disk.
+    pub notes_error: bool,
     pub created: RefCell<usize>,
     pub create_error: Option<io::ErrorKind>,
     pub keep_error: bool,
@@ -216,6 +264,14 @@ impl Installation for Installed {
 
     fn proof(&self) -> io::Result<Option<Proof>> {
         Ok(self.proof.borrow().clone())
+    }
+
+    fn keep_notes(&self, notes: &[u8]) -> io::Result<()> {
+        if self.notes_error {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        *self.notes.borrow_mut() = Some(notes.to_vec());
+        Ok(())
     }
 
     fn held(&self, name: &str) -> io::Result<Option<Held>> {

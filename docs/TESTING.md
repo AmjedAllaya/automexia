@@ -67,6 +67,11 @@ Benchmark iterations assert exact scores and action identities on a 1,024-action
 inventory and a maximum-length candidate. Same-host setup/search measurements
 do not certify native input-to-frame latency or provider/network performance.
 
+In the application, the search worker answers whatever query is latest once its
+short coalescing window closes, so a paused typist can get an intermediate
+result. Its latest-query test therefore holds the worker while the queries
+arrive instead of relying on how fast the machine submits them.
+
 ## Shortcut editor assurance
 
 Current source adds palette badge double-click and contextual F2 editing. Owners
@@ -372,15 +377,15 @@ and paint while switching Circles between Compact/Tight and Large/Airy. Both
 workloads exclude GPU and presentation time.
 
 Shared color selection has `shared_color_picker_` application tests for real
-keyboard/pointer edits, palette-first Tab order, F1/F2/F3 shortcuts, wrapping
-swatch navigation, two-stage Escape, empty palettes, favorite refresh/removal,
-resize focus recovery, cancellation, contextual alpha, stale clicks, tab identity,
-accessible selection and built-in-theme/scaling layouts. Preference tests cover
-v11 migration, exact RGBA favorites, bounds, deduplication, transactional recovery
-and asynchronous coalescing. The Windows mode
-`resize-stress-windows.ps1 -SharedColorPickerOnly` exercises Fonts and tab accents,
-palette shortcuts and focus loops, draft cancellation, saving/removing favorites
-and the current preference file.
+keyboard and pointer edits, area and slider drags and steps, notation switching,
+Tab order, swatch-grid navigation including wrapped rows, saved and recent
+colors, copy, cancellation, contextual alpha, stale clicks, tab identity,
+accessible controls, and target size and overlap across built-in themes, sizes and
+scales. Preference tests (`--lib preferences::`) cover v11 and v17 migration,
+exact RGBA values, bounds, deduplication, transactional recovery and asynchronous
+coalescing. The Windows mode `resize-stress-windows.ps1 -SharedColorPickerOnly`
+exercises Fonts and tab accents, Tab order, swatch keys, draft cancellation,
+saving and removing a color, recent colors and the current preference file.
 Run a `visual-test-hooks,wgpu` build with both WGPU and `-UseCpuRenderer`;
 `-ModalCaptureDirectory` keeps screenshots for private inspection.
 
@@ -1010,13 +1015,12 @@ not a substitute for an isolated runner and cannot prove absence of transient
 edits that are completely reverted during a run. Do not edit the tested tree
 while QA runs; repeat the affected validation after any late source change.
 
-Release-metadata regressions run with `python tools/ci/test_public_distribution.py`
-and `python tools/ci/test_release_trust.py`. The public tests invoke the real
-preparation CLI and bundle verifier, recompute matching checksums around privacy
-canaries, compare complete graph/hash/license preservation, exercise structural
-limits and interrupted writes, and mutate scanner upload flags and signing
-order. Synthetic metadata cannot establish fresh native package, Syft execution,
-signing or hosted publication evidence. Keep those gates separate.
+Release-metadata regressions run with `python tools/ci/test_public_sbom.py`
+and `python tools/ci/test_release_trust.py`. The SBOM tests place privacy
+canaries in the scanner output, compare complete graph, hash and license
+preservation, and exercise structural limits and interrupted writes. Synthetic
+metadata cannot establish fresh native package, Syft execution, signing or
+hosted publication evidence. Keep those gates separate.
 
 Run `cargo test -p automexia-terminal --bin automexia --locked paste` for
 paste routing and preview behavior. It checks actual channel messages, focus
@@ -1114,6 +1118,14 @@ Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
+
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without
@@ -1333,6 +1345,15 @@ the test does not leak a blocked writer. The final-tail regression waits for
 native EOF before reading, compares exact retained bytes through 1/7/14/64-byte
 reads, and checks empty reads between chunks.
 
+Pane close must not depend on the program in the pane. One regression fills the
+input pipe until the writer worker is blocked in its native write and requires
+the drop to finish within five seconds; it closes the read end before it
+asserts, so a failing baseline leaves no thread behind. Another drops many new
+readers whose pipes stay silent. The ring tests require a message that crosses
+the 64 KiB wrap to be accepted and delivered by one call each. A real ConPTY case
+closes a silent and an output-flooding program that never read their input. The
+pull-request Windows job runs these with the rest of the library tests.
+
 The real ConPTY regression runs a bounded profile-free PowerShell output
 fixture, observes ring saturation, then exercises explicit shutdown and fallback
 drop twice each. It captures the exact process handle before close and verifies
@@ -1457,6 +1478,15 @@ runs 200 seeds by default and names the seed and the last bursts when it fails,
 so a failure reproduces. Changing the cursor's visibility, shape or blinking is
 damage of the cursor row (`cursor_style_tests`), and repeating the current style
 is not.
+
+Synchronized output (`CSI ? 2026 h`, and the older `DCS = 1 s` form) has parser
+tests in `rio-vt`. Output that arrives before the begin marker in the same read
+is applied at once, and everything after the marker is held until the end marker,
+the 150 ms timeout or the 2 MiB limit. The tests split a stream at every byte to
+show that the result does not depend on where PTY reads end, and a PTY worker
+test shows that a program which exits inside an update keeps its last output.
+The `sync_frames` case of the `vt_input` benchmark measures framed redraws in
+reads of the worker's size.
 
 Kitty Unicode placeholders have their own tests in `rio-vt`
 (`kitty_upload_tests`, `ansi::kitty_virtual`, `ansi::graphics::kitty_texture_tests`),
@@ -2112,10 +2142,9 @@ Run `python tools/ci/test_free_plan_contract.py` for compiler-selection and
 free-plan workflow mutations. Its literal mutations reject every stable
 workflow's drift, missing/nested/duplicate selector, global-default changes,
 legacy override files, invalid UTF-8/TOML and the canonical pin's 16 KiB limit.
-Both quality caches must derive their generation from the selected compiler;
-`python tools/ci/test_public_distribution.py` additionally protects the Linux
-release cache and cold-package boundary. Local checker passes are not evidence
-that GitHub ran the changed workflows or that a Linux package works natively.
+Every Linux CI cache must derive its generation from the selected compiler.
+Local checker passes are not evidence that GitHub ran the changed workflows or
+that a Linux package works natively.
 
 The explicitly invoked `cargo xtask assurance pre-push` profile includes the
 `workflow-static-analysis` step for Actionlint and ShellCheck validation;
@@ -2743,7 +2772,7 @@ physical input, clipboard and screen-reader evidence. Native Windows, Linux and
 macOS checks must use fictional data and verify pane isolation, resize/scroll,
 prompt editing, selection/copy, ANSI styles, program modes and theme/scale changes.
 
-## Focused core table view
+## Table mode
 
 Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
@@ -2755,27 +2784,30 @@ entry point) and `cargo test -p automexia-terminal --bin automexia --locked acti
 (the row hand-over). Measure the model with
 `cargo bench -p automexia-command-productivity --bench quick_actions -- quick_action_table_row`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
-test traverses parser, capture, model, draw stream and real CPU font rendering.
-It asserts literal row edges, byte-exact source retention, exact restored pixels
-and detection of a one-pixel separator shift. Set `AUTOMEXIA_CORE_TABLE_PREVIEW`
-to a private output PNG path for a fresh fictional-data artifact and inspect it.
-Set `AUTOMEXIA_EXPLORER_TABLE_PREVIEW` to a private PNG path to write one image
-per explorer state (`explorer-plain`, `-sorted`, `-marked` and `-filtering`)
-beside it, from fictional data, and inspect them.
-This isolated CPU surface does not certify native modal compositor ordering.
+tests traverse parser, capture, model, draw stream and real CPU font rendering.
+They assert literal row edges, byte-exact source retention, exact restored pixels
+and detection of a one-pixel separator shift. Set `AUTOMEXIA_TABLE_MODE_PREVIEW`
+to a private output directory to write one image per state (open, moved, sorted,
+marked, filtering, actions, help and the terminal underneath), from fictional
+data, and inspect them. This isolated CPU surface does not certify native
+compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
 for correctness-checked 256-row capture, export, explorer open, sort and filter,
-and resize/scroll timing, and the same at the viewer's 4,096-row limit
+and resize/scroll timing, and the same at the 4,096-row limit
 (`viewer_detect_4096_checked`, `viewer_capture_4096_checked`,
 `explore_open_4096_checked`, `explore_sort_*_4096_checked`,
-`explore_filter_4096_checked`). Measurements
-cover the bounded model, not PTY, clipboard, native input or compositor latency.
+`explore_filter_4096_checked`). Run the same target with `core_table_mode` for
+the cost of entering table mode: finding the table on screen, opening it and
+laying it out, at 256 and 4,096 rows. Measurements cover the bounded model, not
+PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
-readiness suites. Native validation must exercise opening from selection and
-history, live output underneath, route closure, ordinary and modified key-up,
-paste/IME containment, physical wheel/trackpad/scrollbar interaction, small and
-large windows, multiple themes/scales and assistive-technology focus delivery.
+readiness suites. Native validation must exercise the shortcut on each platform,
+entering from a selection, under the pointer and from history, stepping between
+tables, programs on the alternate screen keeping the shortcut, live output
+underneath, route closure, ordinary and modified key-up, paste/IME containment,
+physical wheel/trackpad interaction, small and large windows, multiple
+themes/scales and assistive-technology focus delivery.
 
 ## Configuration startup and creation
 
@@ -2987,7 +3019,10 @@ visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
 `color_editor_paint_benchmark` reports the color editor's draw emission the same
-way, with sixteen saved colors on screen.
+way, with sixteen saved colors on screen, without a sample and with the table and
+timestamp samples. `color_preview_resolve_benchmark` reports what one frame of a
+live color drag computes before drawing. Both are ignored by default; pass
+`--ignored --show-output` to run them.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped

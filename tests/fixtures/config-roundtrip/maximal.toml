@@ -17,6 +17,7 @@ ignore-selection-foreground-color = true
 line-height = 1.5
 margin = [4.0]
 option-as-alt = "both"
+program-clipboard-write = true
 scrollback-history-limit = 20000
 theme = "obsidian-mist"
 use-fork = false
@@ -132,6 +133,7 @@ excluded-profiles = ["roundtrip"]
 
 [wsl]
 keep-warm = false
+keep-warm-after-close-minutes = 30
 
 [fonts]
 size = 17.5
@@ -159,6 +161,7 @@ weight = 900
 
 [hints]
 alphabet = "abcdefghij"
+open-file = { program = "nvim", args = ["+{line}"], terminal = true }
 
 [[hints.rules]]
 regex = "https://[^ ]+"
@@ -193,6 +196,11 @@ output-structure = false
 command-output-highlighting = false
 kubernetes-highlighting = false
 command-timestamps = false
+
+[presentation.spacing]
+between-commands = 2
+below-information-bar = 1
+above-timestamp = 1
 
 [presentation.structure]
 headings = false

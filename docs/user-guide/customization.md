@@ -55,8 +55,8 @@ panes suppress the footer to preserve usable terminal space. It remains read-onl
 tab colors, title colors and size, tab corner radius, spacing and maximum width.
 **Panes & Borders** controls pane padding/margins, row/column gaps, divider color
 and width, and inactive-pane intensity. **Background & Spacing** controls window
-opacity, transparent application cell backgrounds, system blur and four outer
-padding edges. Window opacity is **100% by default**: 100% is opaque, while lower
+opacity, transparent application cell backgrounds, system blur, four outer
+padding edges and the space between commands. Window opacity is **100% by default**: 100% is opaque, while lower
 values reveal the desktop without fading terminal text. Header/footer opacity
 controls affect only their own surfaces; resetting opacity retains their chosen
 RGB color. Native transparency and blur depend on the system compositor. The CPU
@@ -67,8 +67,8 @@ Theme supplies inherited colors. Explicit surface choices override those colors.
 Text contrast guards keep header/footer labels legible over chosen surfaces.
 
 Changes preview on the live terminal behind the settings panel and save through
-the existing preference store. Color fields share Suggested/Favorites and custom
-color entry. Use Tab and arrows to focus controls, Enter to edit, and Esc,
+the existing preference store. Color fields share one color editor with saved and
+recent colors. Use Tab and arrows to focus controls, Enter to edit, and Esc,
 Backspace or Alt+Left to go back. Resetting an individual control inherits its
 configured value; section reset saves inherited values for that section only.
 No appearance control changes shell commands, authentication or terminal history.
@@ -98,6 +98,14 @@ customization pages and the theme gallery keep their panels opaque for readabili
 without covering or dimming the rest of the window. Runtime appearance changes
 preview immediately in the visible terminal. Keyboard and pointer input still
 belong to the open dialog; close it to interact with the terminal again.
+
+Menus and dialogs take their colors from the active theme, including how strong
+their shadow is: light themes get a much softer one. The shell prompt, the
+colored folder listing and PowerShell's typing colors use the theme's ANSI
+palette instead of fixed RGB values, so they change with the theme and stay
+readable on light backgrounds. To recolor one of them, change the matching ANSI
+color in your theme. An `EZA_COLORS` value you set yourself still takes
+priority.
 
 Controls appear only while their options can affect the result. Turning a feature
 off hides its dependent controls and preview editing targets. Turn it back on to
@@ -278,39 +286,81 @@ applies a valid value, Tab applies it and moves focus, and Escape cancels the
 draft. The minus and plus buttons remain available. Values outside the control's
 range or step cannot be applied. Select a color row in an item editor to open
 the shared **Choose a color** editor, also used by themes, profiles, extension
-color settings and tab accents. **Suggested** offers theme colors and additional
-swatches; **Favorites** offers colors saved across editors and restarts.
-The hex field starts selected for immediate typing. The first three Tab presses
-visit **Suggested**, **Favorites**, and **Save/Remove favorite**, before the
-Apply, Cancel and Reset buttons. **F1** opens Suggested, **F2** opens Favorites,
-and **F3** saves or removes the draft from Favorites without applying it.
-Click either palette button, or focus it and press Enter, to browse its colors.
-Tab, Shift+Tab and arrows wrap inside the swatches, including at either end;
-Home/End select the first/last swatch. **Escape** returns to the palette button
-without discarding the draft, even when Favorites is empty. Enter, Space or a
-click chooses a swatch and focuses **Apply** for review without saving it. An
-opaque swatch keeps the draft's current opacity; a saved translucent color brings
-its own.
-Press **A** or **Enter** to apply, **Escape** to cancel, or **R** to request Reset.
-Applying a color you did not change writes nothing, so an inherited color stays
-inherited. Switching to another window keeps the editor and its draft.
-Typing, paste and IME input cannot overwrite the chosen color until you explicitly
-focus the hex field with Tab or a click. Down from the hex field enters the visible
-palette; Enter while editing the hex field applies that custom value.
-Paste also accepts `#RGB`, hex without `#`, `rgb()`,
-`rgba()`, `hsl()` and `hsla()`, with surrounding spaces; a paste it cannot read
-leaves the draft unchanged and says so. Applying a typed or pasted color adds it
-to Favorites only while a slot is free. **Save favorite** (☆ Save in a narrow window) saves the draft
-without applying it; **Remove favorite** or Delete on a focused favorite removes
-it without changing the active color. The list keeps the latest 16 distinct
-colors. RGB-only controls omit translucent favorites; opacity-capable controls
-preserve all RGBA bytes. Extremely short windows retain hex editing and ask you
-to enlarge the window for swatches.
+color settings and tab accents.
 
-Right-click a tab and choose **Choose color…**, or press **F2** in its appearance
-menu, to use this same editor. A tab that follows the theme opens with no color
-selected. Reset inherits the theme again. Tab accents retain their existing
-session ownership; favorites are shared preferences.
+The editor shows a color area (saturation across, brightness up), a hue slider,
+an opacity slider where the setting supports opacity, and a preview that puts the
+current color next to the new one. Click or drag on the area and sliders; a drag
+keeps following the pointer outside the control, and clicking the current half of
+the preview goes back to it. Settings that paint text or backgrounds also show a
+contrast line, such as **Text contrast 7.2:1**, with its WCAG level.
+
+While you edit, the window behind the editor shows the new color, and on screens
+with room a **Preview** sample shows it where it is used: terminal text and the
+palette, header, tabs and footer, window buttons, tables, timestamps, command
+results or tags. A tab color previews on that tab. The preview is never saved:
+**Cancel**, **Escape**, closing settings and closing the window all bring back
+what you had, and nothing is written until you choose **Apply**. The label beside
+the title says where the color comes from: **Following theme**, **From
+config.toml**, **From profile** or **Custom color**, and **Preview, not saved**
+while your draft differs.
+
+The value field starts selected, so you can type or paste right away. **HEX**,
+**RGB** and **HSL** change only how the value is written, never the color. A
+second click places the caret. The copy button, or Ctrl+C (Cmd+C on macOS) with
+no selection, copies the whole color in the shown notation. Paste also accepts
+`#RGB`, hex without `#`, `rgb()`, `rgba()`, `hsl()` and `hsla()` with
+surrounding spaces, from any control; a paste it cannot read leaves the color
+unchanged and says so.
+
+Four rows of swatches sit below:
+
+- **Shades** of the current color, from light to dark.
+- **Theme**, the 16 terminal colors in use.
+- **Saved**, colors you chose to keep, up to 16. The save button or **S** (**F3**
+  anywhere) adds or removes the current color; **Delete** removes a focused saved
+  color. Nothing is saved automatically.
+- **Recent**, the last 16 colors you applied.
+
+An opaque swatch keeps the current opacity; a saved translucent color brings its
+own. Settings without opacity hide translucent saved and recent colors. Pointing
+at a swatch or focusing it shows its name and hex value.
+
+**Pick from terminal** (**I** outside the value field, or the crosshair beside
+the copy button in narrow windows) hides the editor so you can click a character
+in the terminal and take its color. A click where there is no character takes the
+cell's background. You can scroll first; **Escape** or a right-click goes back
+without a change. The draft keeps its opacity, and nothing is saved until you
+choose **Apply**. It reads the colors Automexia itself draws, so it needs no
+screen capture permission and it cannot sample other applications, images or the
+window frame.
+
+Tab and Shift+Tab visit the color area, sliders, current-color preview,
+notation, value field, copy button, swatches and buttons. Arrows adjust the area
+and sliders in small steps, Shift+Arrow in larger ones, and Page Up/Down and
+Home/End jump. Arrows also move within the swatches, and Down from the value
+field enters them. **Enter** or Space on a swatch chooses it and focuses
+**Apply** without saving it. Elsewhere **Enter** applies and **Escape** cancels
+from any control; outside the value field **A** also applies, **R** requests
+Reset and **I** picks from the terminal. Applying a color you did not change writes nothing, so an inherited color
+stays inherited. Switching to another window keeps the editor and its draft.
+Typing and IME input change the value only while the value field has focus.
+
+In short or narrow windows the swatch rows wrap, then rows and the color area give
+way so that the value field and buttons stay reachable.
+
+Right-click a tab, or run **Set Tab Color** from the command palette
+(`Ctrl+Shift+F11`, `Cmd+Shift+F11` on macOS), to open its menu. Click one of the
+eight colors, or press **Alt** (**Cmd** on macOS) with its number, to color the
+tab at once; **0** and the crossed circle go back to the theme. A ring marks the
+color the tab has now. The number keys work by position on the top row, so they
+need no Shift on any layout. The field below renames the tab: **Enter** applies,
+**Escape** closes without renaming, and a field you did not change never becomes
+the tab's title. **More colors…** or **F2** opens the editor above for any other
+color; a tab that follows the theme opens there with no color selected. Where the
+tab strip is hidden or the window has no room for the menu, **Set Tab Color**
+opens the editor directly. Tab colors last for the session; saved and recent
+colors are shared preferences.
 
 Shift+Arrow/Home/End selects field text; Ctrl+C/X/V (Cmd+C/X/V on macOS) copies,
 cuts, or pastes it. A clipboard failure keeps the draft and selection available
@@ -374,7 +424,7 @@ prompt bars update as you edit; commands are never rerun.
 | Text size | 50–150% of the automatic tag size; constrained to the prompt row so commands remain unobscured. |
 | Font family | Search installed fonts, browse with arrows for a temporary preview, Enter to apply, Escape to cancel. Tag fonts leave terminal output and menu fonts unchanged. |
 | Bold, Italic, Underline, Strike through | Shared defaults or individual On/Off overrides. An individual Off overrides a shared On. |
-| Text, Background, Icon and Border colors | Use the shared color picker, suggestions and favorites. Reset inherits the shared or semantic tag color. Contrast correction preserves readable text and icons. |
+| Text, Background, Icon and Border colors | Use the shared color editor with its saved and recent colors. Reset inherits the shared or semantic tag color. Contrast correction preserves readable text and icons. |
 | Background opacity | The existing shared context-background control affects all tags; each tag can override it from 0–100%. Text stays opaque. Hidden backgrounds hide these controls. |
 | Border width | 0–3 logical pixels; zero removes the border. Reset follows the chosen shape. |
 | Horizontal / Vertical padding | Extra room inside tags, up to 16 / 8 logical pixels. Shape connectors keep their reserved room; vertical padding fits the prompt row. |
@@ -626,6 +676,21 @@ Other supported controls include blur, background image, colorspace, initial tit
 
 Use `window.opacity` to change the whole background transparency. Use `window.background-image` when you want a local image behind terminal content. These are separate from terminal **image previews**, which display paths/protocol graphics as terminal content/overlays.
 
+### Space between commands
+
+Open **Customizations → Terminal Appearance → Background & Spacing** and scroll
+to **Command spacing**. Each control takes 0 to 4 blank lines and applies at
+once:
+
+- **Space between commands** separates each prompt from the output above it.
+- **Space below the information bar** separates the tags from the command line.
+- **Space above the completion time** separates the time and result from what is
+  above them. While the time shares the tags' line, the larger of this and the
+  space between commands applies.
+
+The same choices can be set for every window in `config.toml`; see
+[command spacing](../CONFIGURATION.md#command-spacing).
+
 ## 7. Configure navigation and pane appearance
 
 Example:
@@ -656,6 +721,10 @@ open **Customizations → Terminal Appearance → Theme**.
   Enter to edit. **Save copy** adds your palette to the local library and applies it.
 - **Import** adds a validated TOML palette to the library; **Export** saves the
   current palette as a TOML file. **Refresh** discovers local changes.
+- **Delete** (or the Delete key) appears for your local themes and asks for a
+  second press. The file is renamed to `<name>.toml.removed` in `themes/`, so
+  renaming it back restores the theme. A theme that `config.toml` names is kept
+  until you choose another there. Colors you have applied stay applied.
 - **Use configuration** removes the UI theme override and follows `config.toml`.
 
 The applied theme stays in its normal library position with a full-card highlight
@@ -672,12 +741,33 @@ Try **Aurora Night** for cyan/violet, **Solar Dusk** for amber/rose,
 background pixels off) with soft, natural colors and gentler text contrast,
 **Catppuccin Mocha** for the dark pastel Catppuccin look, **Catppuccin Latte** for
 its light counterpart, or **Arctic Day** for a light background. Obsidian Mist is a
-comfort theme, not a high-contrast one; text and the accent colors still meet the
-4.5:1 readability floor. Both Catppuccin themes use the official Catppuccin
+comfort theme, not a high-contrast one; every text color reads at 5.7:1 or better
+on its black background, and the text on selections and search matches at 7:1 or
+better. Its six accent hues are spaced and set at alternating lightness so red and
+green, and blue and magenta, stay apart for readers with red-green or other color
+vision differences; a selection, a search match and the focused match each have
+their own surface. On its true-black canvas, cards, input borders and the
+selected row in Settings sit a little farther above the canvas than they do in
+the other themes, so the layers still read. Both Catppuccin themes use the official Catppuccin
 colors. Latte was designed for softer contrast than this floor allows, so its
 theme file darkens the few accents that fall below it (green, yellow, blue,
 magenta, cyan and some bright variants) and lists each change; Mocha changes only
-bright black, for the same reason. Preview labels identify built-in, local and
+bright black, for the same reason. Both also paint search matches in yellow instead
+of the selection's color, so a match never looks like a selection.
+
+Every bundled theme follows the same rules, which the test suite checks for all
+eight: the selection, a search match and the focused match are three different
+surfaces (a search match used to share the selection's color in all but one theme);
+pane separators, the selection and search matches are visible against the
+background; the ANSI black of a dark theme and the ANSI white of a light one do not
+vanish into the background; and every accent ink reads on the background. The five
+non-Catppuccin palettes also space their six accents (and the bright set of each)
+so that no two collapse into one for readers with deuteranopia or protanopia; the
+Catppuccin accents stay as the project publishes them. Output highlights follow the
+theme too: until you choose a background color, each one takes the hue of the color
+its status text uses, painted more gently on light backgrounds, where a status text
+color is also darkened only as far as needed to read on its own tint. Colors you
+choose yourself are painted exactly as chosen. Preview labels identify built-in, local and
 saved palettes; unreadable files and low contrast have visible explanations.
 The header, tab titles, pane footers, menus and their categories, settings and
 dialogs follow the previewed or applied theme. Tab labels remain readable even
@@ -725,8 +815,8 @@ press Escape instead of Apply.
 For manual recovery when the UI is unavailable, first close every Automexia instance. Back up
 and move only these snapshots out of the configuration root's `state/` directory:
 
-- `user-preferences-v17.toml` and `user-preferences-v17.previous.toml`;
-- any retained `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
+- `user-preferences-v19.toml` and `user-preferences-v19.previous.toml`;
+- any retained `user-preferences-v17.toml`, `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
   `user-preferences-v1.toml`, and their matching `.previous.toml` files.
 
 Moving both current and older snapshots prevents recovery or migration from

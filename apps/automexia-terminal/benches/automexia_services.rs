@@ -309,6 +309,7 @@ criterion_group!(
     semantic_statuses,
     semantic_surface_admission,
     core_table_view,
+    core_table_mode,
     inline_pipeline,
     session_recovery_checkpoint,
     output_structure,
@@ -481,6 +482,54 @@ fn extension_host(c: &mut Criterion) {
             ["automexia", "about"].iter().map(Into::into).collect();
         b.iter(|| black_box(one.dispatch_command(black_box(&arguments))))
     });
+    group.finish();
+}
+
+/// What one press of the table mode shortcut costs: find the table behind
+/// later output, then build the cursor state and lay it out for the pane.
+/// Nothing on this path runs before the press.
+fn core_table_mode(c: &mut Criterion) {
+    use automexia_terminal::automexia::table_output::{cell_width, locate};
+    use automexia_ui_model::tables::{Explorer, LayoutOptions};
+    use rio_backend::{
+        ansi::CursorShape,
+        crosswords::{Crosswords, CrosswordsSize},
+        event::{VoidListener, WindowId},
+        performer::handler::Processor,
+    };
+    let mut group = c.benchmark_group("core_table_mode");
+    group
+        .sample_size(20)
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(std::time::Duration::from_secs(2));
+    for rows in [256usize, 4096] {
+        let mut terminal = Crosswords::new(
+            CrosswordsSize::new(120, 40),
+            CursorShape::Block,
+            VoidListener {},
+            WindowId::from(0),
+            0,
+            20_000,
+        );
+        let mut output = format!("{:<8}{:<8}{}\r\n", "USER", "PID", "COMMAND");
+        for row in 1..rows {
+            output.push_str(&format!("{:<8}{:<8}job-{row}\r\n", "svc", row));
+        }
+        output.push_str("\r\n$ ");
+        Processor::default().advance(&mut terminal, output.as_bytes());
+        group.bench_function(format!("open_{rows}_rows"), |b| {
+            b.iter(|| {
+                let (scan, located) = locate(black_box(&terminal), None).unwrap();
+                let explorer = Explorer::new(&located.table).unwrap();
+                let laid =
+                    located
+                        .table
+                        .layout(120, LayoutOptions::default(), cell_width);
+                assert_eq!(explorer.total(), rows - 1);
+                black_box((scan, explorer, laid))
+            })
+        });
+    }
     group.finish();
 }
 

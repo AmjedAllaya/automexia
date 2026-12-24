@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 use crate::renderer::responsive::{elide_end, Viewport};
-use crate::renderer::ui_theme::{color_u8, UiTheme, MODAL_SHADOW as SHADOW};
+use crate::renderer::ui_theme::{color_u8, UiTheme};
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 use std::borrow::Cow;
@@ -158,6 +158,8 @@ impl ConfirmQuit {
     /// Offer to install a release, with the harmless answer selected.
     pub(crate) fn show_update_offer(&mut self, version: String) {
         self.offered = version;
+        // The card says more than a banner that led up to it.
+        self.notice = None;
         self.ask(Question::Offer, false);
     }
     fn ask(&mut self, question: Question, loading: bool) {
@@ -244,6 +246,10 @@ impl ConfirmQuit {
             text.into(),
             std::time::Instant::now() + std::time::Duration::from_secs(15),
         ));
+    }
+    /// Take down a banner that something fuller now answers.
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
     }
     pub(crate) fn has_notice(&self) -> bool {
         self.notice
@@ -513,7 +519,7 @@ impl ConfirmQuit {
             card.y + 9.0,
             card.width,
             card.height,
-            SHADOW,
+            theme.modal_shadow(),
             14.0,
         );
         rounded(

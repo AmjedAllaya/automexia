@@ -244,6 +244,9 @@ pub(crate) fn interface_control_section(id: &str) -> Option<&'static str> {
             _ => "This tag: spacing and borders",
         });
     }
+    if id.starts_with("interface.background.spacing-") {
+        return Some("Command spacing");
+    }
     if !id.starts_with("interface.header.") {
         return None;
     }
@@ -478,6 +481,7 @@ pub(crate) fn reset_customizations(
         CustomizationResetScope::Area(CustomizationArea::Terminal) => {
             next.visual.interface = Default::default();
             next.visual.window_controls = Default::default();
+            next.visual.spacing = Default::default();
             next.fonts = Default::default();
             next.font_size = None;
             next.theme_selection = None;
@@ -488,11 +492,13 @@ pub(crate) fn reset_customizations(
                 reset_customizations(current, &CustomizationResetScope::All, packages)?;
             next.visual.interface = current.visual.interface.clone();
             next.visual.window_controls = current.visual.window_controls;
+            next.visual.spacing = current.visual.spacing;
             next.fonts = current.fonts.clone();
             next.font_size = current.font_size;
             next.theme_selection = current.theme_selection.clone();
             next.appearance_theme = current.appearance_theme;
             next.color_favorites = current.color_favorites.clone();
+            next.recent_colors = current.recent_colors.clone();
         }
         CustomizationResetScope::All => {
             let shortcuts = std::mem::take(&mut next.shortcuts);
@@ -1380,6 +1386,59 @@ pub(crate) fn full_catalog_with_palette(
     entries.extend(crate::settings_configuration::descriptors(base)?);
     entries.sort_by_key(|row| row.section.order());
     Catalog::new(revision, entries)
+}
+
+/// Every color setting of the settings pages, for tests that must cover all of
+/// them without listing them by hand.
+#[cfg(test)]
+pub(crate) fn color_setting_ids(
+    base: &Config,
+    preferences: &UserPreferences,
+    market: &[MarketItem],
+    snapshot: &SlotPageSnapshot,
+) -> Result<Vec<settings::SettingId>, SettingsError> {
+    use rio_backend::config::presentation::WindowControlStyle;
+    let palette = &base.colors;
+    let effective = preferences.apply_to(base);
+    let mut rows = catalog_with_palette(1, base, preferences, market, palette)?
+        .entries()
+        .to_vec();
+    rows.extend(interface::descriptors(
+        base,
+        &effective,
+        preferences,
+        palette,
+    )?);
+    for catalog in [
+        table_settings_catalog(1, base, preferences, palette),
+        font_settings_catalog(1, base, preferences, palette),
+        timestamp_settings_catalog(1, base, preferences, palette),
+    ] {
+        rows.extend(catalog?.entries().to_vec());
+    }
+    for &style in WindowControlStyle::ALL {
+        rows.extend(window_controls::descriptors(
+            snapshot.controls_base,
+            snapshot.controls,
+            snapshot.controls_user,
+            &snapshot.palette,
+            style,
+        )?);
+    }
+    for slot in automexia_ui_model::information_bar::STANDARD_ROLES {
+        let id = automexia_ui_model::information_bar::role_id(slot);
+        if let Ok(catalog) = slot_page_catalog(1, snapshot, id) {
+            rows.extend(catalog.entries().to_vec());
+        }
+    }
+    let mut ids: Vec<_> = rows
+        .into_iter()
+        .filter(|row| matches!(row.kind, settings::SettingKind::Color { .. }))
+        .map(|row| row.id)
+        .collect();
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    ids.dedup();
+    Ok(ids)
 }
 
 /// Validate against current membership and revision before publishing any override.
@@ -2649,8 +2708,12 @@ fn visual_descriptors(
             binding.id,
             binding.label.into(),
             settings::SettingKind::Color { alpha: true },
-            SettingValue::Color(binding.editor_color(&effective.presentation.highlight)),
-            SettingValue::Color(binding.editor_color(&base.presentation.highlight)),
+            SettingValue::Color(
+                binding.editor_color(&effective.presentation.highlight, palette),
+            ),
+            SettingValue::Color(
+                binding.editor_color(&base.presentation.highlight, palette),
+            ),
             visual_origin(
                 match binding.severity {
                     automexia_extension_api::SemanticSeverity::Error => {
@@ -2806,8 +2869,12 @@ fn visual_descriptors(
             binding.id,
             format!("{} Kubernetes background", binding.label),
             settings::SettingKind::Color { alpha: true },
-            SettingValue::Color(binding.editor_color(&effective.presentation.kubernetes)),
-            SettingValue::Color(binding.editor_color(&base.presentation.kubernetes)),
+            SettingValue::Color(
+                binding.editor_color(&effective.presentation.kubernetes, palette),
+            ),
+            SettingValue::Color(
+                binding.editor_color(&base.presentation.kubernetes, palette),
+            ),
             visual_origin(
                 selected,
                 (binding.read)(&base.presentation.kubernetes).is_some(),

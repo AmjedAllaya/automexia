@@ -3,6 +3,9 @@
 # Colors come from the official Catppuccin Latte palette and its terminal ports
 # (https://github.com/catppuccin/catppuccin, MIT; see THIRD_PARTY_NOTICES.md).
 # Selection is Overlay 2 at 20% over Base, as in the official ports.
+# Search matches are the official Yellow (#df8e1d) at 35% over Base (#e9cea9), so they
+# read apart from the selection instead of sharing its color; text on them keeps
+# 5.3:1. The focused match uses the darkened yellow listed below.
 # Latte's accents were designed for roughly 3:1 on Base, below the 4.5:1 floor
 # that terminal text needs here. Each accent under the floor is darkened with the
 # same hue and saturation, only as far as needed to reach 4.6:1 on Base (3.2:1 for
@@ -29,7 +32,7 @@ selection-background = "#d8dae1"
 selection-foreground = "#4c4f69"
 split = "#ccd0da"
 split-active = "#647bfd"
-search-match-background = "#d8dae1"
+search-match-background = "#e9cea9"
 search-match-foreground = "#4c4f69"
 search-focused-match-background = "#986014"
 search-focused-match-foreground = "#eff1f5"

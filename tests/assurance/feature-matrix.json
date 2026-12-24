@@ -647,7 +647,7 @@
       "documentation": {
         "guide": ["RELEASING.md", "docs/RELEASE-TRUST.md#user-verification"],
         "reference": ["packaging/README.md", "docs/RELEASE-TRUST.md#release-artifact-contract"],
-        "explanation": ["docs/adr/0016-final-artifact-release-trust.md", "docs/adr/0031-versioned-hosted-ci-and-repository-protection.md", "docs/research/STABLE-RELEASE-AND-REPOSITORY-BLOCKERS-AUDIT.md", "docs/adr/0082-pinned-windows-console-runtime.md", "docs/adr/0097-windows-static-c-runtime.md"]
+        "explanation": ["docs/adr/0016-final-artifact-release-trust.md", "docs/adr/0031-versioned-hosted-ci-and-repository-protection.md", "docs/adr/0082-pinned-windows-console-runtime.md", "docs/adr/0097-windows-static-c-runtime.md"]
       },
       "quality": {
         "accessibility": {"level": "external", "evidence": ["docs/ACCESSIBILITY.md", "packaging/linux/io.github.AmjedAllaya.AutomexiaTerminal.metainfo.xml"]},
@@ -997,10 +997,10 @@
       "documentation": {
         "guide": ["docs/TESTING.md#nightly-and-release-depth", "RELEASING.md"],
         "reference": ["docs/STABILIZATION-ROADMAP.md#s2-enforcement"],
-        "explanation": ["docs/research/S1-S2-IMPLEMENTATION-AUDIT.md", "docs/research/S1-NATIVE-VISUAL-RESOURCE-ACCESSIBILITY-AUDIT.md", "docs/research/S2-RELEASE-RATCHET-COMPLETION-AUDIT.md"]
+        "explanation": ["docs/STABILIZATION-ROADMAP.md", "docs/adr/0013-renderer-independent-accessibility-model.md"]
       },
       "quality": {
-        "accessibility": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md#s1-accessibility-baseline", "tests/assurance/s1-assurance-policy-v1.json", "tools/ci/s1_assurance.py", "docs/research/S1-NATIVE-VISUAL-RESOURCE-ACCESSIBILITY-AUDIT.md"], "rationale": "The exact Narrator, NVDA, VoiceOver, Orca X11, and Orca Wayland evidence contract, privacy checks, and independent HTTPS review are source complete; actual assistive-technology executions remain a release prerequisite and are not claimed by local model tests."},
+        "accessibility": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md#s1-accessibility-baseline", "tests/assurance/s1-assurance-policy-v1.json", "tools/ci/s1_assurance.py"], "rationale": "The exact Narrator, NVDA, VoiceOver, Orca X11, and Orca Wayland evidence contract, privacy checks, and independent HTTPS review are source complete; actual assistive-technology executions remain a release prerequisite and are not claimed by local model tests."},
         "correctness": {"level": "pr", "evidence": ["rio-vt/src/performer/mod.rs", "apps/automexia-terminal/src/screen/mod.rs", "apps/automexia-terminal/src/automexia/visual_test_hooks.rs", "tools/ci/test_performance_assurance.py", "tools/ci/test_s1_assurance.py", "tools/xtask/src/visual_diff.rs"]},
         "security": {"level": "pr", "evidence": ["tools/ci/performance_assurance.py", "tools/ci/test_performance_assurance.py", "tests/assurance/performance-ratchet-policy-v1.json", "tools/ci/s1_assurance.py", "tools/ci/test_s1_assurance.py", "tests/assurance/s1-assurance-policy-v1.json"], "rationale": "Both performance and S1 evidence ingestion are size-bounded, duplicate-key rejecting, path-free, exact-policy and exact-commit bound, and fail closed for release enforcement. S2 additionally rejects linked or identity-changing files, dirty tracked source, secret/path-like runner text, stale or future evidence, reviewer/operator conflicts, and wildcard waiver material."},
         "performance": {"level": "controlled", "evidence": ["tools/ci/performance_assurance.py", "tests/assurance/performance-ratchet-policy-v1.json", ".github/workflows/nightly.yml#performance-controlled-windows", ".github/workflows/release.yml#performance-assurance", ".github/workflows/s2-assurance.yml"], "rationale": "The exact 5% latency and 10% memory ratchet, repeated-sample/confidence quality, clean exact-source/operator binding, and protected activation validation are executable and release blocking. The checked-in baseline remains collecting until 30 consecutive complete same-runner days are independently reviewed, so active release evaluation intentionally fails closed."},
@@ -1012,7 +1012,7 @@
       "platforms": {
         "windows": {"level": "controlled", "evidence": [".github/workflows/nightly.yml#performance-controlled-windows", "tests/integration/resize-stress-windows.ps1"]},
         "linux": {"level": "controlled", "evidence": [".github/workflows/nightly.yml#benchmarks-controlled", "tools/ci/performance_assurance.py"], "rationale": "Controlled Criterion collection is automated; Windows owns the release memory and GPU runner identity."},
-        "macos": {"level": "external", "evidence": ["docs/research/S1-S2-IMPLEMENTATION-AUDIT.md"], "rationale": "A controlled native macOS performance baseline, accessibility run, signing, and notarization evidence are not available locally."}
+        "macos": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md"], "rationale": "A controlled native macOS performance baseline, accessibility run, signing, and notarization evidence are not available locally."}
       }
     },
     {
@@ -1043,7 +1043,7 @@
     {
       "id": "connection-hub-f2-models",
       "title": "Capability-free connection schemas, state reducers, dry-run planner, and renderer-neutral Connection Hub",
-      "components": ["automexia-connectivity", "automexia-ui-model", "tools/ci", "tests/fixtures/connection-hub"],
+      "components": ["automexia-connectivity", "automexia-text", "automexia-ui-model", "tools/ci", "tests/fixtures/connection-hub"],
       "documentation": {
         "guide": ["docs/SSH-CONNECTION-AUTOMATION.md#user-journeys"],
         "reference": ["docs/CONNECTION-HUB.md#renderer-neutral-interaction-goldens", "docs/TESTING.md#connection-hub-f2-model-and-golden-contract"],
@@ -1774,6 +1774,126 @@
             "automexia-update/src/release.rs"
           ],
           "rationale": "macOS compiles the library and helper in CI and installs nothing yet; native test execution and system certificates are checked with its apply step."
+        }
+      }
+    },
+    {
+      "id": "git-screen",
+      "title": "Keyboard Git screen: changes, staging, commit, push, pull and undo",
+      "components": [
+        "extensions/git-screen",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/git-screen.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#git-screen"
+        ],
+        "explanation": [
+          "docs/adr/0119-git-screen-extension.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/view.rs",
+            "docs/user-guide/git-screen.md"
+          ],
+          "rationale": "Keyboard only; every state has a symbol or word besides colour, NO_COLOR is honored, narrow panes show one panel, and a plain text summary exists. No screen reader has been run against the screen."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/journey_tests.rs",
+            "extensions/git-screen/src/screen/model.rs",
+            "extensions/git-screen/src/status.rs",
+            "extensions/git-screen/src/actions.rs",
+            "extensions/git-screen/src/undo.rs",
+            "extensions/git-screen/src/patch.rs",
+            "extensions/git-screen/src/screen/line_tests.rs",
+            "apps/automexia-terminal/tests/git_command.rs"
+          ],
+          "rationale": "Keys are driven against real repositories with a local remote; the readers and the model have unit tests."
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/git.rs",
+            "extensions/git-screen/src/text.rs",
+            "extensions/git-screen/src/checks.rs",
+            "extensions/git-screen/src/screen/keys.rs",
+            "extensions/git-screen/src/property_tests.rs",
+            "docs/adr/0119-git-screen-extension.md"
+          ],
+          "rationale": "Repository content is hostile: typed argv without a shell, literal pathspecs, fsmonitor and external diff off for reads, defused control characters, pasted text that presses no key, and restores confined to the working files."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/git-screen/benches/screen.rs"
+          ],
+          "rationale": "Parsing and drawing are benchmarked on demand. The screen runs in its own process, never on the terminal's input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/git.rs",
+            "extensions/git-screen/src/screen/terminal.rs",
+            "extensions/git-screen/src/diff.rs",
+            "extensions/git-screen/src/undo.rs"
+          ],
+          "rationale": "Output, diff lines, file sizes, listed entries and journal steps are bounded; every child is waited for and the terminal is restored on every exit path."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/undo.rs",
+            "extensions/git-screen/src/actions.rs",
+            "extensions/git-screen/src/screen/journey_tests.rs"
+          ],
+          "rationale": "The journal and draft stay in .git/automexia, written atomically and bounded; saved copies are unreferenced Git objects that Git prunes."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/undo.rs",
+            "extensions/git-screen/src/screen/journey_tests.rs"
+          ],
+          "rationale": "A damaged journal is set aside, a failing hook keeps the message, a repository that changed is reported before anything is replaced, and missing Git is explained."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "The screen is text in terminal cells drawn by any terminal; it changes no pixels of the application."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile",
+            "extensions/git-screen/src/screen/terminal/windows.rs"
+          ],
+          "rationale": "CI compiles the console code; it has not been exercised in a native Windows console."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/journey_tests.rs",
+            "apps/automexia-terminal/tests/git_command.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Unit, property and journey tests run in the pull request quality job."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile",
+            "extensions/git-screen/src/screen/terminal/unix.rs"
+          ],
+          "rationale": "CI compiles the Unix terminal code; it has not been exercised natively on macOS."
         }
       }
     }

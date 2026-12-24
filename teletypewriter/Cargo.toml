@@ -12,7 +12,7 @@ authors = { workspace = true }
 
 [dependencies]
 libc = { workspace = true }
-dirs = "7.0.0"
+dirs = { workspace = true }
 corcovado = { workspace = true }
 tracing = { workspace = true }
 
@@ -20,7 +20,7 @@ tracing = { workspace = true }
 signal-hook = "0.4.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { workspace = true, features = [
     "Win32_System_Console",
     "Win32_Foundation",
     "Win32_Globalization",
@@ -42,3 +42,6 @@ tempfile = { workspace = true }
 [[bench]]
 name = "pty_io"
 harness = false
+
+[lints]
+workspace = true

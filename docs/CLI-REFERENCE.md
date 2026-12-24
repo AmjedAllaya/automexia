@@ -12,7 +12,7 @@ automexia [OPTIONS] [COMMAND]
 | Option | Meaning |
 |---|---|
 | `-e, --command <PROGRAM> [ARGS...]` | Launch a program instead of the configured shell. It is final because remaining values are program arguments. |
-| `-w, --working-dir <PATH>` | Start in an existing directory; invalid paths fall back safely with a warning. |
+| `-w, --working-dir <PATH>` | Start in an existing directory; a leading `~` is your home folder. Invalid paths fall back safely with a warning. |
 | `--write-config [PATH]` | Create starter configuration without overwriting an existing file. |
 | `--enable-log-file` | Enable a launch log under the Automexia configuration root; review before sharing. |
 | `--title-placeholder <TEXT>` | Set the initial title placeholder. |
@@ -153,6 +153,19 @@ A failing `automexia workspaces` command prints one line that starts with
 (for example to preview again to see the current revision), and ends with a
 stable `(code Name)` suffix that scripts can match. It never repeats the input,
 path or library content that was refused, and nothing is changed when it fails.
+
+## Git screen
+
+Served by the Git screen extension, which parses its own arguments. See the
+[Git screen guide](user-guide/git-screen.md) for its keys.
+
+| Command | Behavior |
+|---|---|
+| `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull and undo. Without a terminal it prints the plain summary instead. |
+| `automexia git --plain [<FOLDER>]` | Print the branch, warnings and changed files, then exit. |
+
+It exits with 1 when there is no Git, no working folder or the extension is
+switched off, and with 2 for a usage mistake.
 
 ## Agent workspace
 

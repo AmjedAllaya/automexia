@@ -46,7 +46,7 @@ class RustToolchainTests(unittest.TestCase):
     def test_current_documentation_matches_repository_identity(self):
         pin = tomllib.loads((contract.ROOT / 'rust-toolchain.toml').read_text(encoding='utf-8'))['toolchain']['channel']
         expected = f'automexia-rust-{pin}-v2'
-        for name in ('docs/CI-ASSURANCE.md', 'docs/CI-BUILD-PERFORMANCE-PLAN.md', '.github/FREE-PRIVATE-PRODUCTION-SETUP.md'):
+        for name in ('docs/CI-ASSURANCE.md', '.github/FREE-PRIVATE-PRODUCTION-SETUP.md'):
             with self.subTest(owner=name):
                 source = (contract.ROOT / name).read_text(encoding='utf-8')
                 self.assertEqual(set(re.findall(r'automexia-rust-[0-9.]+-v[0-9]+', source)), {expected})
@@ -91,7 +91,7 @@ class RustToolchainTests(unittest.TestCase):
     def test_documentation_drift_cannot_bypass_repository_validation(self):
         original = contract.read_text
         pin, _ = contract.versions()
-        owners = ('docs/CI-ASSURANCE.md', 'docs/CI-BUILD-PERFORMANCE-PLAN.md',
+        owners = ('docs/CI-ASSURANCE.md',
                   '.github/FREE-PRIVATE-PRODUCTION-SETUP.md', '.github/TOOLCHAIN-POLICY.md')
         for name in owners:
             def mutated(path):

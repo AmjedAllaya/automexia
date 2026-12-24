@@ -14,7 +14,11 @@ pub(crate) const BRAND_CORAL: [f32; 4] = [1.0, 0.36, 0.48, 1.0];
 
 // Overlays paint only their opaque cards and local shadows. Keep the live
 // terminal visible outside those bounds; there is no viewport scrim.
-pub(crate) const MODAL_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.52];
+// [`UiTheme::modal_shadow`] softens this for light palettes.
+const MODAL_SHADOW_ALPHA: f32 = 0.52;
+/// A black shadow that reads as depth on a dark canvas reads as a grey frame
+/// on a light one, so light palettes keep only this share of the opacity.
+const LIGHT_SHADOW_SHARE: f32 = 0.3;
 #[cfg(test)]
 pub(crate) const CARD: [f32; 4] = [0.027, 0.047, 0.067, 1.0];
 #[cfg(test)]
@@ -248,6 +252,22 @@ impl UiTheme {
         theme
     }
 
+    /// The shadow under an application-owned overlay. `dark_alpha` is its
+    /// opacity on a dark palette; a light palette gets a fraction of it.
+    pub(crate) fn shadow(self, dark_alpha: f32) -> [f32; 4] {
+        let share = if is_light(self.background) {
+            LIGHT_SHADOW_SHARE
+        } else {
+            1.0
+        };
+        [0.0, 0.0, 0.0, dark_alpha * share]
+    }
+
+    /// The shadow under a modal card.
+    pub(crate) fn modal_shadow(self) -> [f32; 4] {
+        self.shadow(MODAL_SHADOW_ALPHA)
+    }
+
     /// Keep labels legible across the card, input and selected-row surfaces.
     pub(crate) fn label(self, color: [f32; 4]) -> [f32; 4] {
         let candidate = readable_on(color, self.raised);
@@ -274,11 +294,10 @@ impl UiTheme {
         // Keep the selected palette's hue and light/dark character. These are
         // opaque application surfaces, so terminal opacity never makes dialogs transparent.
         let background = over(configured_background, [0.0, 0.0, 0.0, 0.0]);
-        let light =
-            0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]
-                > 0.5;
+        let light = is_light(background);
         let mut tint = if light { 0.0 } else { 1.0 };
-        let mut raised = over(background, [tint, tint, tint, 0.075]);
+        let (surface_lift, raised_lift) = chrome_lift(background);
+        let mut raised = over(background, [tint, tint, tint, raised_lift]);
         let dark_ink = [0.0, 0.0, 0.0, 1.0];
         let light_ink = [1.0; 4];
         let anchor = if automexia_ui_model::contrast_ratio(dark_ink, background)
@@ -292,9 +311,9 @@ impl UiTheme {
         // Shade away from the readable ink so every surface shares safe labels.
         if automexia_ui_model::contrast_ratio(anchor, raised) < MIN_TEXT_CONTRAST + 0.05 {
             tint = 1.0 - anchor[0];
-            raised = over(background, [tint, tint, tint, 0.075]);
+            raised = over(background, [tint, tint, tint, raised_lift]);
         }
-        let surface = over(background, [tint, tint, tint, 0.035]);
+        let surface = over(background, [tint, tint, tint, surface_lift]);
         let label = |color| {
             let candidate = chrome_label(color, raised);
             let minimum = |color| {
@@ -336,6 +355,31 @@ impl UiTheme {
             warning: label(BRAND_AMBER),
             danger: label(BRAND_CORAL),
         }
+    }
+}
+
+/// Whether a canvas reads as light, so chrome darkens rather than lightens it.
+fn is_light(background: [f32; 4]) -> bool {
+    0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2] > 0.5
+}
+
+/// A canvas this close to pure black (below 1.06:1 against it, about `#0a0a0a`)
+/// is an OLED canvas. The usual 3.5% and 7.5% lift leaves its cards, control
+/// borders and selected rows at 1.05:1 and 1.13:1 against the canvas, so the
+/// hierarchy of canvas, card and raised row nearly disappears. Such canvases get
+/// a firmer 5% and 10% lift (1.08:1 and 1.19:1), which still leaves the muted
+/// label 5.5:1 on the raised row; every other palette keeps the original one.
+const TRUE_BLACK_CONTRAST: f32 = 1.06;
+
+/// Opacity of the tint over the canvas for the card (`surface`) and for raised
+/// rows and control borders (`raised`).
+fn chrome_lift(background: [f32; 4]) -> (f32, f32) {
+    if automexia_ui_model::contrast_ratio(background, [0.0, 0.0, 0.0, 1.0])
+        < TRUE_BLACK_CONTRAST
+    {
+        (0.05, 0.10)
+    } else {
+        (0.035, 0.075)
     }
 }
 

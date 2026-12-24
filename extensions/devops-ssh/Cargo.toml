@@ -10,6 +10,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-extension-api = { workspace = true }
 glob = { workspace = true }
 notify = { workspace = true }
@@ -21,7 +22,7 @@ tempfile = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -36,3 +37,6 @@ proptest = { workspace = true }
 [[bench]]
 name = "openssh_inventory"
 harness = false
+
+[lints]
+workspace = true

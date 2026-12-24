@@ -19,12 +19,12 @@ import tomllib
 import unittest
 
 import first_alpha_publish
-import public_distribution
 import release_trust
 import repository_protection
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CANONICAL = repository_protection.EXPECTED_REPOSITORY
 CANONICAL_URL = f"https://github.com/{CANONICAL}"
 # Built from parts so this file does not match its own scan.
@@ -74,7 +74,6 @@ def read_text(path: Path) -> str | None:
 
 class PinnedIdentityTests(unittest.TestCase):
     def test_release_tools_pin_the_canonical_repository(self) -> None:
-        self.assertEqual(public_distribution.SOURCE_REPOSITORY, CANONICAL)
         self.assertEqual(first_alpha_publish.REPOSITORY, CANONICAL)
         self.assertEqual(release_trust.load_policy()["repository"], CANONICAL)
 

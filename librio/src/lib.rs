@@ -194,7 +194,7 @@ impl Listener {
                 self.delegate
                     .action(self.surface_id, Action::CursorBlinkingChange);
             }
-            RioEvent::ClipboardStore(kind, text) => {
+            RioEvent::ClipboardStore(_, kind, text) => {
                 self.delegate.clipboard_write(self.surface_id, kind, text);
             }
             RioEvent::PtyWrite(_, text) => {
@@ -541,13 +541,9 @@ fn docked_prompt_frame<T: EventListener>(terminal: &Crosswords<T>) -> Option<(u6
 fn docked_display_text(value: &str, byte_limit: usize) -> Option<String> {
     if value.len() > byte_limit
         || value.trim().is_empty()
-        || value.chars().any(|character| {
-            character.is_control()
-                || matches!(
-                    character,
-                    '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}'
-                )
-        })
+        || value
+            .chars()
+            .any(automexia_text::is_forbidden_in_shown_text)
     {
         return None;
     }

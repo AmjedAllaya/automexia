@@ -31,8 +31,9 @@ fn invalid() -> io::Error {
 }
 
 pub(super) fn valid_text(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_PATH_BYTES && !text.chars().any(|c|
-        c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    !text.is_empty()
+        && text.len() <= MAX_PATH_BYTES
+        && !text.chars().any(automexia_text::is_forbidden_in_shown_text)
 }
 
 pub(super) fn resolve(
@@ -91,7 +92,7 @@ fn native_handler_path(text: &str) -> io::Result<String> {
     Ok(text.into())
 }
 
-fn guest_destination(distribution: &str, path: &str) -> io::Result<String> {
+pub(super) fn guest_destination(distribution: &str, path: &str) -> io::Result<String> {
     if distribution.is_empty()
         || distribution.len() > 96
         || !windows_directory_component(distribution)

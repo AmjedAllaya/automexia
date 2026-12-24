@@ -143,13 +143,21 @@ impl Application<'_> {
         } else {
             settings_catalog::full_catalog_with_palette
         };
-        let Ok(catalog) = build_catalog(
+        let catalog = build_catalog(
             self.settings_revision,
             &self.base_config,
             &self.user_preferences,
             &market,
             &self.config.colors,
-        ) else {
+        );
+        let catalog = if customizations {
+            catalog
+        } else {
+            // The rows show the last answer until this one arrives.
+            self.check_wsl_resources(window_id);
+            self.with_wsl_rows(catalog)
+        };
+        let Ok(catalog) = catalog else {
             tracing::warn!("settings catalogue could not be prepared");
             return;
         };
@@ -244,13 +252,14 @@ impl Application<'_> {
             &market,
             &self.config.colors,
         );
-        let full_catalog = settings_catalog::full_catalog_with_palette(
-            self.settings_revision,
-            &self.base_config,
-            &self.user_preferences,
-            &market,
-            &self.config.colors,
-        );
+        let full_catalog =
+            self.with_wsl_rows(settings_catalog::full_catalog_with_palette(
+                self.settings_revision,
+                &self.base_config,
+                &self.user_preferences,
+                &market,
+                &self.config.colors,
+            ));
         let slot_pages = settings_catalog::slot_page_snapshot_with_config(
             &self.user_preferences,
             &self.config,
@@ -296,6 +305,30 @@ impl Application<'_> {
         }
     }
 
+    /// Keep the color the editor just applied among the recent ones, in every
+    /// window.
+    fn remember_applied_color(&mut self, window_id: rio_backend::event::WindowId) {
+        let applied = self
+            .router
+            .routes
+            .get_mut(&window_id)
+            .and_then(|route| route.window.screen.settings_view.take_recent_color());
+        let Some(color) = applied else {
+            return;
+        };
+        if !self.user_preferences.remember_recent_color(color) {
+            return;
+        }
+        for route in self.router.routes.values_mut() {
+            route
+                .window
+                .screen
+                .settings_view
+                .set_recent_colors(&self.user_preferences.recent_colors);
+        }
+        self.save_settings_preferences();
+    }
+
     pub(super) fn apply_settings_edit(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -312,9 +345,6 @@ impl Application<'_> {
                 crate::settings_view::ColorFavoriteIntent::Remember(color) => {
                     self.user_preferences.remember_color(color);
                     true
-                }
-                crate::settings_view::ColorFavoriteIntent::RememberTyped(color) => {
-                    self.user_preferences.remember_typed_color(color)
                 }
                 crate::settings_view::ColorFavoriteIntent::Forget(color) => {
                     self.user_preferences.forget_color(color);
@@ -335,6 +365,7 @@ impl Application<'_> {
                 self.save_settings_preferences();
             }
         }
+        self.remember_applied_color(window_id);
         if let Some(route) = self.router.routes.get_mut(&window_id) {
             if let Some((target, color)) =
                 route.window.screen.settings_view.take_tab_color_edit()
@@ -401,6 +432,39 @@ impl Application<'_> {
         window_id: rio_backend::event::WindowId,
         edit: automexia_ui_model::settings::Edit,
     ) {
+        if let Some(request) = crate::settings_wsl::request(edit.id.as_str()) {
+            use automexia_ui_model::settings::{Change, SettingValue};
+            match (request, edit.change) {
+                // Picking a size writes nothing until a profile is applied.
+                (
+                    crate::settings_wsl::Request::Limit,
+                    Change::Set(SettingValue::Number(gib)),
+                ) => self.choose_wsl_limit(edit.revision, Some(gib as u64)),
+                (crate::settings_wsl::Request::Limit, Change::Reset) => {
+                    self.choose_wsl_limit(edit.revision, None)
+                }
+                (
+                    crate::settings_wsl::Request::AfterClose,
+                    Change::Set(SettingValue::Choice(value)),
+                ) => {
+                    if let Some(choice) =
+                        crate::automexia::wsl_resources::after_close::AfterClose::parse(
+                            &value,
+                        )
+                    {
+                        self.choose_wsl_after_close(edit.revision, Some(choice));
+                    }
+                }
+                (crate::settings_wsl::Request::AfterClose, Change::Reset) => {
+                    self.choose_wsl_after_close(edit.revision, None)
+                }
+                (_, Change::Activate) => {
+                    self.activate_wsl_resources(window_id, edit.revision, request)
+                }
+                _ => {}
+            }
+            return;
+        }
         if edit.id.as_str().starts_with("configuration.") {
             let operation = crate::settings_configuration::prepare(
                 self.settings_revision,
@@ -538,7 +602,12 @@ impl Application<'_> {
             return;
         };
         let settings_open = route.window.screen.settings_view.is_open();
-        route.window.winit_window.set_cursor(CursorIcon::Default);
+        let cursor = if settings_open {
+            route.window.screen.settings_view.pointer_icon()
+        } else {
+            CursorIcon::Default
+        };
+        route.window.winit_window.set_cursor(cursor);
         route.window.winit_window.set_cursor_visible(
             settings_open
                 || !(route.window.screen.renderer.custom_mouse_cursor

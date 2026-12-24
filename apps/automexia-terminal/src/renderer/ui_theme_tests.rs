@@ -38,6 +38,112 @@ fn palette_roles_follow_every_builtin_and_remain_readable_in_light_and_dark_menu
 }
 
 #[test]
+fn obsidian_mist_chrome_keeps_its_accents_and_comfortable_secondary_text() {
+    // True black leaves the chrome only a few percent of lift, so every label
+    // must clear its floor on the lowest surface too, with margin to spare. The
+    // previous palette read 5.2:1 (muted text) and 5.8:1 (danger) there.
+    let palette = crate::automexia::theme_gallery::builtins()
+        .into_iter()
+        .find(|entry| entry.id == "builtin:obsidian-mist")
+        .and_then(|entry| entry.theme)
+        .unwrap()
+        .colors;
+    let theme = UiTheme::from_colors(&palette);
+    assert_eq!(color_u8(theme.background), [0, 0, 0, 255]);
+    for surface in [theme.background, theme.surface, theme.raised] {
+        assert!(contrast(color_u8(theme.muted_text), color_u8(surface)) >= 5.5);
+        for ink in [
+            theme.accent,
+            theme.blue,
+            theme.purple,
+            theme.success,
+            theme.warning,
+            theme.danger,
+        ] {
+            assert!(contrast(color_u8(ink), color_u8(surface)) >= 6.2);
+        }
+    }
+    // The palette's own inks reach the chrome unchanged: none was pulled
+    // toward the text color to make it fit, so the accents keep their hues.
+    for (ink, source) in [
+        (theme.accent, palette.cyan),
+        (theme.blue, palette.blue),
+        (theme.purple, palette.magenta),
+        (theme.success, palette.green),
+        (theme.warning, palette.yellow),
+        (theme.danger, palette.red),
+    ] {
+        assert_eq!(color_u8(ink), color_u8(source));
+        assert_ne!(color_u8(ink), color_u8(theme.text));
+    }
+    // Borders stay quiet decoration: visible on black, far below the text.
+    assert!(contrast(color_u8(theme.border), color_u8(theme.background)) >= 1.25);
+    assert!(contrast(color_u8(theme.border), color_u8(theme.background)) < 2.0);
+}
+
+#[test]
+fn only_near_black_canvases_get_the_firmer_surface_lift() {
+    // The surfaces a palette gets, as (card, raised) opacity of the tint.
+    let lift = |background: [f32; 4]| {
+        let theme = UiTheme::resolve(background, [0.9; 4], [0.6; 4]);
+        let light =
+            0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]
+                > 0.5;
+        let tint = if light { 0.0 } else { 1.0 };
+        let matches = |alpha: f32, surface: [f32; 4]| {
+            surface == over(background, [tint, tint, tint, alpha])
+        };
+        if matches(0.05, theme.surface) && matches(0.10, theme.raised) {
+            "firm"
+        } else if matches(0.035, theme.surface) && matches(0.075, theme.raised) {
+            "usual"
+        } else {
+            "neither"
+        }
+    };
+    // Pure black and the darkest grays are OLED canvases.
+    for level in [0.0, 1.0 / 255.0, 5.0 / 255.0] {
+        assert_eq!(lift([level, level, level, 1.0]), "firm", "gray {level}");
+    }
+    // Every built-in palette except Obsidian Mist, light ones included, keeps
+    // the original surfaces, as do a dark gray and white.
+    for entry in crate::automexia::theme_gallery::builtins() {
+        let background = entry.theme.unwrap().colors.background.0;
+        let expected = if entry.id == "builtin:obsidian-mist" {
+            "firm"
+        } else {
+            "usual"
+        };
+        assert_eq!(lift(background), expected, "{}", entry.name);
+    }
+    for background in [[0.063, 0.063, 0.063, 1.0], [1.0, 1.0, 1.0, 1.0]] {
+        assert_eq!(lift(background), "usual", "{background:?}");
+    }
+    // The firmer lift still separates canvas, card and raised row in order.
+    let theme = UiTheme::resolve([0.0, 0.0, 0.0, 1.0], [0.9; 4], [0.6; 4]);
+    assert!(luminance(color_u8(theme.background)) < luminance(color_u8(theme.surface)));
+    assert!(luminance(color_u8(theme.surface)) < luminance(color_u8(theme.raised)));
+}
+
+#[test]
+fn overlay_shadows_soften_only_on_light_palettes() {
+    for entry in crate::automexia::theme_gallery::builtins() {
+        let theme = UiTheme::from_colors(&entry.theme.unwrap().colors);
+        let light = matches!(
+            entry.id.as_str(),
+            "builtin:arctic-day" | "builtin:catppuccin-latte"
+        );
+        let alpha = theme.modal_shadow()[3];
+        if light {
+            assert!(alpha < 0.2, "{}: {alpha}", entry.name);
+        } else {
+            assert_eq!(alpha, 0.52, "{}", entry.name);
+        }
+        assert!(theme.shadow(0.44)[3] <= 0.44, "{}", entry.name);
+    }
+}
+
+#[test]
 fn imported_palette_accents_cannot_make_menu_labels_unreadable() {
     for byte in 0u8..=255 {
         let gray = f32::from(byte) / 255.0;

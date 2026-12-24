@@ -11,6 +11,7 @@ members = [
     "automexia-update-helper",
     "automexia-terminal-protocol",
     "automexia-strict-json",
+    "automexia-text",
     "automexia-command-productivity",
     "automexia-devops",
     "extensions/agent-workspace",
@@ -21,6 +22,7 @@ members = [
     "extensions/devops-openshift",
     "extensions/devops-teleport",
     "extensions/devops-ssh",
+    "extensions/git-screen",
     "automexia-image",
     "automexia-ui-model",
     "sugarloaf",
@@ -67,6 +69,10 @@ homepage = "https://github.com/AmjedAllaya/automexia"
 documentation = "https://github.com/AmjedAllaya/automexia/tree/main/docs"
 readme = "README.md"
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
 [workspace.metadata.automexia]
 product-name = "Automexia Terminal"
 package-name = "automexia-terminal"
@@ -82,7 +88,17 @@ shell-integration-environment = "AUTOMEXIA_SHELL_INTEGRATION"
 
 [workspace.dependencies]
 accesskit = "=0.25.1"
+blake3 = "1.8.5"
+console_error_panic_hook = "0.1.7"
+dirs = "7.0.0"
+js-sys = "0.3.83"
+toml = "1.1.4"
+tracing-subscriber = "0.3.23"
+wasm-bindgen = "0.2.106"
+wasm-bindgen-futures = "0.4.34"
+windows-sys = "0.61.2"
 automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.6-alpha" }
+automexia-git-screen = { path = "extensions/git-screen", version = "0.0.6-alpha" }
 automexia-keybindings = { path = "automexia-keybindings", version = "0.0.6-alpha" }
 automexia-extension-api = { path = "automexia-extension-api", version = "0.0.6-alpha" }
 automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.6-alpha" }
@@ -92,6 +108,7 @@ automexia-connectivity = { path = "automexia-connectivity", version = "0.0.6-alp
 automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.6-alpha" }
 automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.6-alpha" }
 automexia-strict-json = { path = "automexia-strict-json", version = "0.0.6-alpha" }
+automexia-text = { path = "automexia-text", version = "0.0.6-alpha" }
 automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.6-alpha" }
 automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.6-alpha" }
 automexia-devops = { path = "automexia-devops", version = "0.0.6-alpha" }
@@ -164,13 +181,7 @@ libc = "0.2.189"
 smol_str = "0.3.2"
 futures = "0.3.31"
 zbus = "5.18.0"
-wasm-bindgen = "0.2.87"
-wasm-bindgen-futures = "0.4.34"
-wasm-bindgen-test = "0.3.42"
-env_logger = "0.11.8"
-console_log = "1.1.0"
 bitflags = "2.9.0"
-console_error_panic_hook = "0.1.7"
 tracing = "0.1.41"
 objc = { package = "objc-rs", version = "0.3.2" }
 memmap2 = "0.9.11"
@@ -188,6 +199,7 @@ dashmap = "6.2.1"
 # Keep PNG's miniz_oxide 0.8 family; 1.1.10 adds a second compression engine.
 flate2 = "=1.1.9"
 tar = { version = "=0.4.47", default-features = false }
+winreg = "0.56.0"
 configparser = { version = "3.2.0", default-features = false }
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }

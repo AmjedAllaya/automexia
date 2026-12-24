@@ -10,11 +10,12 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-connectivity = { workspace = true }
-blake3 = "1.8.5"
+blake3 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = "1.1.4"
+toml = { workspace = true }
 unicode-segmentation = { workspace = true }
 
 [dev-dependencies]
@@ -29,3 +30,6 @@ harness = false
 [[bench]]
 name = "suggestions"
 harness = false
+
+[lints]
+workspace = true
