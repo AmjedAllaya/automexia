@@ -148,9 +148,9 @@ fn unmet(pull: &PullRequest, rules: &[Rule]) -> Vec<String> {
         if parameters.require_code_owner_review && approvals == 0 {
             unmet.push("A code owner has to approve.".to_owned());
         }
-        if parameters.required_review_thread_resolution && !pull.line_comments.is_empty()
-        {
-            unmet.push("Every conversation has to be resolved.".to_owned());
+        let open = pull.open_conversations();
+        if parameters.required_review_thread_resolution && open > 0 {
+            unmet.push(format!("{open} conversation(s) are not resolved."));
         }
         for required in &parameters.required_status_checks {
             let passed = pull.checks.iter().any(|check| {

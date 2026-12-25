@@ -11,6 +11,7 @@ use crate::gh::{Error, Host};
 use crate::inbox::{is_repository, login, seconds, Person, State};
 use crate::markup::readable;
 use crate::reading;
+use crate::threads::{self, Thread};
 
 /// Most of each list asked for, which is one page.
 const PAGE: &str = "100";
@@ -45,6 +46,9 @@ pub enum Verdict {
 /// A remark on a line of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineComment {
+    pub id: u64,
+    /// The comment it replies to, which started the conversation.
+    pub reply_to: Option<u64>,
     pub author: String,
     pub body: Vec<String>,
     pub path: String,
@@ -93,7 +97,34 @@ pub struct PullRequest {
     pub checks: Vec<Check>,
     pub verdicts: BTreeMap<String, Verdict>,
     pub line_comments: Vec<LineComment>,
+    /// The conversations on lines, by the comment that started each. Empty
+    /// when GitHub could not say.
+    pub threads: BTreeMap<u64, Thread>,
     pub conversation: Vec<(String, Vec<String>)>,
+}
+
+impl PullRequest {
+    /// The comment each conversation on the lines started with.
+    pub fn conversation_starts(&self) -> impl Iterator<Item = &LineComment> {
+        self.line_comments.iter().filter(|comment| {
+            comment.reply_to.is_none_or(|started| {
+                !self.line_comments.iter().any(|other| other.id == started)
+            })
+        })
+    }
+
+    pub fn is_resolved(&self, started: u64) -> bool {
+        self.threads
+            .get(&started)
+            .is_some_and(|thread| thread.resolved)
+    }
+
+    /// Conversations not resolved, counting as open what GitHub did not say.
+    pub fn open_conversations(&self) -> usize {
+        self.conversation_starts()
+            .filter(|comment| !self.is_resolved(comment.id))
+            .count()
+    }
 }
 
 #[derive(Deserialize)]
@@ -180,6 +211,9 @@ struct Review {
 
 #[derive(Deserialize)]
 struct Comment {
+    #[serde(default)]
+    id: u64,
+    in_reply_to_id: Option<u64>,
     user: Option<Person>,
     body: Option<String>,
     #[serde(default)]
@@ -285,6 +319,8 @@ fn verdicts(reviews: Vec<Review>) -> BTreeMap<String, Verdict> {
 fn line_comment(comment: Comment) -> LineComment {
     let old_side = comment.side.as_deref() == Some("LEFT");
     LineComment {
+        id: comment.id,
+        reply_to: comment.in_reply_to_id,
         author: login(comment.user),
         body: lines(comment.body.as_deref()),
         path: printable(comment.path.as_bytes()),
@@ -332,7 +368,7 @@ pub fn load(
     ];
     let [files, runs, combined, reviews, comments, conversation] = &paths;
     // Asked at once, so that it takes as long as the slowest of them.
-    let (files, runs, combined, reviews, comments, conversation) =
+    let (files, runs, combined, reviews, comments, conversation, threads) =
         thread::scope(|scope| {
             let files = scope.spawn(|| ask::<Vec<File>>(host, files, "the files"));
             let runs = scope.spawn(|| ask::<CheckRuns>(host, runs, "the checks"));
@@ -343,6 +379,7 @@ pub fn load(
                 scope.spawn(|| ask::<Vec<Comment>>(host, comments, "the comments"));
             let conversation =
                 scope.spawn(|| ask::<Vec<Comment>>(host, conversation, "the discussion"));
+            let threads = scope.spawn(|| threads::list(host, repository, number));
             (
                 joined(files),
                 joined(runs),
@@ -350,6 +387,7 @@ pub fn load(
                 joined(reviews),
                 joined(comments),
                 joined(conversation),
+                joined(threads),
             )
         });
     let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
@@ -381,6 +419,8 @@ pub fn load(
         checks: checks(runs?, combined?),
         verdicts: verdicts(reviews?),
         line_comments: comments?.into_iter().map(line_comment).collect(),
+        // Without them everything still reads; only resolving is missing.
+        threads: threads.unwrap_or_default(),
         conversation: conversation?
             .into_iter()
             .map(|comment| (login(comment.user), lines(comment.body.as_deref())))
@@ -425,7 +465,10 @@ mod tests {
         );
         // Approving and then commenting stays an approval.
         assert_eq!(pull.verdicts.get("sam"), Some(&Verdict::Approved));
-        assert_eq!(pull.line_comments.len(), 1);
+        assert_eq!(pull.line_comments.len(), 2);
+        assert_eq!(pull.conversation_starts().count(), 1);
+        assert_eq!(pull.open_conversations(), 1);
+        assert_eq!(pull.threads[&900].node, "T1");
         assert_eq!(pull.conversation[0].0, "sam");
         assert_eq!(pull.description[0], "Stops the random logouts.");
     }

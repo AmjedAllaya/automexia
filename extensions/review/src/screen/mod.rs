@@ -16,9 +16,9 @@ use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 use automexia_git_screen::text::printable;
 
-use crate::gh::{Error, Source};
+use crate::gh::{Error, Host, Source};
 use crate::merge::{self, Merged, Method};
-use crate::{checks, inbox, pull, submit};
+use crate::{checks, inbox, pull, submit, threads};
 
 use model::{Effect, Mode, Model, Notice};
 
@@ -147,6 +147,61 @@ fn rerun(model: &mut Model, sources: &[Source], runs: &[u64]) -> Result<(), Erro
     Ok(())
 }
 
+/// Read the pull request on screen again, keeping the place.
+fn reread(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let found = pull::load(source.github.as_ref(), &pull.repository, pull.number)?;
+    model.show_pull(found);
+    Ok(())
+}
+
+/// Do `change` to the pull request on screen, say `done`, and read it again.
+/// The change is made whether or not reading it again works.
+fn change_and_reread(
+    model: &mut Model,
+    sources: &[Source],
+    done: &str,
+    change: impl FnOnce(&dyn Host, &pull::PullRequest) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    change(source.github.as_ref(), pull)?;
+    let mut said = done.to_owned();
+    if let Err(error) = reread(model, sources) {
+        said.push_str(&format!(" It could not be read again: {error}"));
+    }
+    model.notice = Some(Notice::Info(said));
+    Ok(())
+}
+
+fn reply(
+    model: &mut Model,
+    sources: &[Source],
+    thread: u64,
+    body: &str,
+) -> Result<(), Error> {
+    change_and_reread(model, sources, "Replied.", |github, pull| {
+        threads::reply(github, &pull.repository, pull.number, thread, body)
+    })?;
+    model.replies.remove(&thread);
+    Ok(())
+}
+
+fn resolve(
+    model: &mut Model,
+    sources: &[Source],
+    node: &str,
+    resolved: bool,
+) -> Result<(), Error> {
+    let done = if resolved {
+        "Resolved."
+    } else {
+        "Opened again."
+    };
+    change_and_reread(model, sources, done, |github, _| {
+        threads::set_resolved(github, node, resolved)
+    })
+}
+
 fn open(
     model: &mut Model,
     sources: &[Source],
@@ -219,6 +274,8 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::MergeWhenReady { method } => merge_when_ready(model, sources, *method),
         Effect::Log { job, name } => show_log(model, sources, *job, name),
         Effect::Rerun { runs } => rerun(model, sources, runs),
+        Effect::Reply { thread, body } => reply(model, sources, *thread, body),
+        Effect::Resolve { node, resolved } => resolve(model, sources, node, *resolved),
         Effect::Browse {
             account,
             repository,
