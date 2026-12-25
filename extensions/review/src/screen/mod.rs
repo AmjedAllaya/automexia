@@ -1,4 +1,4 @@
-//! The keyboard screen: keys in, questions to GitHub out.
+//! The keyboard screen: keys in, questions to the services out.
 
 pub mod actions;
 mod compose;
@@ -16,15 +16,15 @@ use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 use automexia_git_screen::text::printable;
 
-use crate::gh::{Error, Host, Source};
-use crate::merge::{self, Merged, Method};
-use crate::{checks, inbox, pull, submit, threads};
+use crate::forge::{Error, Forge, Kind, Source};
+use crate::merge::{Merged, Method};
+use crate::{inbox, pull, submit};
 
 use model::{Effect, Mode, Model, Notice};
 
 /// How long a lone Escape waits before it is taken as one.
 const WAIT_MILLISECONDS: u32 = 50;
-const ASKING: &str = "Asking GitHub…";
+const ASKING: &str = "Asking…";
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -45,13 +45,14 @@ fn send(
     number: u64,
     review: &submit::Review,
 ) -> Result<(), Error> {
-    let github = source(sources, account)?.github.as_ref();
-    submit::send(github, repository, number, review)?;
-    model.sent(repository, number);
-    let mut done = format!(
-        "Sent: you {} {repository}#{number}.",
-        review.decision.done()
-    );
+    let forge = source(sources, account)?.forge.as_ref();
+    let short = forge.review(repository, number, review)?;
+    let reference = forge.kind().reference(repository, number);
+    model.sent(&reference);
+    let mut done = match short {
+        None => format!("Sent: you {} {reference}.", review.decision.done()),
+        Some(short) => format!("{short} {reference}."),
+    };
     // It is sent whatever happens next, so that is said either way.
     if let Some((account, repository, number)) = model.next_review() {
         match open(model, sources, account, &repository, number) {
@@ -81,12 +82,12 @@ fn on_screen<'a>(
 /// was read, so newer commits stop it here.
 fn gate(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
     let (source, read) = on_screen(model, sources)?;
-    let github = source.github.as_ref();
-    let now = pull::load(github, &read.repository, read.number)?;
+    let forge = source.forge.as_ref();
+    let now = forge.load(&read.repository, read.number)?;
     if now.commit != read.commit {
         return Err(Error::Changed);
     }
-    let gate = merge::gate(github, &now)?;
+    let gate = forge.gate(&now)?;
     model.show_pull(now);
     model.show_gate(gate);
     Ok(())
@@ -99,10 +100,10 @@ fn merge_now(
     delete_branch: bool,
 ) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    let merged = merge::merge(source.github.as_ref(), pull, method, delete_branch)?;
-    let (repository, number) = (pull.repository.clone(), pull.number);
-    model.merged(&repository, number);
-    let mut done = format!("Merged {repository}#{number}.");
+    let merged = source.forge.merge(pull, method, delete_branch)?;
+    let reference = pull.reference();
+    model.merged(&reference);
+    let mut done = format!("Merged {reference}.");
     if let Merged::BranchKept(why) = merged {
         done.push_str(&format!(" Its branch was kept: {why}"));
     }
@@ -116,13 +117,9 @@ fn merge_when_ready(
     method: Method,
 ) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    let (repository, number) = (&pull.repository, pull.number);
-    let (flag, commit) = (method.flag(), &pull.commit);
-    source
-        .github
-        .merge_when_ready(repository, number, flag, commit)?;
+    source.forge.merge_when_ready(pull, method)?;
     model.mode = Mode::Brief;
-    let done = "GitHub will merge it once its checks and rules allow.";
+    let done = "It will be merged once its checks and rules allow.";
     model.notice = Some(Notice::Info(done.to_owned()));
     Ok(())
 }
@@ -134,14 +131,14 @@ fn show_log(
     name: &str,
 ) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    let lines = checks::log(source.github.as_ref(), &pull.repository, job)?;
+    let lines = source.forge.log(pull, job)?;
     model.show_log(name.to_owned(), lines);
     Ok(())
 }
 
 fn rerun(model: &mut Model, sources: &[Source], runs: &[u64]) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    checks::rerun(source.github.as_ref(), &pull.repository, runs)?;
+    source.forge.rerun(pull, runs)?;
     let done = "Asked to run them again; R shows how they go.";
     model.notice = Some(Notice::Info(done.to_owned()));
     Ok(())
@@ -150,7 +147,7 @@ fn rerun(model: &mut Model, sources: &[Source], runs: &[u64]) -> Result<(), Erro
 /// Read the pull request on screen again, keeping the place.
 fn reread(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    let found = pull::load(source.github.as_ref(), &pull.repository, pull.number)?;
+    let found = source.forge.load(&pull.repository, pull.number)?;
     model.show_pull(found);
     Ok(())
 }
@@ -161,10 +158,10 @@ fn change_and_reread(
     model: &mut Model,
     sources: &[Source],
     done: &str,
-    change: impl FnOnce(&dyn Host, &pull::PullRequest) -> Result<(), Error>,
+    change: impl FnOnce(&dyn Forge, &pull::PullRequest) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let (source, pull) = on_screen(model, sources)?;
-    change(source.github.as_ref(), pull)?;
+    change(source.forge.as_ref(), pull)?;
     let mut said = done.to_owned();
     if let Err(error) = reread(model, sources) {
         said.push_str(&format!(" It could not be read again: {error}"));
@@ -179,8 +176,8 @@ fn reply(
     thread: u64,
     body: &str,
 ) -> Result<(), Error> {
-    change_and_reread(model, sources, "Replied.", |github, pull| {
-        threads::reply(github, &pull.repository, pull.number, thread, body)
+    change_and_reread(model, sources, "Replied.", |forge, pull| {
+        forge.reply(pull, thread, body)
     })?;
     model.replies.remove(&thread);
     Ok(())
@@ -197,8 +194,8 @@ fn resolve(
     } else {
         "Opened again."
     };
-    change_and_reread(model, sources, done, |github, _| {
-        threads::set_resolved(github, node, resolved)
+    change_and_reread(model, sources, done, |forge, pull| {
+        forge.set_resolved(pull, node, resolved)
     })
 }
 
@@ -209,38 +206,47 @@ fn open(
     repository: &str,
     number: u64,
 ) -> Result<(), Error> {
-    let github = source(sources, account)?.github.as_ref();
-    let found = pull::load(github, repository, number)?;
+    let found = source(sources, account)?.forge.load(repository, number)?;
     model.account = account;
     model.show_pull(found);
     Ok(())
 }
 
-/// Open a pull request that was named, with the first account that can read
-/// it, on `host` when an address said which.
+/// Open a pull request that was named, with the first account of its service
+/// that can read it, on its server when an address said which.
 fn open_named(
     model: &mut Model,
     sources: &[Source],
-    host: Option<&str>,
-    repository: &str,
-    number: u64,
+    named: &inbox::Named,
 ) -> Result<(), Error> {
+    let host = named.host.as_deref();
     let mut first = None;
     for (account, source) in sources.iter().enumerate() {
-        if host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host)) {
+        if source.forge.kind() != named.kind
+            || host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host))
+        {
             continue;
         }
-        match open(model, sources, account, repository, number) {
+        match open(model, sources, account, &named.repository, named.number) {
             Ok(()) => return Ok(()),
             Err(error) => {
                 first.get_or_insert(error);
             }
         }
     }
-    Err(first.unwrap_or_else(|| {
-        let host = printable(host.unwrap_or_default().as_bytes());
-        Error::Refused(format!("no account is signed in to {host}."))
-    }))
+    Err(first.unwrap_or_else(|| nobody(named.kind, host)))
+}
+
+/// Why nothing that was named can be read.
+fn nobody(kind: Kind, host: Option<&str>) -> Error {
+    match host {
+        Some(host) => Error::Refused(format!(
+            "{}: no account is signed in to {}.",
+            kind.name(),
+            printable(host.as_bytes())
+        )),
+        None => Error::SignedOut(kind),
+    }
 }
 
 /// Do what a key asked for. A failure is shown and changes nothing else.
@@ -249,9 +255,7 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Quit => Ok(()),
         Effect::Reload => inbox::load(sources).map(|found| model.show_inbox(found)),
         Effect::Search { query } => match inbox::reference(query) {
-            Some((host, repository, number)) => {
-                open_named(model, sources, host.as_deref(), &repository, number)
-            }
+            Some(named) => open_named(model, sources, &named),
             None => inbox::search(sources, query)
                 .map(|found| model.show_results(query, found)),
         },
@@ -281,7 +285,7 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
             repository,
             number,
         } => source(sources, *account)
-            .and_then(|source| source.github.browse(repository, *number))
+            .and_then(|source| source.forge.browse(repository, *number))
             .map(|()| model.notice = Some(Notice::Info("Opened on the web.".to_owned()))),
     };
     if let Err(error) = done {

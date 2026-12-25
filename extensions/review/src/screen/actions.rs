@@ -4,6 +4,7 @@
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::view::{line, Line, Style};
 
+use crate::forge::Kind;
 use crate::inbox::State;
 use crate::merge::{Gate, Method};
 use crate::pull::{Outcome, PullRequest};
@@ -19,7 +20,7 @@ pub struct Confirm {
     pub effect: Effect,
 }
 
-/// The merge screen: what GitHub allows, and what was chosen.
+/// The merge screen: what the service allows, and what was chosen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Merging {
     pub gate: Gate,
@@ -101,7 +102,7 @@ impl Model {
         }
     }
 
-    /// Show the merge screen with what GitHub allows.
+    /// Show the merge screen with what the service allows.
     pub fn show_gate(&mut self, gate: Gate) {
         let kept = self.merging.take().filter(|_| self.mode == Mode::Merge);
         self.merging = Some(Merging {
@@ -133,15 +134,19 @@ impl Model {
                     let name = check.name.clone();
                     return Some(Effect::Log { job, name });
                 }
-                self.notice = Some(Notice::Info(
-                    "Only GitHub Actions jobs have a log here; o opens the web."
-                        .to_owned(),
-                ));
+                let none = match pull.kind {
+                    Kind::GitHub => "Only GitHub Actions jobs have a log here",
+                    Kind::GitLab => "Only pipeline jobs have a log here",
+                };
+                self.notice = Some(Notice::Info(format!("{none}; o opens the web.")));
             }
             Key::Char('r') => {
                 let runs = failed_runs(pull);
                 if runs.is_empty() {
-                    let none = "No failed GitHub Actions job to run again.";
+                    let none = match pull.kind {
+                        Kind::GitHub => "No failed GitHub Actions job to run again.",
+                        Kind::GitLab => "No failed pipeline job to run again.",
+                    };
                     self.notice = Some(Notice::Info(none.to_owned()));
                 } else {
                     let count = runs.len();
@@ -215,7 +220,7 @@ impl Model {
             self.notice = Some(Notice::Error(format!("Not yet: {blocker}")));
             return;
         }
-        let what = format!("{} #{}", method.label(), pull.number);
+        let what = format!("{} {}{}", method.label(), pull.kind.mark(), pull.number);
         let (question, effect) = if merging.wait {
             let question = format!("{what} once its checks and rules allow? y / n");
             (question, Effect::MergeWhenReady { method })
@@ -300,7 +305,8 @@ pub fn merging(
     columns: usize,
     rows: usize,
 ) -> Vec<Line> {
-    let title = format!("Merge #{} into {}", pull.number, pull.base);
+    let mark = pull.kind.mark();
+    let title = format!("Merge {mark}{} into {}", pull.number, pull.base);
     let mut lines = vec![line(Style::Title, title)];
     let mut say = |style: Style, mark: &str, text: &str| {
         let wrapped = wrap(text, columns.saturating_sub(2));
@@ -316,11 +322,8 @@ pub fn merging(
         say(Style::Warning, "!", warning);
     }
     if merging.gate.blockers.is_empty() {
-        say(
-            Style::Added,
-            "✓",
-            "Nothing GitHub reports stands in the way.",
-        );
+        let clear = format!("Nothing {} reports stands in the way.", pull.kind.name());
+        say(Style::Added, "✓", &clear);
     }
     if merging.gate.deletes_branch {
         say(

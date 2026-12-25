@@ -1,5 +1,5 @@
-//! The pull requests that concern you, in the order to deal with them, and
-//! the search for others.
+//! The pull requests that concern you across every account, in the order to
+//! deal with them, and the search for others.
 
 use std::collections::BTreeSet;
 use std::thread;
@@ -7,13 +7,13 @@ use std::thread;
 use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
-use crate::gh::{Error, Host, Source};
+use crate::forge::{Error, Forge, Found, Kind, Source};
 
 /// Most pull requests listed in one group.
-const PER_GROUP: &str = "50";
+pub(crate) const PER_GROUP: &str = "50";
 
-/// The words of a search that say where to look. Without one of them a search
-/// would cover all of GitHub.
+/// The words of a GitHub search that say where to look. Without one of them a
+/// search would cover all of GitHub.
 const SCOPES: [&str; 11] = [
     "assignee:",
     "author:",
@@ -49,19 +49,6 @@ impl Group {
     }
 }
 
-/// What the inbox asks of each account.
-const GROUPS: [(Group, &str); 3] = [
-    (
-        Group::ReviewRequested,
-        "is:pr is:open archived:false review-requested:@me",
-    ),
-    (Group::Yours, "is:pr is:open archived:false author:@me"),
-    (
-        Group::Involved,
-        "is:pr is:open archived:false involves:@me -author:@me -review-requested:@me",
-    ),
-];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Open,
@@ -73,7 +60,9 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub group: Group,
-    /// `owner/name`, checked to be safe in a request path.
+    pub kind: Kind,
+    /// `owner/name`, or a GitLab project's path, checked to be safe in a
+    /// request path.
     pub repository: String,
     pub number: u64,
     pub title: String,
@@ -88,6 +77,13 @@ pub struct Item {
     pub label: String,
 }
 
+impl Item {
+    /// Such as `acme/web#41` or `acme/web!41`.
+    pub fn reference(&self) -> String {
+        self.kind.reference(&self.repository, self.number)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inbox {
     pub items: Vec<Item>,
@@ -95,31 +91,6 @@ pub struct Inbox {
     pub more: bool,
     /// Accounts that could not be asked, and why.
     pub problems: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Found {
-    total_count: u64,
-    items: Vec<FoundItem>,
-}
-
-#[derive(Deserialize)]
-struct FoundItem {
-    number: u64,
-    title: String,
-    user: Option<Person>,
-    repository_url: String,
-    updated_at: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    state: String,
-    pull_request: Option<Merge>,
-}
-
-#[derive(Deserialize)]
-struct Merge {
-    merged_at: Option<String>,
 }
 
 /// An account in one of GitHub's answers.
@@ -173,82 +144,80 @@ pub(crate) fn seconds(time: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// One question to one account: the pull requests, and whether there are
-/// more than were answered.
-fn ask(host: &dyn Host, query: &str) -> Result<(Vec<FoundItem>, bool), Error> {
-    let answer = host.get("search/issues", &[("q", query), ("per_page", PER_GROUP)])?;
-    let found: Found = serde_json::from_slice(&answer)
-        .map_err(|_| Error::Unreadable("your pull requests"))?;
-    let more = found.total_count > found.items.len() as u64;
-    Ok((found.items, more))
-}
-
-fn item(found: FoundItem, group: Group, account: usize, label: &str) -> Option<Item> {
-    let repository = found.repository_url.split_once("/repos/")?.1.to_owned();
-    let merged = found
-        .pull_request
-        .is_some_and(|merge| merge.merged_at.is_some());
-    is_repository(&repository).then(|| Item {
-        group,
-        repository,
-        number: found.number,
-        title: printable(found.title.as_bytes()),
-        author: login(found.user),
-        draft: found.draft,
-        state: match (merged, found.state.as_str()) {
-            (true, _) => State::Merged,
-            (false, "closed") => State::Closed,
-            _ => State::Open,
-        },
-        updated: seconds(&found.updated_at),
-        account,
-        label: label.to_owned(),
-    })
-}
-
-/// Ask every account every query, all at once. One that fails is named in the
-/// result, unless none answered.
-fn ask_all(sources: &[Source], queries: &[(Group, &str)]) -> Result<Inbox, Error> {
-    let answers = thread::scope(|scope| {
-        let mut asked = Vec::new();
-        for (account, source) in sources.iter().enumerate() {
-            for &(group, query) in queries {
-                let question = scope.spawn(move || ask(source.github.as_ref(), query));
-                asked.push((group, account, question));
+/// Put together what several questions to one account answered: the pull
+/// requests and whether there are more of each. It is a failure only when
+/// every question failed.
+pub(crate) fn gather(
+    answers: impl Iterator<Item = Result<(Vec<Item>, bool), Error>>,
+) -> Result<Found, Error> {
+    let mut found = Found::default();
+    let mut answered = false;
+    for answer in answers {
+        match answer {
+            Ok((items, more)) => {
+                answered = true;
+                found.items.extend(items);
+                found.more |= more;
+            }
+            Err(error) => {
+                found.failed.get_or_insert(error);
             }
         }
+    }
+    match found.failed.take() {
+        Some(error) if !answered => Err(error),
+        failed => {
+            found.failed = failed;
+            Ok(found)
+        }
+    }
+}
+
+/// Ask every account at once. One that fails is named in the result, unless
+/// none answered.
+fn ask_all(
+    sources: &[Source],
+    ask: impl Fn(&dyn Forge) -> Result<Found, Error> + Sync,
+) -> Result<Inbox, Error> {
+    let answers = thread::scope(|scope| {
+        let ask = &ask;
+        let asked: Vec<_> = sources
+            .iter()
+            .map(|source| scope.spawn(move || ask(source.forge.as_ref())))
+            .collect();
         asked
             .into_iter()
-            .map(|(group, account, question)| {
-                let answer = question
+            .map(|question| {
+                question
                     .join()
-                    .unwrap_or(Err(Error::Unreadable("your pull requests")));
-                (group, account, answer)
+                    .unwrap_or(Err(Error::Unreadable("your pull requests")))
             })
             .collect::<Vec<_>>()
     });
     let mut inbox = Inbox::default();
-    let mut items = Vec::new();
-    let mut failed = BTreeSet::new();
     let mut first = None;
     let mut answered = false;
-    for (group, account, answer) in answers {
-        let label = sources.get(account).map_or("", |source| &source.label);
+    for (account, (source, answer)) in sources.iter().zip(answers).enumerate() {
+        let who = if source.label.is_empty() {
+            source.forge.kind().name()
+        } else {
+            &source.label
+        };
         match answer {
-            Ok((found, more)) => {
+            Ok(found) => {
                 answered = true;
-                inbox.more |= more;
-                items.extend(
-                    found
-                        .into_iter()
-                        .filter_map(|found| item(found, group, account, label)),
-                );
-            }
-            Err(error) => {
-                if failed.insert(account) {
-                    let who = if label.is_empty() { "GitHub" } else { label };
+                inbox.more |= found.more;
+                if let Some(error) = found.failed {
                     inbox.problems.push(format!("{who}: {error}"));
                 }
+                inbox.items.extend(found.items.into_iter().map(|item| Item {
+                    account,
+                    label: source.label.clone(),
+                    ..item
+                }));
+            }
+            Err(error) => {
+                inbox.problems.push(format!("{who}: {error}"));
                 first.get_or_insert(error);
             }
         }
@@ -257,7 +226,7 @@ fn ask_all(sources: &[Source], queries: &[(Group, &str)]) -> Result<Inbox, Error
         return Err(error);
     }
     // Who has waited longest for you comes first; elsewhere the newest.
-    items.sort_by_key(|item| {
+    inbox.items.sort_by_key(|item| {
         let waiting = item.group == Group::ReviewRequested;
         let age = if waiting {
             item.updated
@@ -266,20 +235,19 @@ fn ask_all(sources: &[Source], queries: &[(Group, &str)]) -> Result<Inbox, Error
         };
         (item.group, age)
     });
-    // Two accounts on one GitHub may both know a pull request. It is listed
+    // Two accounts on one server may both know a pull request. It is listed
     // once, where it presses most.
     let mut seen = BTreeSet::new();
-    items.retain(|item| {
+    inbox.items.retain(|item| {
         let host = sources.get(item.account).map(|source| source.host.as_str());
         seen.insert((host, item.repository.clone(), item.number))
     });
-    inbox.items = items;
     Ok(inbox)
 }
 
 /// The three groups of every account.
 pub fn load(sources: &[Source]) -> Result<Inbox, Error> {
-    ask_all(sources, &GROUPS)
+    ask_all(sources, |forge| forge.inbox())
 }
 
 /// Whether `typed` says where to look.
@@ -290,40 +258,80 @@ pub fn is_scoped(typed: &str) -> bool {
     })
 }
 
-/// Pull requests matching `typed`, in GitHub's search words. Unless it says
-/// where to look, only those that involve the person.
+/// Pull requests matching `typed`, in the words of each account's service.
 pub fn search(sources: &[Source], typed: &str) -> Result<Inbox, Error> {
-    let scope = if is_scoped(typed) {
-        ""
-    } else {
-        "involves:@me "
-    };
-    let query = format!("is:pr {scope}{typed}");
-    ask_all(sources, &[(Group::Found, &query)])
+    ask_all(sources, |forge| forge.search(typed))
 }
 
-/// The pull request `typed` names, as `owner/name#12` or its web address, and
-/// for an address the GitHub it is on.
-pub fn reference(typed: &str) -> Option<(Option<String>, String, u64)> {
-    let typed = typed.trim();
-    let (host, repository, number) = match typed.strip_prefix("https://") {
-        Some(address) => {
-            let mut parts = address.split(['/', '?', '#']);
-            let host = parts.next()?;
-            let (owner, name) = (parts.next()?, parts.next()?);
-            if parts.next()? != "pull" {
-                return None;
-            }
-            let repository = format!("{owner}/{name}");
-            (Some(host.to_owned()), repository, parts.next()?)
-        }
+/// Whether `path` is a GitLab project: two or more names, each safe in a
+/// request path.
+pub fn is_project(path: &str) -> bool {
+    let safe = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !part.starts_with('-')
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+    };
+    path.contains('/') && path.split('/').all(safe)
+}
+
+/// A pull request someone named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// The server, when an address said which.
+    pub host: Option<String>,
+    pub kind: Kind,
+    pub repository: String,
+    pub number: u64,
+}
+
+/// A GitHub or GitLab web address, without its `https://`.
+fn address(address: &str) -> Option<Named> {
+    let address = address.split(['?', '#']).next()?;
+    let (host, path) = address.split_once('/')?;
+    let (kind, repository, rest) = match path.split_once("/-/merge_requests/") {
+        Some((project, rest)) => (Kind::GitLab, project, rest),
         None => {
-            let (repository, number) = typed.split_once('#')?;
-            (None, repository.to_owned(), number)
+            let (repository, rest) = path.split_once("/pull/")?;
+            (Kind::GitHub, repository, rest)
         }
     };
-    let number = number.parse().ok()?;
-    is_repository(&repository).then_some((host, repository, number))
+    let number = rest.split('/').next()?.parse().ok()?;
+    Some(Named {
+        host: Some(host.to_owned()),
+        kind,
+        repository: repository.to_owned(),
+        number,
+    })
+}
+
+/// The pull request `typed` names: `owner/name#12`, `group/project!12` or its
+/// web address.
+pub fn reference(typed: &str) -> Option<Named> {
+    let typed = typed.trim();
+    let named = match typed.strip_prefix("https://") {
+        Some(rest) => address(rest)?,
+        None => {
+            let (kind, (repository, number)) = match typed.split_once('#') {
+                Some(parts) => (Kind::GitHub, parts),
+                None => (Kind::GitLab, typed.split_once('!')?),
+            };
+            Named {
+                host: None,
+                kind,
+                repository: repository.to_owned(),
+                number: number.parse().ok()?,
+            }
+        }
+    };
+    let safe = match named.kind {
+        Kind::GitHub => is_repository(&named.repository),
+        Kind::GitLab => is_project(&named.repository),
+    };
+    safe.then_some(named)
 }
 
 #[cfg(test)]
@@ -338,11 +346,26 @@ mod tests {
         assert_eq!(seconds("yesterday"), 0);
     }
 
+    fn named(host: Option<&str>, kind: Kind, repository: &str) -> Option<Named> {
+        Some(Named {
+            host: host.map(str::to_owned),
+            kind,
+            repository: repository.to_owned(),
+            number: 41,
+        })
+    }
+
     #[test]
     fn a_pull_request_can_be_named_or_linked() {
-        let named = Some((None, "acme/web".to_owned(), 41));
-        assert_eq!(reference(" acme/web#41 "), named);
-        let linked = Some((Some("github.com".to_owned()), "acme/web".to_owned(), 41));
+        assert_eq!(
+            reference(" acme/web#41 "),
+            named(None, Kind::GitHub, "acme/web")
+        );
+        assert_eq!(
+            reference("acme/tools/web!41"),
+            named(None, Kind::GitLab, "acme/tools/web")
+        );
+        let linked = named(Some("github.com"), Kind::GitHub, "acme/web");
         for address in [
             "https://github.com/acme/web/pull/41",
             "https://github.com/acme/web/pull/41/files?w=1",
@@ -350,12 +373,23 @@ mod tests {
         ] {
             assert_eq!(reference(address), linked, "{address}");
         }
+        let merge = named(Some("git.corp.test"), Kind::GitLab, "a/b/c");
+        for address in [
+            "https://git.corp.test/a/b/c/-/merge_requests/41",
+            "https://git.corp.test/a/b/c/-/merge_requests/41/diffs#note_2",
+        ] {
+            assert_eq!(reference(address), merge, "{address}");
+        }
         for not in [
             "token refresh",
             "#41",
+            "fix this!",
             "acme/web#",
             "acme/web#x",
             "acme/..#1",
+            "a/../c!1",
+            "a/--repo!1",
+            "web!1",
             "https://github.com/acme/web/issues/41",
             "https://github.com/acme/web",
         ] {

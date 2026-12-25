@@ -50,6 +50,11 @@ behavior with its own authority.
    and styles come from `automexia-git-screen`; both crates are adapters, which
    the dependency rules allow. A third screen should move that layer into a
    foundation crate.
+7. **One interface to a service.** The screen asks a `Forge` for pull
+   requests and hands it what the person decides; GitHub is the first
+   implementation. Running a command line program, with its deadline and byte
+   limit, is a module of its own, so another service's program is run the
+   same way.
 
 ## Alternatives considered
 

@@ -287,17 +287,19 @@ fn patch_lines(patch: &str) -> impl Iterator<Item = PatchLine> + '_ {
     })
 }
 
-/// Where a comment on `line` of `path` would go.
-fn anchor(path: &str, line: &PatchLine) -> Option<Anchor> {
-    let (number, old_side) = match (line.old, line.new) {
-        (_, Some(new)) => (new, false),
-        (Some(old), None) => (old, true),
+/// Where a comment on `line` of `file` would go.
+fn anchor(file: &ChangedFile, line: &PatchLine) -> Option<Anchor> {
+    let (number, old_side, old_line) = match (line.old, line.new) {
+        (old, Some(new)) => (new, false, old),
+        (Some(old), None) => (old, true, None),
         (None, None) => return None,
     };
     Some(Anchor {
-        path: path.to_owned(),
+        path: file.path.clone(),
+        renamed_from: file.previous.clone(),
         line: number,
         old_side,
+        old_line,
         text: line.text.clone(),
     })
 }
@@ -307,11 +309,13 @@ fn anchors(pull: &PullRequest, path: &str) -> Vec<Anchor> {
     pull.files
         .iter()
         .find(|file| file.path == path)
-        .and_then(|file| file.patch.as_deref())
-        .map(|patch| {
-            patch_lines(patch)
-                .filter_map(|line| anchor(path, &line))
-                .collect()
+        .and_then(|file| {
+            let patch = file.patch.as_deref()?;
+            Some(
+                patch_lines(patch)
+                    .filter_map(|line| anchor(file, &line))
+                    .collect(),
+            )
         })
         .unwrap_or_default()
 }
@@ -436,7 +440,7 @@ pub fn change(
             lines.push((note, Under::Nothing));
             break;
         }
-        let on = anchor(&file.path, &patched);
+        let on = anchor(file, &patched);
         let gutter = patched
             .shown
             .map_or_else(|| " ".repeat(6), |number| format!("{number:>5} "));

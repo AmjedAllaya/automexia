@@ -7,7 +7,8 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use crate::gh::{Error, Host};
+use crate::forge::{Error, Kind};
+use crate::gh::Host;
 use crate::inbox::{is_repository, login, seconds, Person, State};
 use crate::markup::readable;
 use crate::reading;
@@ -31,7 +32,8 @@ pub struct Check {
     pub outcome: Outcome,
     /// How long it ran, once it has ended.
     pub seconds: Option<u64>,
-    /// For a GitHub Actions job: its workflow run and itself.
+    /// For a job whose log can be read: its GitHub workflow run or GitLab
+    /// pipeline, and itself.
     pub job: Option<(u64, u64)>,
 }
 
@@ -72,6 +74,7 @@ pub struct ChangedFile {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
+    pub kind: Kind,
     pub repository: String,
     pub number: u64,
     pub title: String,
@@ -82,8 +85,8 @@ pub struct PullRequest {
     /// The newest commit, which is the one being read.
     pub commit: String,
     pub state: State,
-    /// What GitHub says stands between it and its base, such as `clean`,
-    /// `blocked`, `behind` or `dirty`.
+    /// What the service says stands between it and its base, such as GitHub's
+    /// `blocked` or GitLab's `not_approved`.
     pub mergeable: String,
     /// Its branch is in the repository itself, not in someone's copy.
     pub branch_here: bool,
@@ -95,6 +98,9 @@ pub struct PullRequest {
     /// In the order to read them.
     pub files: Vec<ChangedFile>,
     pub checks: Vec<Check>,
+    /// The GitLab project the checks ran in, which for a copy of the
+    /// repository is not this one.
+    pub ci_project: Option<u64>,
     pub verdicts: BTreeMap<String, Verdict>,
     pub line_comments: Vec<LineComment>,
     /// The conversations on lines, by the comment that started each. Empty
@@ -104,6 +110,11 @@ pub struct PullRequest {
 }
 
 impl PullRequest {
+    /// Such as `acme/web#41` or `acme/web!41`.
+    pub fn reference(&self) -> String {
+        self.kind.reference(&self.repository, self.number)
+    }
+
     /// The comment each conversation on the lines started with.
     pub fn conversation_starts(&self) -> impl Iterator<Item = &LineComment> {
         self.line_comments.iter().filter(|comment| {
@@ -224,7 +235,7 @@ struct Comment {
 }
 
 /// The lines of a text written by someone, each made safe to show.
-fn lines(text: Option<&str>) -> Vec<String> {
+pub(crate) fn lines(text: Option<&str>) -> Vec<String> {
     readable(text.unwrap_or_default())
         .lines()
         .map(|line| printable(line.trim_end().as_bytes()))
@@ -393,6 +404,7 @@ pub fn load(
     let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
     reading::order(&mut files);
     Ok(PullRequest {
+        kind: Kind::GitHub,
         repository: repository.to_owned(),
         number,
         title: printable(pull.title.as_bytes()),
@@ -417,6 +429,7 @@ pub fn load(
         changed: pull.changed_files,
         files,
         checks: checks(runs?, combined?),
+        ci_project: None,
         verdicts: verdicts(reviews?),
         line_comments: comments?.into_iter().map(line_comment).collect(),
         // Without them everything still reads; only resolving is missing.
