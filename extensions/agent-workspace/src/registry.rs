@@ -1,14 +1,19 @@
 //! The agent running in each pane and what it is doing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentKind, AgentState, PaneId};
 use crate::event::{EventKind, HookEvent};
+use crate::policy::normalize_path;
 
 /// Panes tracked at once.
 pub const MAX_PANES: usize = 256;
+/// Files remembered for each pane, the latest ones.
+const MAX_CHANGED: usize = 128;
+/// Shared files reported at once.
+const MAX_OVERLAPS: usize = 32;
 
 /// One pane that hosts an agent.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -23,6 +28,22 @@ pub struct AgentPane {
     pub last_tool: Option<String>,
     pub pending_approvals: u32,
     pub updated_ms: u64,
+}
+
+/// One of the agents that changed a shared file.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sharer {
+    pub pane: PaneId,
+    pub agent: AgentKind,
+}
+
+/// A file that more than one running agent has changed.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Overlap {
+    pub path: String,
+    pub agents: Vec<Sharer>,
 }
 
 /// No room for another pane and none can be dropped.
@@ -60,6 +81,8 @@ pub fn next_state(
 #[derive(Debug, Default)]
 pub struct AgentRegistry {
     panes: BTreeMap<PaneId, AgentPane>,
+    /// The files each pane's session has set out to write.
+    changed: BTreeMap<PaneId, VecDeque<String>>,
 }
 
 impl AgentRegistry {
@@ -82,6 +105,10 @@ impl AgentRegistry {
         event: &HookEvent,
         now_ms: u64,
     ) -> Result<(), RegistryFull> {
+        // A new or ended session starts from nothing.
+        if matches!(event.kind, EventKind::SessionStart | EventKind::SessionEnd) {
+            self.changed.remove(pane);
+        }
         let record = self.record(pane, event.agent, now_ms)?;
         record.state = next_state(record.state, event.kind, record.pending_approvals);
         record.updated_ms = now_ms;
@@ -128,7 +155,52 @@ impl AgentRegistry {
     }
 
     pub fn remove(&mut self, pane: &PaneId) -> bool {
+        self.changed.remove(pane);
         self.panes.remove(pane).is_some()
+    }
+
+    /// Note that the agent in `pane` sets out to write `paths`, relative to
+    /// `cwd` unless they are absolute.
+    pub fn writes(&mut self, pane: &PaneId, cwd: Option<&str>, paths: &[String]) {
+        if !self.panes.contains_key(pane) {
+            return;
+        }
+        let kept = self.changed.entry(pane.clone()).or_default();
+        for path in paths {
+            let Some(path) = absolute(cwd, path) else {
+                continue;
+            };
+            kept.retain(|known| *known != path);
+            if kept.len() >= MAX_CHANGED {
+                kept.pop_front();
+            }
+            kept.push_back(path);
+        }
+    }
+
+    /// Files that more than one pane's agent has written, by path.
+    pub fn overlaps(&self) -> Vec<Overlap> {
+        let mut by_path: BTreeMap<&str, Vec<Sharer>> = BTreeMap::new();
+        for (pane, paths) in &self.changed {
+            let Some(record) = self.panes.get(pane) else {
+                continue;
+            };
+            for path in paths {
+                by_path.entry(path).or_default().push(Sharer {
+                    pane: pane.clone(),
+                    agent: record.agent,
+                });
+            }
+        }
+        by_path
+            .into_iter()
+            .filter(|(_, agents)| agents.len() > 1)
+            .take(MAX_OVERLAPS)
+            .map(|(path, agents)| Overlap {
+                path: path.to_owned(),
+                agents,
+            })
+            .collect()
     }
 
     /// Forget panes that have been silent for `ttl_ms`; their window is gone.
@@ -138,6 +210,7 @@ impl AgentRegistry {
             record.pending_approvals > 0
                 || now_ms.saturating_sub(record.updated_ms) < ttl_ms
         });
+        self.changed.retain(|pane, _| self.panes.contains_key(pane));
         before - self.panes.len()
     }
 
@@ -165,7 +238,7 @@ impl AgentRegistry {
             .get(pane)
             .is_some_and(|existing| existing.agent != agent);
         if replace {
-            self.panes.remove(pane);
+            self.remove(pane);
         }
         if !self.panes.contains_key(pane) {
             if self.panes.len() >= MAX_PANES {
@@ -206,10 +279,21 @@ impl AgentRegistry {
             .min_by_key(|p| p.updated_ms)
             .map(|p| p.pane.clone());
         victim
-            .map(|pane| self.panes.remove(&pane))
+            .map(|pane| self.remove(&pane))
             .map(|_| ())
             .ok_or(RegistryFull)
     }
+}
+
+/// `path` as one spelling from the root, or `None` when its folder is unknown.
+fn absolute(cwd: Option<&str>, path: &str) -> Option<String> {
+    let rooted = path.starts_with(['/', '\\']) || path.get(1..2) == Some(":");
+    let joined = if rooted {
+        path.to_owned()
+    } else {
+        format!("{}/{path}", cwd?)
+    };
+    Some(normalize_path(&joined))
 }
 
 #[cfg(test)]
@@ -410,5 +494,60 @@ mod tests {
             .map(|p| p.pane.to_string())
             .collect();
         assert_eq!(order, vec!["a-2", "a-1", "a-3"]);
+    }
+
+    #[test]
+    fn a_file_two_sessions_change_is_reported_until_one_ends() {
+        let mut registry = AgentRegistry::default();
+        let (a, b) = (pane("a-1"), pane("a-2"));
+        for (id, agent) in [(&a, AgentKind::ClaudeCode), (&b, AgentKind::Codex)] {
+            registry
+                .observe(id, &event(agent, EventKind::UserPrompt), 1)
+                .unwrap();
+        }
+        registry.writes(&a, Some("/w"), &["src/app.rs".into(), "/w/own.rs".into()]);
+        registry.writes(&b, Some("/w/src"), &["./app.rs".into()]);
+        registry.writes(&b, None, &["unknown.rs".into()]);
+        assert_eq!(
+            registry.overlaps(),
+            [Overlap {
+                path: "/w/src/app.rs".into(),
+                agents: vec![
+                    Sharer {
+                        pane: a.clone(),
+                        agent: AgentKind::ClaudeCode,
+                    },
+                    Sharer {
+                        pane: b.clone(),
+                        agent: AgentKind::Codex,
+                    },
+                ],
+            }]
+        );
+        // A new session in the pane has changed nothing yet.
+        registry
+            .observe(&b, &event(AgentKind::Codex, EventKind::SessionStart), 2)
+            .unwrap();
+        assert!(registry.overlaps().is_empty());
+        registry.writes(&b, Some("/w"), &["src/app.rs".into()]);
+        assert_eq!(registry.overlaps().len(), 1);
+        registry.remove(&a);
+        assert!(registry.overlaps().is_empty());
+    }
+
+    #[test]
+    fn only_the_latest_files_of_a_session_are_remembered() {
+        let mut registry = AgentRegistry::default();
+        let (a, b) = (pane("a-1"), pane("a-2"));
+        for id in [&a, &b] {
+            registry
+                .observe(id, &event(AgentKind::Codex, EventKind::UserPrompt), 1)
+                .unwrap();
+        }
+        let many: Vec<String> = (0..MAX_CHANGED + 1).map(|n| format!("f{n}")).collect();
+        registry.writes(&a, Some("/w"), &many);
+        registry.writes(&b, Some("/w"), &["f0".into(), "f1".into()]);
+        let shared: Vec<_> = registry.overlaps().into_iter().map(|o| o.path).collect();
+        assert_eq!(shared, ["/w/f1"]);
     }
 }

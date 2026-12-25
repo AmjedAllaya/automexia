@@ -16,10 +16,10 @@ use crate::approval::{
 };
 use crate::audit::{AuditEntry, AuditSink};
 use crate::command;
-use crate::event::{EventKind, HookEvent, Outcome};
+use crate::event::{EventKind, HookEvent, Outcome, ToolClass};
 use crate::policy::{self, Decision, RuleSet, TimeoutAction, Verdict};
 use crate::protocol::{HookRequest, HookResponse, RequestId, PROTOCOL_VERSION};
-use crate::registry::{AgentPane, AgentRegistry};
+use crate::registry::{AgentPane, AgentRegistry, Overlap};
 
 /// Command text kept in the audit log and on cards, in bytes.
 const MAX_RECORDED_COMMAND_BYTES: usize = 1024;
@@ -64,6 +64,9 @@ pub struct StateSnapshot {
     pub updated_ms: u64,
     pub panes: Vec<AgentPane>,
     pub pending: Vec<PendingSummary>,
+    /// Files that more than one running agent has changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlaps: Vec<Overlap>,
     /// Audit records that could not be written since the host started.
     pub audit_errors: u64,
     pub last_audit_error: Option<String>,
@@ -179,6 +182,7 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
                 .into_iter()
                 .map(PendingSummary::from)
                 .collect(),
+            overlaps: self.registry.overlaps(),
             audit_errors: self.audit_errors,
             last_audit_error: self.last_audit_error.clone(),
         }
@@ -232,6 +236,10 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
                 .reason
                 .unwrap_or_else(|| blocked_reason(verdict.rule.as_deref()));
             return Handled::Reply(HookResponse::new(id, Outcome::Deny { reason }));
+        }
+        if tool.class() == ToolClass::FileWrite {
+            let cwd = event.cwd.as_deref();
+            self.registry.writes(pane, cwd, &tool.paths);
         }
         self.note(
             "tool.requested",
@@ -966,5 +974,28 @@ reason = "No sudo."
             }
         );
         assert!(ws.deny_with_note(id, "again").is_none());
+    }
+
+    #[test]
+    fn files_two_agents_set_out_to_write_reach_the_board() {
+        let (mut ws, _) = setup(RULES);
+        for (pane, tool) in [("inst-1", "Edit"), ("inst-2", "Write"), ("inst-3", "Read")]
+        {
+            let mut request = request(EventKind::PreTool, Some("unused"));
+            request.pane = PaneId::new(pane).unwrap();
+            request.event.tool = Some(ToolCall {
+                name: tool.into(),
+                command: None,
+                paths: vec!["lib.rs".into()],
+                plan: None,
+                echo: None,
+            });
+            ws.handle(request);
+        }
+        let shared = ws.snapshot().overlaps;
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].path, "/work/lib.rs");
+        // Reading a file is not changing it.
+        assert_eq!(shared[0].agents.len(), 2);
     }
 }

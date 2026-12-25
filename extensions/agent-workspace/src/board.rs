@@ -7,6 +7,7 @@
 use crate::agent::AgentState;
 use crate::event::PLAN_TOOL;
 use crate::policy::Risk;
+use crate::registry::Overlap;
 use crate::service::{PendingSummary, StateSnapshot};
 use crate::MAX_PLAN_BYTES;
 
@@ -14,6 +15,8 @@ use crate::MAX_PLAN_BYTES;
 const PLAN_LINES: usize = 10;
 /// Longest note sent back with a denial, in characters.
 const MAX_NOTE_CHARS: usize = 400;
+/// Shared files named on the board.
+const SHOWN_OVERLAPS: usize = 5;
 
 /// What the user typed at the board.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -145,6 +148,7 @@ pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
             format_age(now_ms.saturating_sub(pane.updated_ms)),
         ));
     }
+    out.push_str(&overlap_warning(&snapshot.overlaps, width));
     out.push('\n');
     if snapshot.pending.is_empty() {
         out.push_str("No approvals waiting.\n");
@@ -174,6 +178,51 @@ pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
     out.push_str(HELP);
     out.push('\n');
     out
+}
+
+/// The files two or more agents have changed, with what to do about it.
+fn overlap_warning(overlaps: &[Overlap], width: usize) -> String {
+    if overlaps.is_empty() {
+        return String::new();
+    }
+    let mut out = "\n! More than one agent is changing the same file:\n".to_owned();
+    for overlap in overlaps.iter().take(SHOWN_OVERLAPS) {
+        let agents: Vec<String> = overlap
+            .agents
+            .iter()
+            .map(|sharer| {
+                format!(
+                    "{} {}",
+                    sharer.agent.display_name(),
+                    sanitize(sharer.pane.as_str(), 14)
+                )
+            })
+            .collect();
+        out.push_str(&format!(
+            "    {}\n      {}\n",
+            sanitize_end(&overlap.path, width.saturating_sub(6)),
+            agents.join(", ")
+        ));
+    }
+    let more = overlaps.len().saturating_sub(SHOWN_OVERLAPS);
+    if more > 0 {
+        out.push_str(&format!("    and {more} more\n"));
+    }
+    out.push_str(
+        "  Give each task its own folder with `automexia agent worktree add`.\n",
+    );
+    out
+}
+
+/// Like [`sanitize`], keeping the end, where a path's file name is.
+fn sanitize_end(text: &str, max: usize) -> String {
+    let whole = sanitize(text, usize::MAX);
+    let length = whole.chars().count();
+    if length <= max {
+        return whole;
+    }
+    let kept: String = whole.chars().skip(length + 1 - max.max(1)).collect();
+    format!("…{kept}")
 }
 
 /// What a card asks for, in words.
@@ -335,6 +384,7 @@ mod tests {
                 pane("inst-1", AgentState::Working),
             ],
             pending: vec![card("rm -rf ./build")],
+            overlaps: Vec::new(),
             audit_errors: 0,
             last_audit_error: None,
         }
@@ -477,5 +527,29 @@ mod tests {
         assert_eq!(wrapped("abcdefgh", 3), ["abc", "def", "gh"]);
         card.plan = None;
         assert!(plan_preview(&card, 40).contains("not sent"));
+    }
+
+    #[test]
+    fn a_shared_file_is_named_with_who_shares_it() {
+        let mut state = snapshot();
+        let sharer = |id: &str, agent| crate::registry::Sharer {
+            pane: PaneId::new(id).unwrap(),
+            agent,
+        };
+        state.overlaps = (0..7)
+            .map(|n| Overlap {
+                path: format!("/home/me/{}/src/file{n}\u{1b}.rs", "deep".repeat(30)),
+                agents: vec![
+                    sharer("inst-1", AgentKind::ClaudeCode),
+                    sharer("inst-3", AgentKind::Codex),
+                ],
+            })
+            .collect();
+        let text = render(&state, 2_000, 60);
+        assert!(text.contains("More than one agent"), "{text}");
+        assert!(text.contains("file0·.rs"), "{text}");
+        assert!(text.contains("Claude Code inst-1, Codex inst-3"), "{text}");
+        assert!(text.contains("and 2 more"), "{text}");
+        assert!(!text.contains('\u{1b}'));
     }
 }
