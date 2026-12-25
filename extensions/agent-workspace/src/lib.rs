@@ -33,6 +33,8 @@
 //! * [`checkpoint`] saves a copy of the project's files before each prompt and
 //!   puts them back on request.
 //! * [`handoff`] writes the text that hands a command's failure to an agent.
+//! * [`past`] reads the session files an agent saved, for `automexia agent
+//!   history` and `usage`.
 //!
 //! The modules above open no socket and read no environment variable. The one
 //! place they start a process is [`worktree::SystemGit`], the adapter that runs
@@ -66,6 +68,7 @@ pub mod host;
 pub mod installer;
 pub mod integration;
 pub mod managed;
+pub mod past;
 pub mod policy;
 pub mod protocol;
 pub mod registry;

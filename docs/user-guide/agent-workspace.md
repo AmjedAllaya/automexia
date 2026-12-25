@@ -360,6 +360,47 @@ git for-each-ref --format="delete %(refname)" refs/automexia/ | git update-ref -
 For an agent running inside WSL, Automexia on Windows runs Git inside that
 distribution, which therefore needs Git.
 
+## Earlier sessions
+
+Claude Code and Codex each keep a file for every session. To read them, also for
+sessions that ran outside Automexia:
+
+```
+automexia agent history
+automexia agent history --here
+automexia agent history 8d3030e0
+```
+
+The list shows the newest sessions of both agents with their first prompt, and
+`--here` keeps those that worked in the current folder or below it. Give the
+end of a session's id to see its task and plan, the files it changed, the
+commands it ran and whether each worked, its last message, its tokens and the
+command that continues it.
+
+A session page shows what the session file records. Files that a command changed
+on its own, such as by a formatter, are not listed for Claude Code.
+
+## Token use and limits
+
+```
+automexia agent usage
+```
+
+This adds up the tokens in the sessions saved on this computer over the last 24
+hours and 7 days, split into tokens read for the first time, read again from the
+service's cache, and written. It is not a bill, and use on other computers or on
+the web is not included.
+
+Codex also saves the limits of your account, so the command shows how much of
+each was used when a session last reported it. Claude Code does not save them;
+type `/usage` in it.
+
+Both commands only read, at the moment you ask: nothing is copied, stored or
+sent. They work whether or not the agent workspace is on. The agents' folders
+are `~/.claude` and `~/.codex`, or those named by `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME`. A session in another system, such as inside WSL, is read by
+running the command there.
+
 ## One worktree per agent task
 
 Two agents in one checkout overwrite each other. A Git worktree gives each task
