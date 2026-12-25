@@ -85,7 +85,8 @@ may start on; the Git screen does ([ADR 0119](adr/0119-git-screen-extension.md))
 and so does Chats ([ADR 0123](adr/0123-chats-extension.md)).
 The Reviews command starts off, since it talks to services with the person's
 sign-in ([ADR 0122](adr/0122-reviews-extension.md),
-[ADR 0124](adr/0124-merge-requests-through-glab.md)).
+[ADR 0124](adr/0124-merge-requests-through-glab.md),
+[ADR 0125](adr/0125-azure-devops-through-az.md)).
 When an extension had a setting before it had a switch, it decides how the two
 combine and says so in its ADR; the agent workspace lets an explicit switch win
 and otherwise keeps honoring `[agents] enabled`. The application hands the
