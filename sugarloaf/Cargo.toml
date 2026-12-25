@@ -102,7 +102,7 @@ twox-hash = { version = "2.1.1", default-features = false, features = [
 wyhash = "0.6.0"
 memmap2 = { workspace = true }
 font-kit = "0.14.3"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 softbuffer = "0.4.8"
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "opentype-layout", "apple-layout", "variable-fonts", "glyph-names"] }
 
