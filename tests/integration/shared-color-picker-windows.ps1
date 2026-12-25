@@ -16,6 +16,9 @@ function Test-AutomexiaSharedColorPicker {
     function Color-Focus([string]$Focus) {
         $null = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.palette.focus -eq $Focus }
     }
+    function Color-Focus-Like([string]$Pattern) {
+        $null = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.palette.focus -like $Pattern }
+    }
     function Color-Click($Bounds, $Scale) {
         $x = [int][Math]::Round(($Bounds[0] + $Bounds[2] * 0.5) * $Scale)
         $y = [int][Math]::Round(($Bounds[1] + $Bounds[3] * 0.5) * $Scale)
@@ -59,7 +62,12 @@ function Test-AutomexiaSharedColorPicker {
     Color-Focus 'Value'
     foreach ($focus in @('Copy', 'Swatch(*', 'Save', 'Reset', 'Cancel', 'Apply', 'Area', 'Hue')) {
         Color-Key 0x09
-        $null = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.palette.focus -like $focus }
+        $state = Wait-Color { param($s) $s.settings.ready -and ($s.settings.color_editor.palette.focus -like $focus -or $s.settings.color_editor.palette.focus -eq 'Pick') }
+        if ($state.settings.color_editor.palette.focus -eq 'Pick') {
+            # The pick button sits beside Copy or between Reset and Cancel, by window width.
+            Color-Key 0x09
+            Color-Focus-Like $focus
+        }
     }
     Color-Key 0x1B
     $state = Color-Reopen ''
