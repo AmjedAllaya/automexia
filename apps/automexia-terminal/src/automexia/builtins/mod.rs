@@ -4,6 +4,8 @@ use super::api::ExtensionManifest;
 pub mod agent_workspace;
 pub mod aws;
 pub mod azure;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chats;
 pub mod devops;
 pub mod gcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,6 +33,7 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
     agent_workspace::MANIFEST,
     git_screen::MANIFEST,
     review::MANIFEST,
+    chats::MANIFEST,
 ];
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
@@ -70,6 +73,7 @@ pub fn registrations() -> Vec<super::extension_host::Registration> {
         agent_workspace::registration(),
         git_screen::registration(),
         review::registration(),
+        chats::registration(),
     ]
 }
 

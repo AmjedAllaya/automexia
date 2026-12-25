@@ -81,7 +81,8 @@ reference: `extensions/agent-workspace/src/integration/` and
 An extension is also listed in the built-in catalog (`MANIFESTS`) so it appears
 in the extension list, starts off and is turned on or off there like the others.
 An extension that offers only a command, and so does nothing until it is typed,
-may start on; the Git screen does ([ADR 0119](adr/0119-git-screen-extension.md)).
+may start on; the Git screen does ([ADR 0119](adr/0119-git-screen-extension.md)),
+and so does Chats ([ADR 0123](adr/0123-chats-extension.md)).
 The Reviews command starts off, since it talks to a service with the person's
 sign-in ([ADR 0122](adr/0122-reviews-extension.md)).
 When an extension had a setting before it had a switch, it decides how the two

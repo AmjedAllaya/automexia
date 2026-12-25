@@ -75,6 +75,7 @@ listed or summarized here.
 | [0120](adr/0120-table-mode-in-place.md) | Table mode works on the table where it is, from one shortcut |
 | [0121](adr/0121-workspace-areas-and-cleanup-decisions.md) | Workspace areas, ratchets and cleanup decisions |
 | [0122](adr/0122-reviews-extension.md) | Pull request reviews as an off-by-default extension that reads GitHub through the GitHub CLI |
+| [0123](adr/0123-chats-extension.md) | Saved AI chats as a first-party extension that reads the services' export files |
 
 ## When an ADR is required
 
