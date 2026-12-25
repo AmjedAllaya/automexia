@@ -1,3 +1,13 @@
+automexia-terminal (0.0.7~alpha-1) unstable; urgency=medium
+
+  * Clicking a file path or `file://` link in terminal output can no longer run a program or script, and a missing name is no longer searched for on `PATH`.
+  * New Git screen (`amx git`, or `Ctrl+Shift+G`, `Cmd+Shift+G` on macOS): stage single lines, browse history, manage branches, solve conflicts, rebase and undo from the keyboard.
+  * New pull request review (`amx review`) for GitHub, GitLab and Azure DevOps in one list: read, comment, approve and merge. It is off until you turn on Reviews under Extensions.
+  * The agent workspace, off until turned on, now saves a checkpoint before each prompt, shows proposed plans to approve, warns when two agents change the same file and can send a failed command to an agent. `amx agent history` and `amx agent usage` show earlier sessions and their token use.
+  * Linux starts on machines without a working Vulkan 1.3 driver, closing a pane on Windows can no longer get stuck, and a `file:line` position in output opens your editor at that line.
+
+ -- Automexia Contributors <AmjedAllaya@users.noreply.github.com>  Sun, 27 Dec 2026 00:00:00 +0000
+
 automexia-terminal (0.0.6~alpha-1) unstable; urgency=medium
 
   * Add the Obsidian Mist and Catppuccin Mocha and Latte themes; config.toml loads built-in themes by name.

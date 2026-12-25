@@ -1,5 +1,0 @@
-Added
-
-- The first-alpha build workflow has a rehearsal mode (`mode=rehearsal`): the same jobs and gates as a release, a minisign key generated and deleted inside the signing job instead of the release secret, and no publication. It may run from `main` or from the `train/<version>` branch of the version that branch carries, and refuses any other branch or stale commit.
-- A rehearsal uploads `rehearsal-bundle-<version>` with a `REHEARSAL-NOT-A-PUBLIC-RELEASE.txt` marker and a manifest on the `rehearsal` channel, and a final job records `rehearsal-evidence-<version>`: version, commit, tree, every job's result and duration, the reproducibility result, and the size, digest and component count of every package and SBOM. Rehearsal artifacts are kept for seven days.
-- The owner's publisher refuses a run whose rehearsal evidence job ran, a bundle with the marker or the throwaway key, and a manifest that does not name the release channel. The workflow structure test fails if a rehearsal could read the release key, a release could use a generated one, or the evidence job could skip a gate.
