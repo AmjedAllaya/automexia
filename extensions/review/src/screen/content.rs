@@ -170,7 +170,7 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
             reading::minutes(pull.additions, pull.deletions)
         ),
     ));
-    if pull.conflicts {
+    if pull.mergeable == "dirty" {
         lines.push(line(Style::Warning, "! conflicts with its base branch"));
     }
     if let Some(draft) = model.draft() {

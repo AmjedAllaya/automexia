@@ -2,6 +2,7 @@
 
 use std::hint::black_box;
 
+use automexia_review::inbox::State;
 use automexia_review::pull::{ChangedFile, PullRequest};
 use automexia_review::screen::content;
 use automexia_review::screen::model::{Mode, Model};
@@ -31,7 +32,9 @@ fn pull(lines: usize) -> PullRequest {
         head: "values".to_owned(),
         base: "main".to_owned(),
         commit: "a1f9c3e0".to_owned(),
-        conflicts: false,
+        state: State::Open,
+        mergeable: "clean".to_owned(),
+        branch_here: true,
         description: vec!["A long paragraph. ".repeat(200)],
         additions: lines as u64,
         deletions: 0,

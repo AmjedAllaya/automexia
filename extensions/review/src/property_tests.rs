@@ -4,7 +4,7 @@
 use automexia_git_screen::screen::view::text;
 use proptest::prelude::*;
 
-use crate::inbox::is_repository;
+use crate::inbox::{is_repository, State};
 use crate::markup::readable;
 use crate::pull::{ChangedFile, LineComment, PullRequest};
 use crate::screen::content;
@@ -21,7 +21,9 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
         head: "a".to_owned(),
         base: "b".to_owned(),
         commit: "0a".to_owned(),
-        conflicts: false,
+        state: State::Open,
+        mergeable: "clean".to_owned(),
+        branch_here: true,
         description: vec![automexia_git_screen::text::printable(
             description.as_bytes(),
         )],

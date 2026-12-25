@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use crate::gh::{Error, Host};
-use crate::inbox::{is_repository, login, Person};
+use crate::inbox::{is_repository, login, seconds, Person, State};
 use crate::markup::readable;
 use crate::reading;
 
@@ -28,6 +28,10 @@ pub enum Outcome {
 pub struct Check {
     pub name: String,
     pub outcome: Outcome,
+    /// How long it ran, once it has ended.
+    pub seconds: Option<u64>,
+    /// For a GitHub Actions job: its workflow run and itself.
+    pub job: Option<(u64, u64)>,
 }
 
 /// What a reviewer last decided.
@@ -73,8 +77,12 @@ pub struct PullRequest {
     pub base: String,
     /// The newest commit, which is the one being read.
     pub commit: String,
-    /// It cannot be merged into its base as it is.
-    pub conflicts: bool,
+    pub state: State,
+    /// What GitHub says stands between it and its base, such as `clean`,
+    /// `blocked`, `behind` or `dirty`.
+    pub mergeable: String,
+    /// Its branch is in the repository itself, not in someone's copy.
+    pub branch_here: bool,
     pub description: Vec<String>,
     pub additions: u64,
     pub deletions: u64,
@@ -101,6 +109,10 @@ struct Pull {
     deletions: u64,
     changed_files: u64,
     mergeable_state: Option<String>,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    merged: bool,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +120,12 @@ struct Side {
     #[serde(rename = "ref")]
     name: String,
     sha: String,
+    repo: Option<Repository>,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    full_name: String,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +148,17 @@ struct CheckRun {
     name: String,
     status: String,
     conclusion: Option<String>,
+    #[serde(default)]
+    id: u64,
+    details_url: Option<String>,
+    app: Option<App>,
+    started_at: Option<String>,
+    completed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct App {
+    slug: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -188,11 +217,30 @@ fn check_outcome(status: &str, conclusion: Option<&str>) -> Outcome {
     }
 }
 
+/// The workflow run and job of a GitHub Actions check, from its address
+/// `…/actions/runs/<run>/job/<job>`. The job is also the check's number.
+fn actions_job(run: &CheckRun) -> Option<(u64, u64)> {
+    let slug = run.app.as_ref()?.slug.as_deref()?;
+    if slug != "github-actions" {
+        return None;
+    }
+    let after = run.details_url.as_deref()?.split_once("/actions/runs/")?.1;
+    let workflow = after.split('/').next()?.parse().ok()?;
+    Some((workflow, run.id))
+}
+
+fn lasted(from: Option<&str>, to: Option<&str>) -> Option<u64> {
+    let (from, to) = (seconds(from?), seconds(to?));
+    (from > 0 && to >= from).then(|| to - from)
+}
+
 /// Check runs and commit statuses in one list, failures first.
 fn checks(runs: CheckRuns, combined: Combined) -> Vec<Check> {
     let runs = runs.check_runs.into_iter().map(|run| Check {
-        name: printable(run.name.as_bytes()),
         outcome: check_outcome(&run.status, run.conclusion.as_deref()),
+        seconds: lasted(run.started_at.as_deref(), run.completed_at.as_deref()),
+        job: actions_job(&run),
+        name: printable(run.name.as_bytes()),
     });
     let statuses = combined.statuses.into_iter().map(|status| Check {
         name: printable(status.context.as_bytes()),
@@ -201,6 +249,8 @@ fn checks(runs: CheckRuns, combined: Combined) -> Vec<Check> {
             "pending" => Outcome::Running,
             _ => Outcome::Failed,
         },
+        seconds: None,
+        job: None,
     });
     let mut checks: Vec<Check> = runs.chain(statuses).collect();
     checks.sort_by_key(|check| check.outcome);
@@ -313,7 +363,16 @@ pub fn load(
         head: printable(pull.head.name.as_bytes()),
         base: printable(pull.base.name.as_bytes()),
         commit,
-        conflicts: pull.mergeable_state.as_deref() == Some("dirty"),
+        state: match (pull.merged, pull.state.as_str()) {
+            (true, _) => State::Merged,
+            (false, "closed") => State::Closed,
+            _ => State::Open,
+        },
+        mergeable: printable(pull.mergeable_state.unwrap_or_default().as_bytes()),
+        branch_here: pull
+            .head
+            .repo
+            .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository)),
         description: lines(pull.body.as_deref()),
         additions: pull.additions,
         deletions: pull.deletions,
@@ -349,7 +408,7 @@ mod tests {
             (pull.head.as_str(), pull.base.as_str()),
             ("fix-token", "main")
         );
-        assert!(!pull.conflicts);
+        assert_eq!(pull.mergeable, "clean");
         let checks: Vec<_> = pull
             .checks
             .iter()
@@ -358,6 +417,7 @@ mod tests {
         assert_eq!(
             checks,
             [
+                ("e2e", Outcome::Failed),
                 ("lint", Outcome::Failed),
                 ("tests", Outcome::Running),
                 ("build", Outcome::Passed),

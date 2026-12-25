@@ -21,15 +21,17 @@ behavior with its own authority.
    as they do in `gh`, and Automexia stores no token. A program named `gh` is
    taken only from absolute `PATH` folders. Each request has a 30-second
    deadline and an 8 MiB limit.
-3. **One write, chosen by the person.** Everything is a `GET` except sending a
-   review, a `POST` with its JSON on standard input, where no other program
-   sees it. It is sent only from a screen that shows the comments, the summary
-   and the unread files, on `Enter` over a decision; the cursor starts on the
-   decision that changes the least. The head commit is read again first, and
-   the review names the commit the person read; if it moved, nothing is sent.
-   A send that gets no answer is reported as unknown and never repeated by
-   itself. The other action that leaves the screen is opening a pull request
-   in the browser, through `gh pr view --web`.
+3. **Writes are few and asked for.** Everything is a `GET` except what the
+   person chooses: a review (`POST`, with its JSON on standard input, where no
+   other program sees it), a merge (`PUT`) with deleting its branch
+   (`DELETE`), running failed jobs again (`POST`), and auto-merge, which is
+   GraphQL only and goes through `gh pr merge --auto`. A review is sent from a
+   screen that shows the comments, the summary and the unread files; the
+   cursor starts on the decision that changes the least. The others ask `y /
+   n`. A review and a merge name the commit the person read, so nothing that
+   was not read is approved or merged. A change that gets no answer is
+   reported as unknown and never repeated by itself. Opening a pull request in
+   the browser goes through `gh pr view --web`.
 4. **GitHub's answers are untrusted.** Repository names are checked before they
    are placed in a request path, commit names must be hexadecimal, and every
    title, body, comment, path and patch line is stripped of control and
@@ -58,7 +60,10 @@ behavior with its own authority.
 ## Consequences
 
 - People need `gh` installed and signed in; the screen says so when it is not.
-- Replying, resolving, merging and other code hosts are later work.
+- Replying, resolving and other code hosts are later work.
+- Why a merge is blocked is worked out from the branch's rules for the person
+  to read; GitHub alone decides. Classic branch protection is only readable by
+  administrators, so there only "the rules block it" can be said.
 - A review not sent lasts while the screen is open. Keeping it on disk would
   add stored data to clear, so leaving asks instead.
 - Search uses GitHub's words as typed, kept to the person's own pull requests

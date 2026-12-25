@@ -1,5 +1,6 @@
 //! The keyboard screen: keys in, questions to GitHub out.
 
+pub mod actions;
 mod compose;
 pub mod content;
 pub mod model;
@@ -16,9 +17,10 @@ use automexia_git_screen::screen::terminal::Terminal;
 use automexia_git_screen::text::printable;
 
 use crate::gh::{Error, Source};
-use crate::{inbox, pull, submit};
+use crate::merge::{self, Merged, Method};
+use crate::{checks, inbox, pull, submit};
 
-use model::{Effect, Model, Notice};
+use model::{Effect, Mode, Model, Notice};
 
 /// How long a lone Escape waits before it is taken as one.
 const WAIT_MILLISECONDS: u32 = 50;
@@ -60,6 +62,88 @@ fn send(
         }
     }
     model.notice = Some(Notice::Info(done));
+    Ok(())
+}
+
+/// The account and pull request on screen.
+fn on_screen<'a>(
+    model: &'a Model,
+    sources: &'a [Source],
+) -> Result<(&'a Source, &'a pull::PullRequest), Error> {
+    let pull = model
+        .pull
+        .as_ref()
+        .ok_or(Error::Unreadable("the pull request"))?;
+    Ok((source(sources, model.account)?, pull))
+}
+
+/// Read it again and ask how it can be merged. What is merged has to be what
+/// was read, so newer commits stop it here.
+fn gate(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
+    let (source, read) = on_screen(model, sources)?;
+    let github = source.github.as_ref();
+    let now = pull::load(github, &read.repository, read.number)?;
+    if now.commit != read.commit {
+        return Err(Error::Changed);
+    }
+    let gate = merge::gate(github, &now)?;
+    model.show_pull(now);
+    model.show_gate(gate);
+    Ok(())
+}
+
+fn merge_now(
+    model: &mut Model,
+    sources: &[Source],
+    method: Method,
+    delete_branch: bool,
+) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let merged = merge::merge(source.github.as_ref(), pull, method, delete_branch)?;
+    let (repository, number) = (pull.repository.clone(), pull.number);
+    model.merged(&repository, number);
+    let mut done = format!("Merged {repository}#{number}.");
+    if let Merged::BranchKept(why) = merged {
+        done.push_str(&format!(" Its branch was kept: {why}"));
+    }
+    model.notice = Some(Notice::Info(done));
+    Ok(())
+}
+
+fn merge_when_ready(
+    model: &mut Model,
+    sources: &[Source],
+    method: Method,
+) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let (repository, number) = (&pull.repository, pull.number);
+    let (flag, commit) = (method.flag(), &pull.commit);
+    source
+        .github
+        .merge_when_ready(repository, number, flag, commit)?;
+    model.mode = Mode::Brief;
+    let done = "GitHub will merge it once its checks and rules allow.";
+    model.notice = Some(Notice::Info(done.to_owned()));
+    Ok(())
+}
+
+fn show_log(
+    model: &mut Model,
+    sources: &[Source],
+    job: u64,
+    name: &str,
+) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let lines = checks::log(source.github.as_ref(), &pull.repository, job)?;
+    model.show_log(name.to_owned(), lines);
+    Ok(())
+}
+
+fn rerun(model: &mut Model, sources: &[Source], runs: &[u64]) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    checks::rerun(source.github.as_ref(), &pull.repository, runs)?;
+    let done = "Asked to run them again; R shows how they go.";
+    model.notice = Some(Notice::Info(done.to_owned()));
     Ok(())
 }
 
@@ -127,6 +211,14 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
             number,
             review,
         } => send(model, sources, *account, repository, *number, review),
+        Effect::Gate => gate(model, sources),
+        Effect::Merge {
+            method,
+            delete_branch,
+        } => merge_now(model, sources, *method, *delete_branch),
+        Effect::MergeWhenReady { method } => merge_when_ready(model, sources, *method),
+        Effect::Log { job, name } => show_log(model, sources, *job, name),
+        Effect::Rerun { runs } => rerun(model, sources, runs),
         Effect::Browse {
             account,
             repository,

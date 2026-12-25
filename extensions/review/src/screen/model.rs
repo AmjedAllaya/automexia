@@ -1,6 +1,6 @@
-//! What the screen shows and what each key does. The one key that changes
-//! something on GitHub is `Enter` on a decision of the screen that sends a
-//! review.
+//! What the screen shows and what each key does. GitHub is changed only by
+//! `Enter` on a decision of the screen that sends a review, and by `y` to a
+//! question about merging or running checks again.
 
 use std::collections::BTreeMap;
 
@@ -9,9 +9,11 @@ use automexia_git_screen::screen::model::TextArea;
 use automexia_git_screen::text::printable;
 
 use crate::inbox::{Group, Inbox, Item};
+use crate::merge::Method;
 use crate::pull::PullRequest;
 use crate::submit::{Anchor, Decision, Draft, Review};
 
+use super::actions::{Confirm, Merging};
 use super::content;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,11 @@ pub enum Mode {
     Reading,
     /// What is about to be sent, and the decision to send it with.
     Submit,
+    Checks,
+    /// Why one check failed.
+    Log,
+    /// Whether and how it can be merged.
+    Merge,
     Help,
 }
 
@@ -62,6 +69,22 @@ pub enum Effect {
         number: u64,
         review: Review,
     },
+    // These act on the pull request on screen.
+    Gate,
+    Merge {
+        method: Method,
+        delete_branch: bool,
+    },
+    MergeWhenReady {
+        method: Method,
+    },
+    Log {
+        job: u64,
+        name: String,
+    },
+    Rerun {
+        runs: Vec<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +117,15 @@ pub struct Model {
     leaving: bool,
     /// The width of the screen, set when it is drawn.
     pub columns: usize,
+    /// The check under the cursor.
+    pub check_row: usize,
+    /// The check's name and its log.
+    pub log: Option<(String, Vec<String>)>,
+    /// The first line of it shown; `None` until it is drawn at the error.
+    pub log_scroll: Option<usize>,
+    pub merging: Option<Merging>,
+    /// A change waiting for `y`.
+    pub confirm: Option<Confirm>,
     pub mode: Mode,
     /// Where the list of keys goes back to.
     before_help: Mode,
@@ -129,6 +161,11 @@ impl Default for Model {
             before_submit: Mode::Brief,
             leaving: false,
             columns: 80,
+            check_row: 0,
+            log: None,
+            log_scroll: None,
+            merging: None,
+            confirm: None,
             mode: Mode::Inbox,
             before_help: Mode::Inbox,
             brief_scroll: 0,
@@ -401,17 +438,26 @@ impl Model {
         None
     }
 
-    /// Take a review just sent off the lists and leave the pull request.
+    /// Take a review just sent off the queue and leave the pull request.
     pub fn sent(&mut self, repository: &str, number: u64) {
         self.drafts.remove(&(repository.to_owned(), number));
-        let asked = |item: &Item| {
+        self.drop_items(|item| {
             item.group == Group::ReviewRequested
                 && item.repository == repository
                 && item.number == number
-        };
-        self.inbox.items.retain(|item| !asked(item));
+        });
+    }
+
+    /// Take a merged pull request off the lists and leave it.
+    pub fn merged(&mut self, repository: &str, number: u64) {
+        self.drafts.remove(&(repository.to_owned(), number));
+        self.drop_items(|item| item.repository == repository && item.number == number);
+    }
+
+    fn drop_items(&mut self, gone: impl Fn(&Item) -> bool) {
+        self.inbox.items.retain(|item| !gone(item));
         if let Some((behind, _)) = &mut self.behind {
-            behind.items.retain(|item| !asked(item));
+            behind.items.retain(|item| !gone(item));
         }
         self.selected = self.selected.min(self.inbox.items.len().saturating_sub(1));
         self.mode = Mode::Inbox;
@@ -472,7 +518,7 @@ impl Model {
     /// The pull request on screen, or the one selected in the list.
     fn shown(&self) -> Option<(usize, String, u64)> {
         match (self.mode, &self.pull) {
-            (Mode::Brief | Mode::Reading | Mode::Submit, Some(pull)) => {
+            (mode, Some(pull)) if mode != Mode::Inbox => {
                 Some((self.account, pull.repository.clone(), pull.number))
             }
             _ => self
@@ -513,6 +559,14 @@ impl Model {
             self.writing_key(key);
             return None;
         }
+        if let Some(confirm) = self.confirm.take() {
+            if *key == Key::Char('y') {
+                self.notice = None;
+                return Some(confirm.effect);
+            }
+            self.notice = Some(Notice::Info("Not done.".to_owned()));
+            return None;
+        }
         if self.mode == Mode::Help {
             if matches!(key, Key::Escape | Key::Enter | Key::Char('?' | 'q')) {
                 self.mode = self.before_help;
@@ -533,6 +587,8 @@ impl Model {
             Key::Char('S') if matches!(self.mode, Mode::Brief | Mode::Reading) => {
                 self.open_submit();
             }
+            Key::Char('C') if self.mode == Mode::Brief => self.open_checks(),
+            Key::Char('m') if self.mode == Mode::Brief => return self.ask_to_merge(),
             Key::Char('?') => {
                 self.before_help = self.mode;
                 self.mode = Mode::Help;
@@ -547,6 +603,9 @@ impl Model {
                 });
             }
             Key::Char('R') => {
+                if self.mode == Mode::Merge {
+                    return Some(Effect::Gate);
+                }
                 return Some(match (self.shown(), &self.query) {
                     (Some((account, repository, number)), _)
                         if self.mode != Mode::Inbox =>
@@ -568,6 +627,9 @@ impl Model {
                 Mode::Brief => self.brief_key(key),
                 Mode::Reading => self.reading_key(key),
                 Mode::Submit => return self.submit_key(key),
+                Mode::Checks => return self.checks_key(key),
+                Mode::Log => self.log_key(key),
+                Mode::Merge => self.merge_key(key),
                 Mode::Help => {}
             },
         }
