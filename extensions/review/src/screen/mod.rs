@@ -12,8 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
+use automexia_git_screen::text::printable;
 
-use crate::gh::{Error, Host};
+use crate::gh::{Error, Source};
 use crate::{inbox, pull};
 
 use model::{Effect, Model, Notice};
@@ -28,16 +29,74 @@ pub fn now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
+fn source(sources: &[Source], account: usize) -> Result<&Source, Error> {
+    sources.get(account).ok_or(Error::Unreadable("the account"))
+}
+
+fn open(
+    model: &mut Model,
+    sources: &[Source],
+    account: usize,
+    repository: &str,
+    number: u64,
+) -> Result<(), Error> {
+    let github = source(sources, account)?.github.as_ref();
+    let found = pull::load(github, repository, number)?;
+    model.account = account;
+    model.show_pull(found);
+    Ok(())
+}
+
+/// Open a pull request that was named, with the first account that can read
+/// it, on `host` when an address said which.
+fn open_named(
+    model: &mut Model,
+    sources: &[Source],
+    host: Option<&str>,
+    repository: &str,
+    number: u64,
+) -> Result<(), Error> {
+    let mut first = None;
+    for (account, source) in sources.iter().enumerate() {
+        if host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host)) {
+            continue;
+        }
+        match open(model, sources, account, repository, number) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                first.get_or_insert(error);
+            }
+        }
+    }
+    Err(first.unwrap_or_else(|| {
+        let host = printable(host.unwrap_or_default().as_bytes());
+        Error::Refused(format!("no account is signed in to {host}."))
+    }))
+}
+
 /// Do what a key asked for. A failure is shown and changes nothing else.
-pub fn perform(model: &mut Model, host: &dyn Host, effect: &Effect) {
+pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
         Effect::Quit => Ok(()),
-        Effect::Reload => inbox::load(host).map(|found| model.show_inbox(found)),
-        Effect::Open { repository, number } => {
-            pull::load(host, repository, *number).map(|found| model.show_pull(found))
-        }
-        Effect::Browse { repository, number } => host
-            .browse(repository, *number)
+        Effect::Reload => inbox::load(sources).map(|found| model.show_inbox(found)),
+        Effect::Search { query } => match inbox::reference(query) {
+            Some((host, repository, number)) => {
+                open_named(model, sources, host.as_deref(), &repository, number)
+            }
+            None => inbox::search(sources, query)
+                .map(|found| model.show_results(query, found)),
+        },
+        Effect::Open {
+            account,
+            repository,
+            number,
+        } => open(model, sources, *account, repository, *number),
+        Effect::Browse {
+            account,
+            repository,
+            number,
+        } => source(sources, *account)
+            .and_then(|source| source.github.browse(repository, *number))
             .map(|()| model.notice = Some(Notice::Info("Opened on the web.".to_owned()))),
     };
     if let Err(error) = done {
@@ -45,10 +104,15 @@ pub fn perform(model: &mut Model, host: &dyn Host, effect: &Effect) {
     }
 }
 
-/// Show the screen until the person leaves.
-pub fn run(host: &dyn Host) -> io::Result<()> {
+/// Show the screen until the person leaves. `connect` finds the accounts,
+/// which takes a moment, so it is called once the screen is up.
+pub fn run(connect: impl FnOnce() -> Vec<Source>) -> io::Result<()> {
     let mut model = Model::default();
     let mut terminal = Terminal::enter()?;
+    let (columns, rows) = terminal.size();
+    model.notice = Some(Notice::Info(ASKING.to_owned()));
+    terminal.draw(&view::render(&mut model, columns, rows, now()))?;
+    let sources = connect();
     let mut parser = Parser::default();
     let mut size = (0, 0);
     let mut draw = true;
@@ -62,7 +126,7 @@ pub fn run(host: &dyn Host) -> io::Result<()> {
             model.notice = Some(Notice::Info(ASKING.to_owned()));
             terminal.draw(&view::render(&mut model, size.0, size.1, now()))?;
             model.notice = None;
-            perform(&mut model, host, &effect);
+            perform(&mut model, &sources, &effect);
             // Keys typed while waiting were meant for the screen before.
             while !terminal.read(0)?.is_empty() {}
             parser = Parser::default();

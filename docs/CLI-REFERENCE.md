@@ -178,7 +178,7 @@ GitHub through the GitHub CLI (`gh`). See the
 
 | Command | Behavior |
 |---|---|
-| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, and read one with its checks, discussion and changes. Without a terminal it prints the list instead. |
+| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, across every account `gh` is signed in to. Search with `/`, and read one with its checks, discussion and changes. Without a terminal it prints the list instead. |
 | `automexia review --plain` | Print the list, then exit. |
 | `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
 
