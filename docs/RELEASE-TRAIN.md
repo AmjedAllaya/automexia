@@ -60,12 +60,15 @@ A release is started and published by the repository owner:
   `notes/TEMPLATE.md`: the title, the download guide, the signing and verification
   text, the upgrade text, the changes by category (read from the fragments, with
   absolute links at the release tag), the compare link to the previous published
-  tag and the known issues carried forward from the previous notes. It also drafts
+  tag and the known issues carried forward from the previous notes. When quoting
+  every fragment would pass the publisher's size limit, the changes section lists
+  the first sentence of each change, or a count per category, and links to the
+  full changelog at the release tag. It also drafts
   up to five highlights, each marked `DRAFT:`, ordered security, breaking changes,
   added, fixed, changed, removed, deprecated, with the first entries of each fragment
   competing first so one large change cannot fill the list. A person reviews and
   rewrites the highlights and removes every `DRAFT` marker; `release_notes.py check`
-  fails while one remains, when a section is missing or out of order, when the
+  fails while one remains (a backticked `DRAFT` inside a change description is not one), when a section is missing or out of order, when the
   download section differs from the generated guide, when the signing or key text
   was edited, when a link is not an absolute https link, when a local path or
   placeholder is left, or when the file is not UTF-8 with LF endings and under the
