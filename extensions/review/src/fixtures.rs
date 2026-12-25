@@ -22,6 +22,10 @@ pub(crate) struct Fake {
     who: As,
     asked: Arc<Mutex<Vec<String>>>,
     pub(crate) browsed: Arc<Mutex<Vec<String>>>,
+    /// What was sent, as path and body.
+    pub(crate) sent: Arc<Mutex<Vec<(String, String)>>>,
+    /// Commits pushed after the pull request was first read.
+    pub(crate) pushed: Arc<Mutex<bool>>,
 }
 
 /// One account, the only one.
@@ -188,9 +192,27 @@ impl Host for Fake {
         if path == "search/issues" {
             return Ok(search(self.who, query).into_bytes());
         }
-        answer(path)
+        // A push gives a new commit, and the lines of the change move down.
+        let pushed = self.pushed.lock().is_ok_and(|pushed| *pushed);
+        let answered = if pushed {
+            answer(&path.replace("c0ffee00", "a1f9c3e0")).map(|answer| {
+                answer
+                    .replace("a1f9c3e0", "c0ffee00")
+                    .replace("@@ -30,3 +30,3 @@", "@@ -35,3 +35,3 @@")
+            })
+        } else {
+            answer(path)
+        };
+        answered
             .map(String::into_bytes)
             .ok_or_else(|| Error::Refused("Not Found (HTTP 404)".to_owned()))
+    }
+
+    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
+        if let Ok(mut sent) = self.sent.lock() {
+            sent.push((path.to_owned(), String::from_utf8_lossy(body).into_owned()));
+        }
+        Ok(b"{}".to_vec())
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {

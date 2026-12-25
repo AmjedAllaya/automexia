@@ -1,8 +1,8 @@
 # Reviews
 
-The review screen lists the pull requests waiting for you and reads them in
-the terminal. It changes nothing on GitHub: commenting, approving and merging
-are not part of it yet.
+The review screen lists the pull requests waiting for you, reads them in the
+terminal and sends your review. A review is the one thing it changes on
+GitHub. Replying to comments and merging are not part of it yet.
 
 ## Set up
 
@@ -79,6 +79,8 @@ documentation and generated files.
 | Key | What it does |
 |---|---|
 | `Space` | Mark the file viewed and go to the next one not viewed |
+| `c` | Comment on the line, or edit your comment |
+| `S` | Write the summary and send your review |
 | `]` `[` | Next or previous file |
 | `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll |
 | `Esc` | Go back |
@@ -88,6 +90,34 @@ not viewed again.
 
 GitHub does not send the lines of a binary or very large change, and lists at
 most 100 files at a time; `o` opens those on the web.
+
+## Your review
+
+Press `c` on a line of a change to comment on it. `Esc` or `Ctrl+S` keeps what
+you wrote, and clearing the words removes the comment. Nothing is sent yet:
+comments wait, shown under their lines.
+
+`S`, from the summary or while reading, shows what would be sent: your
+comments, the summary (`e` writes it) and the files you have not viewed.
+Choose **Comment only**, **Approve** or **Request changes** and press `Enter`.
+Only an approval can be sent without a summary. After sending, the next pull
+request waiting for you opens.
+
+| Key | What it does |
+|---|---|
+| `j` `k` | Move between the decisions and your comments |
+| `Enter` | Send with the decision, or edit the comment |
+| `e` | Write the summary |
+| `x` | Delete the comment |
+| `Esc` | Go back without sending |
+
+The review is of the commit you read. If new commits arrived, nothing is sent:
+`R` reads them, and your comments move with their lines. A comment whose line
+is gone can be moved into the summary. If GitHub does not answer, the screen
+says so; check on the web before sending again.
+
+What you wrote lasts while the screen is open, and leaving with words not sent
+asks first.
 
 ## Plain text
 
