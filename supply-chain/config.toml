@@ -2428,7 +2428,7 @@ criteria = "safe-to-deploy"
 
 [[exemptions.similar]]
 version = "2.7.0"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.siphasher]]
 version = "1.0.3"
