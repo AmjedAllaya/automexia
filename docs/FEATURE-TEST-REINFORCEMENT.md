@@ -1595,6 +1595,18 @@ recovery and a second writer. The unit tests cover the Windows and WSL
 paths as pure functions; real Claude Code and Codex sessions, a Windows host
 serving an agent in WSL, and macOS remain external evidence.
 
+### agent-workspace-session-history
+
+`agent history` and `agent usage` read the files an agent saved. Treat every
+line, path and id in them as hostile: prove the line, file and list bounds, that
+links are not followed, that no control or reordering character reaches the
+terminal and that an id is only offered for pasting when it is plain. Read each
+shape the programs have written, count one message once however many files hold
+it, and attribute tokens to the time of the message. A change the program
+refused must not be listed. After either program changes its format, check the
+reader against files that program writes; a stand-in model service is enough and
+needs no account. Native Windows and macOS folders remain external evidence.
+
 ### agent-workspace-operator-tools
 
 The operator tools explain a silent setup (the doctor), keep parallel agents

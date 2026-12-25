@@ -37,6 +37,7 @@ use serde::Serialize;
 
 use super::checkpoints::{run_checkpoint, CheckpointCommand};
 use super::facts::HostFacts;
+use super::past::{run_history, run_usage, HistoryArgs, UsageArgs};
 use super::setup::{run_setup, SetupArgs};
 use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
@@ -84,6 +85,10 @@ pub enum Action {
     Worktree(WorktreeCommand),
     /// See and restore the copies of a project saved before each prompt.
     Checkpoint(CheckpointCommand),
+    /// Read what agents did in earlier sessions.
+    History(HistoryArgs),
+    /// Show the tokens agents used, and the limits they recorded.
+    Usage(UsageArgs),
     /// Sign and check a managed policy that people cannot edit.
     Policy(PolicyCommand),
 }
@@ -294,6 +299,8 @@ fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
         Action::Doctor(args) => run_doctor(host, args),
         Action::Worktree(command) => run_worktree(host, command),
         Action::Checkpoint(command) => run_checkpoint(command),
+        Action::History(args) => run_history(host, args),
+        Action::Usage(args) => run_usage(args),
         Action::Policy(command) => run_policy(host, command),
     }
 }

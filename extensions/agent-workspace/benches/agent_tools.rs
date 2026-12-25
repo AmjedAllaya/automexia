@@ -27,6 +27,7 @@ use automexia_agent_workspace::managed::{
     load, publish, sign, signing_key_from_seed, trusted_key_entry, verify, Manifest,
     TrustedKeys, POLICY_FILE, TRUSTED_KEYS_FILE,
 };
+use automexia_agent_workspace::past::{self, report, Found, Want};
 use automexia_agent_workspace::policy::{RuleSet, UserAllow};
 use automexia_agent_workspace::worktree::{parse_porcelain, Git, SystemGit};
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -326,8 +327,57 @@ fn doctor(criterion: &mut Criterion) {
     });
 }
 
+/// A session file of `turns` turns, each a command, its result and a long line
+/// that only the whole read has to parse.
+fn session_file(turns: usize) -> (tempfile::TempDir, Found) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("session.jsonl");
+    let mut text = String::new();
+    let output = "line of output\n".repeat(200);
+    for turn in 0..turns {
+        let _ = writeln!(
+            text,
+            "{}",
+            serde_json::json!({"type": "assistant", "cwd": "/work/app",
+                "timestamp": "2026-12-23T12:00:00Z", "message": {"id": format!("m{turn}"),
+                "content": [{"type": "tool_use", "id": format!("t{turn}"), "name": "Bash",
+                             "input": {"command": "cargo test"}}],
+                "usage": {"input_tokens": 100, "output_tokens": 10}}})
+        );
+        let _ = writeln!(
+            text,
+            "{}",
+            serde_json::json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": format!("t{turn}"),
+                 "content": output}]}})
+        );
+    }
+    std::fs::write(&path, text).unwrap();
+    let found = Found {
+        path,
+        modified_ms: 0,
+        helper: false,
+    };
+    (root, found)
+}
+
+fn history(criterion: &mut Criterion) {
+    // About 3.4 MB, a long day's session.
+    let (_root, found) = session_file(1_000);
+    let read = |want| past::read(AgentKind::ClaudeCode, &found, want).unwrap();
+    let mut group = criterion.benchmark_group("past_session_1000_turns");
+    group.bench_function("whole", |bencher| bencher.iter(|| read(Want::All)));
+    group.bench_function("spending", |bencher| bencher.iter(|| read(Want::Spending)));
+    let session = read(Want::All);
+    group.bench_function("page", |bencher| {
+        bencher.iter(|| report::page(black_box(&session), 1_000, 100))
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    history,
     layering,
     signing,
     exporting,
