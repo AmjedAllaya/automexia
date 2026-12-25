@@ -6,6 +6,8 @@ pub mod aws;
 pub mod azure;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chats;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod connector;
 pub mod devops;
 pub mod gcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +36,7 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
     git_screen::MANIFEST,
     review::MANIFEST,
     chats::MANIFEST,
+    connector::MANIFEST,
 ];
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
@@ -74,6 +77,7 @@ pub fn registrations() -> Vec<super::extension_host::Registration> {
         git_screen::registration(),
         review::registration(),
         chats::registration(),
+        connector::registration(),
     ]
 }
 

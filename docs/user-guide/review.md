@@ -28,6 +28,12 @@ which makes the shell wait for the screen. It runs in your shell, so in WSL or
 over SSH it needs Automexia's command and `gh`, `glab` or `az` installed on that
 side.
 
+## Comments drafted by AI apps
+
+With the [AI app connector](connector.md), an AI app can draft comments on a
+pull request. They appear on their lines, marked with the app's name, as part of
+your review, and are sent only when you send it.
+
 ## Several accounts
 
 Every account `gh` is signed in to and every GitLab `glab` is signed in to is

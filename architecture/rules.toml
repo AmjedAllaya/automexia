@@ -78,6 +78,7 @@ members = [
     "automexia-git-screen",
     "automexia-review",
     "automexia-chats",
+    "automexia-connector",
 ]
 
 [areas.embedding]

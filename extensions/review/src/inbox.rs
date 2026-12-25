@@ -8,6 +8,7 @@ use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
 use crate::forge::{Error, Forge, Found, Kind, Source};
+use crate::pull::PullRequest;
 
 /// Most pull requests listed in one group.
 pub(crate) const PER_GROUP: &str = "50";
@@ -417,6 +418,41 @@ pub fn reference(typed: &str) -> Option<Named> {
         Kind::AzureDevOps => is_azure_repository(&named.repository),
     };
     safe.then_some(named)
+}
+
+/// Read a pull request that was named, with the first account of its service
+/// that can, on its server when an address said which. Returns the account too.
+pub fn load_named(
+    sources: &[Source],
+    named: &Named,
+) -> Result<(usize, PullRequest), Error> {
+    let host = named.host.as_deref();
+    let mut first = None;
+    for (account, source) in sources.iter().enumerate() {
+        // `name/name!12` is written the same on GitLab and Azure DevOps.
+        let kind = source.forge.kind();
+        let either =
+            host.is_none() && named.kind == Kind::GitLab && kind == Kind::AzureDevOps;
+        if (kind != named.kind && !either)
+            || host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host))
+        {
+            continue;
+        }
+        match source.forge.load(&named.repository, named.number) {
+            Ok(found) => return Ok((account, found)),
+            Err(error) => {
+                first.get_or_insert(error);
+            }
+        }
+    }
+    Err(first.unwrap_or_else(|| match host {
+        Some(host) => Error::Refused(format!(
+            "{}: no account is signed in to {}.",
+            named.kind.name(),
+            printable(host.as_bytes())
+        )),
+        None => Error::SignedOut(named.kind),
+    }))
 }
 
 #[cfg(test)]

@@ -1188,6 +1188,64 @@
         "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
         "Real exports from each service, and native Windows console and macOS terminal behavior, remain external until exercised and reported separately."
       ]
+    },
+    {
+      "id": "connector",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "connector",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "reviews",
+        "chats"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for hostile messages: not JSON, unknown methods and tools, unusable ids, unsupported versions and a line over the limit.",
+        "Both protocol eras connect and list the same tools, none of which posts, approves or merges.",
+        "A comment is drafted only on a line of the change, shown with the app's name, and sent only with the person's review.",
+        "Each switched-off extension answers in words and reaches no service or file."
+      ],
+      "verification_reinforcements": [
+        "Assert the made-up service was never asked to change anything.",
+        "Run the built executable against a temporary configuration folder and check what it wrote there."
+      ],
+      "checker_reinforcements": [
+        "Hold the extension sources to the changed-line coverage ratchet and keep the benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "extensions/connector/src/protocol.rs",
+        "extensions/connector/src/tools.rs",
+        "extensions/connector/src/render.rs",
+        "extensions/connector/src/tests.rs",
+        "extensions/review/src/suggest.rs",
+        "extensions/review/src/screen/drafted.rs",
+        "extensions/review/src/screen/tests.rs",
+        "apps/automexia-terminal/tests/connector_command.rs",
+        "extensions/connector/benches/connector.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "An AI app acting on a real account, and native Windows and macOS behavior, remain external until exercised and reported separately."
+      ]
     }
   ]
 }

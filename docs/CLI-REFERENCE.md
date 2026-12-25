@@ -201,6 +201,21 @@ Served by the Chats extension, which parses its own arguments. See the
 It exits with 1 when a file cannot be read, holds no chat export or the
 extension is switched off, and with 2 for a usage mistake.
 
+## AI app connector
+
+Served by the connector extension, which is off until you turn it on. An AI app
+starts it and talks to it over standard input and output. See the
+[connector guide](user-guide/connector.md).
+
+| Command | Behavior |
+|---|---|
+| `automexia mcp` | Started by an AI app: answer Model Context Protocol requests until the app closes the input. In a terminal it shows the setup instead. |
+| `automexia mcp setup` | Show the line that adds Automexia to Claude Code, Codex, Gemini CLI and apps set up with JSON. |
+
+It exits with 1 when its input or output fails, and with 2 for a usage mistake.
+A switched-off extension is said in the answer to each request, so that the app
+shows it.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which
