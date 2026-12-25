@@ -70,6 +70,8 @@ pub mod worktree;
 
 /// Largest command or hook payload text the crate will inspect, in bytes.
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
+/// Largest proposed plan kept for its card, in bytes.
+pub const MAX_PLAN_BYTES: usize = 16 * 1024;
 /// Largest text field retained from an agent event (paths, session ids), in bytes.
 pub const MAX_FIELD_BYTES: usize = 4 * 1024;
 /// Largest serialized hook request or response, in bytes.

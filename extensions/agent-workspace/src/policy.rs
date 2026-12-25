@@ -593,6 +593,9 @@ pub fn assess(call: &ToolCall) -> Assessment {
             };
         }
     };
+    if call.needs_person() {
+        raise(Risk::Elevated, "approving starts the work in this plan");
+    }
     for path in &call.paths {
         let normalized = normalize_path(path);
         let sensitive = [
@@ -768,6 +771,8 @@ mod tests {
             name: "Bash".into(),
             command: Some(command.into()),
             paths: Vec::new(),
+            plan: None,
+            echo: None,
         }
     }
 
@@ -776,6 +781,8 @@ mod tests {
             name: name.into(),
             command: None,
             paths: vec![path.into()],
+            plan: None,
+            echo: None,
         }
     }
 

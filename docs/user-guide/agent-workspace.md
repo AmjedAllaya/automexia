@@ -105,14 +105,35 @@ Approvals waiting
 ```
 
 Type `a` to approve or `d` to deny the card that is waiting. When several wait,
-add the number, for example `a 7`. Press Enter to refresh, `?` for help and `q`
-to quit. A card that nobody answers expires after the timeout in your rule file,
+add the number, for example `a 7`. Words after `d` are sent to the agent as the
+reason, such as `d 7 add a test first`. Press Enter to refresh, `?` for help and
+`q` to quit. A card that nobody answers expires after the timeout in your rule file,
 and the agent then asks in its own prompt, so an unattended board never leaves
 an agent stuck. Quitting the board with `q` hands any waiting question back to
 the agent the same way.
 
 `automexia agent status` prints the same view once, and `--json` prints it in a
 machine-readable form.
+
+### Plans
+
+When Claude Code finishes planning and asks to start, the card shows its plan,
+so you can fix the plan before any code is written:
+
+```text
+  #3  elevated risk  ·  Claude Code · pane 1f2e9a-3 · proposes a plan  (answers in 1m 53s)
+      │ 1. Wrap fetch_price in three attempts.
+      │ 2. Treat a 4xx answer as final.
+      │ … 6 more line(s): v 3 shows all
+      why: approving starts the work in this plan
+```
+
+`v` shows the whole plan and `v` goes back. `a` approves it, and
+`d 3 keep the README for later` sends it back with that note, so the agent
+revises it. The board does not redraw while you read, so your terminal's
+scrolling stays where you put it. A plan is always shown to you: an allow rule,
+even one for every tool, does not approve it, while a deny rule still blocks it.
+Values assigned to secrets and passwords in addresses are hidden.
 
 ### Being told when a card waits
 
@@ -126,7 +147,8 @@ You do not have to watch the board. When a card starts to wait, the board
 Automexia shows a requested notification only while its window is in the
 background, and raises at most three in five seconds (Settings > Terminal >
 Program notifications turns them off; see ADR 0111). A card is announced once.
-The notification names the agent and the tool only, never the command, a path
+For a plan it says that the agent proposes one. The notification names the agent
+and the tool only, never the command, a path
 or a directory, because it can appear on a locked screen. Start the board with
 `--no-alerts` to silence all three, or when it writes to something other than a
 terminal, in which case it already stays plain text.

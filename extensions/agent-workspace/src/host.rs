@@ -10,7 +10,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use crate::approval::{ApprovalId, UserDecision};
+use crate::approval::{ApprovalId, PendingApproval, UserDecision};
 use crate::audit::AuditSink;
 use crate::board::{self, BoardCommand};
 use crate::managed::{self, Managed};
@@ -54,6 +54,8 @@ pub struct Host<A: AuditSink, C: Clock + Clone> {
     managed_dir: Option<PathBuf>,
     managed_stamp: Option<managed::Stamp>,
     managed: Managed,
+    /// The card whose whole plan is on screen.
+    viewing: Option<ApprovalId>,
     rejected: u64,
     io_errors: u64,
     last_io_error: Option<String>,
@@ -101,6 +103,7 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
             managed_dir,
             managed_stamp: None,
             managed: Managed::NotConfigured,
+            viewing: None,
             rejected: 0,
             io_errors: 0,
             last_io_error: None,
@@ -180,8 +183,14 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
 
     fn apply(&mut self, command: BoardCommand) -> Option<String> {
         match command {
-            BoardCommand::Approve(id) => Some(self.answer(UserDecision::Approve, id)),
-            BoardCommand::Deny(id) => Some(self.answer(UserDecision::Deny, id)),
+            BoardCommand::Approve(id) => {
+                Some(self.answer(UserDecision::Approve, id, None))
+            }
+            BoardCommand::Deny(id) => Some(self.answer(UserDecision::Deny, id, None)),
+            BoardCommand::DenyWith(id, note) => {
+                Some(self.answer(UserDecision::Deny, id, Some(&note)))
+            }
+            BoardCommand::View(id) => self.view(id),
             BoardCommand::Help => Some(board::HELP_LONG.to_owned()),
             BoardCommand::Unknown(text) => {
                 Some(format!("Not understood: {text}. Type ? for help."))
@@ -190,7 +199,55 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
         }
     }
 
-    fn answer(&mut self, decision: UserDecision, id: Option<u64>) -> String {
+    /// The card whose plan is on screen, while it still waits.
+    fn viewed(&self) -> Option<&PendingApproval> {
+        let pending = self.workspace.pending();
+        pending
+            .into_iter()
+            .find(|approval| Some(approval.id) == self.viewing)
+    }
+
+    /// Whether the screen is being read and should not be redrawn under it.
+    pub fn holds_still(&self) -> bool {
+        self.viewed().is_some()
+    }
+
+    /// Show the whole plan of a card, or go back to the board.
+    fn view(&mut self, id: Option<u64>) -> Option<String> {
+        if self.viewed().is_some() && id.is_none() {
+            self.viewing = None;
+            return None;
+        }
+        let plans: Vec<ApprovalId> = self
+            .workspace
+            .pending()
+            .iter()
+            .filter(|approval| approval.fields.plan.is_some())
+            .map(|approval| approval.id)
+            .collect();
+        let target = match (id, plans.as_slice()) {
+            (Some(number), _) => {
+                Some(ApprovalId(number)).filter(|wanted| plans.contains(wanted))
+            }
+            (None, [only]) => Some(*only),
+            (None, _) => None,
+        };
+        match target {
+            Some(card) => {
+                self.viewing = Some(card);
+                None
+            }
+            None if plans.is_empty() => Some("No card has a plan to show.".to_owned()),
+            None => Some("Say which plan, for example `v 3`.".to_owned()),
+        }
+    }
+
+    fn answer(
+        &mut self,
+        decision: UserDecision,
+        id: Option<u64>,
+        note: Option<&str>,
+    ) -> String {
         let target = match id {
             Some(number) => ApprovalId(number),
             None => match self.workspace.sole_pending() {
@@ -199,7 +256,11 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
                 None => return "Several approvals are waiting. Say which one, for example `a 7`.".to_owned(),
             },
         };
-        match self.workspace.resolve(target, decision) {
+        let response = match note {
+            Some(note) => self.workspace.deny_with_note(target, note),
+            None => self.workspace.resolve(target, decision),
+        };
+        match response {
             Some(response) => {
                 self.send(&response);
                 self.dirty = true;
@@ -218,6 +279,9 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
 
     /// Draw the board and the status footer.
     pub fn render(&self, width: usize) -> String {
+        if let Some(approval) = self.viewed() {
+            return board::render_plan(&approval.into(), self.clock.now_ms(), width);
+        }
         let mut text =
             board::render(&self.workspace.snapshot(), self.clock.now_ms(), width);
         text.push_str(&match &self.rules_status {
@@ -432,6 +496,8 @@ mod tests {
                     name: "Bash".into(),
                     command: Some(command.into()),
                     paths: vec![],
+                    plan: None,
+                    echo: None,
                 }),
             },
         )
@@ -770,5 +836,49 @@ reason = "Deploys go through CI."
         f.spool.submit(&request).unwrap();
         f.host.pump();
         assert!(matches!(answer(&f.spool, &request), Outcome::Deny { .. }));
+    }
+
+    #[test]
+    fn a_plan_is_read_in_full_and_sent_back_with_a_note() {
+        let mut f = fixture(None);
+        let mut request = bash_request(EventKind::PermissionRequest, "unused");
+        let plan = (1..=30).map(|n| format!("step {n}")).collect::<Vec<_>>();
+        request.event.tool = Some(ToolCall {
+            name: "ExitPlanMode".into(),
+            command: None,
+            paths: vec![],
+            plan: Some(plan.join("\n")),
+            echo: None,
+        });
+        f.spool.submit(&request).unwrap();
+        assert!(f.host.pump());
+        let board = f.host.render(80);
+        assert!(board.contains("proposes a plan"), "{board}");
+        assert!(board.contains("20 more line(s): v 1 shows all"), "{board}");
+        assert!(!board.contains("step 30"), "{board}");
+
+        assert!(!f.host.holds_still());
+        assert_eq!(f.host.command(BoardCommand::View(None)), None);
+        assert!(f.host.holds_still());
+        assert!(f.host.render(80).contains("step 30"));
+        assert_eq!(f.host.command(BoardCommand::View(None)), None);
+        assert!(!f.host.render(80).contains("step 30"));
+
+        f.host.command(BoardCommand::View(Some(1)));
+        let said = f
+            .host
+            .command(BoardCommand::DenyWith(None, "smaller steps".into()));
+        assert_eq!(said.as_deref(), Some("Denied #1."));
+        assert!(!f.host.holds_still());
+        assert_eq!(
+            answer(&f.spool, &request),
+            Outcome::Deny {
+                reason: "Denied in Automexia: smaller steps".into()
+            }
+        );
+        assert_eq!(
+            f.host.command(BoardCommand::View(None)).as_deref(),
+            Some("No card has a plan to show.")
+        );
     }
 }
