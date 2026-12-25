@@ -193,6 +193,7 @@ Unix and is used by the open-config action.
 | `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
 | `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
 | `agents.on-error` | `"defer"` or `"deny"` / `"defer"` | What an agent's hook does when Automexia cannot be asked: `defer` lets the agent show its own prompt, `deny` blocks the call. See [Agent workspace](#agent-workspace). |
+| `agents.checkpoints` | bool / `true` | While the agent workspace is on, save a copy of the project's files before each prompt an agent works on. See [Checkpoints](user-guide/agent-workspace.md#checkpoints). |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
@@ -1413,6 +1414,7 @@ command palette or here:
 [agents]
 enabled = true
 on-error = "defer"
+checkpoints = true
 ```
 
 Your choice in Extensions wins. Until you use that switch, `enabled` decides, so
@@ -1420,7 +1422,7 @@ an existing configuration keeps working. If you turned it off in Extensions and
 later want the file to decide again, remove the extension's `disabled` marker
 from `extensions/automexia.agent-workspace/` in your configuration directory.
 
-Turning it on adds four environment variables to panes that start afterwards.
+Turning it on adds five environment variables to panes that start afterwards.
 It installs nothing into an agent's own settings: run
 `automexia agent hooks install --agent claude-code` (or `codex`) for that, and
 `automexia agent hooks uninstall` to remove exactly what it added. Panes that

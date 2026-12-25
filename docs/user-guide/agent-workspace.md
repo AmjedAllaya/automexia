@@ -298,6 +298,55 @@ with the workspace turned off gets notes, not failures. The command exits with
 an error only when something is broken, so scripts can use it, and `--json`
 prints the same report for tools.
 
+## Checkpoints
+
+Before an agent works on a prompt, Automexia saves a copy of the project's files.
+If the result is not what you wanted, you can look at what changed and put the
+files back, including changes the agent made with shell commands.
+
+```text
+automexia agent checkpoint list             # newest first, with the prompt
+automexia agent checkpoint show 2           # what restoring number 2 would do
+automexia agent checkpoint restore 2 --yes  # do it
+```
+
+`restore` without `--yes` only shows the changes. Before it changes anything it
+saves what is there now, so `automexia agent checkpoint restore 1 --yes` undoes
+it. Use `--repo <DIR>` to work in another folder.
+
+It is on whenever the agent workspace is, for Claude Code and Codex in panes
+opened by Automexia, and needs no board. To turn it off, add
+`checkpoints = false` under `[agents]` and open a new pane. An agent waits for
+the copy before it starts, usually well under a second; after ten seconds it
+goes on without one.
+
+What a checkpoint holds, and what it does not:
+
+- Every file Git tracks, and every new file that is not ignored.
+- Not files your `.gitignore` excludes.
+- Not new files that look like secrets (`.env`, private keys, credential files),
+  new files over 10 MiB, or any new files when there are more than 5,000 of
+  them or they pass 100 MiB together.
+- Not the contents of submodules or of repositories inside the project.
+- Not commits or what you have staged. Restoring changes files only, so a commit
+  the agent made stays.
+- A file that has changed since, but has no copy now (it became ignored, or Git
+  was told to assume it unchanged), is left as it is and named.
+
+Checkpoints are Git commits under `refs/automexia/checkpoints/` in the
+repository, apart from your branches. Each worktree keeps its newest 50, and
+those of a removed worktree go after 14 days. Nothing sends them anywhere by
+default, but as with stashes, `git log --all` lists them
+(`git log --exclude='refs/automexia/*' --all` does not) and
+`git push --mirror` would send them. To delete them all:
+
+```text
+git for-each-ref --format="delete %(refname)" refs/automexia/ | git update-ref --stdin
+```
+
+For an agent running inside WSL, Automexia on Windows runs Git inside that
+distribution, which therefore needs Git.
+
 ## One worktree per agent task
 
 Two agents in one checkout overwrite each other. A Git worktree gives each task

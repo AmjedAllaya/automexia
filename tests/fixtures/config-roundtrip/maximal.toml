@@ -346,3 +346,4 @@ profiles = [{ id = "roundtrip", name = "Roundtrip", program = "pwsh", args = ["-
 [agents]
 enabled = true
 on-error = "deny"
+checkpoints = true
