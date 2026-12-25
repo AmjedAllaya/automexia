@@ -1,20 +1,22 @@
-//! Pull requests waiting for you, in the terminal.
+//! Pull requests and merge requests waiting for you, in the terminal.
 //!
-//! `automexia review` (or `amx review`) lists the pull requests that need your
+//! `automexia review` (or `amx review`) lists the requests that need your
 //! review, your own and those you take part in, across every account signed
 //! in, searches for others, and reads one: what it is for, its checks and
 //! discussion, and its changes in an order that makes sense. Comments are
 //! written on lines and sent as a review, failed checks are read and run
 //! again, and it can be merged. Each change is made only when asked for.
 //!
-//! GitHub is reached through the GitHub CLI (`gh`), so the sign-in you already
-//! have is used and no token is stored. Everything GitHub answers is treated
-//! as text from a stranger.
+//! GitHub is reached through the GitHub CLI (`gh`) and GitLab through the
+//! GitLab CLI (`glab`), so the sign-in you already have is used and no token
+//! is stored. Everything they answer is treated as text from a stranger.
 //!
 //! Layout of the crate:
 //!
+//! * [`forge`] is what the screen asks of either service.
 //! * [`gh`] runs the GitHub CLI with typed arguments, a deadline and a limit,
-//!   once for each account.
+//!   once for each account, and [`github`] asks it.
+//! * [`gitlab`] does the same for GitLab.
 //! * [`inbox`] asks which pull requests concern you, and searches.
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
@@ -30,6 +32,7 @@ pub mod command;
 pub mod forge;
 pub mod gh;
 pub mod github;
+pub mod gitlab;
 pub mod inbox;
 mod markup;
 pub mod merge;
@@ -55,15 +58,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the extension is and the authority it asks the host for.
 ///
-/// * `ProcessSpawn` covers running `gh`.
-/// * `Network` covers what `gh` asks GitHub on the person's behalf.
+/// * `ProcessSpawn` covers running `gh` and `glab`.
+/// * `Network` covers what they ask GitHub and GitLab on the person's behalf.
 ///
-/// It is off until the person turns it on, because it talks to a service with
+/// It is off until the person turns it on, because it talks to services with
 /// their sign-in.
 pub const MANIFEST: ExtensionManifest = ExtensionManifest {
     id: ID,
     name: "Reviews",
-    description: "Pull requests waiting for you: read them and send your review.",
+    description: "Pull and merge requests waiting for you: read and review them.",
     version: VERSION,
     default_enabled: false,
     capabilities: &[Capability::ProcessSpawn, Capability::Network],
