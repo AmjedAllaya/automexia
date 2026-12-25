@@ -32,6 +32,7 @@
 //!   [`worktree::Git`] port.
 //! * [`checkpoint`] saves a copy of the project's files before each prompt and
 //!   puts them back on request.
+//! * [`handoff`] writes the text that hands a command's failure to an agent.
 //!
 //! The modules above open no socket and read no environment variable. The one
 //! place they start a process is [`worktree::SystemGit`], the adapter that runs
@@ -59,6 +60,7 @@ pub mod command;
 pub mod doctor;
 pub mod event;
 pub mod export;
+pub mod handoff;
 pub mod hook;
 pub mod host;
 pub mod installer;

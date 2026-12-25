@@ -22,6 +22,7 @@ pub use automexia_agent_workspace::{ID, MANIFEST};
 
 use std::sync::{Mutex, OnceLock};
 
+pub use automexia_agent_workspace::handoff::{command_report, FinishedCommand};
 pub(crate) use automexia_agent_workspace::integration::TABLE;
 use automexia_agent_workspace::integration::{
     settings_from_table, settings_to_table, HostFacts, Integration, Settings,
@@ -170,13 +171,28 @@ pub fn settings_table(config: &Config) -> toml::Table {
     settings_to_table(settings_of(config).0)
 }
 
-/// The extension's offer to the extension host.
-pub fn registration() -> Registration {
-    registration_with(facts(), shared_settings().clone())
+/// The one instance of the extension this application holds.
+fn shared_integration() -> &'static Integration {
+    static INTEGRATION: OnceLock<Integration> = OnceLock::new();
+    INTEGRATION.get_or_init(|| Integration::new(facts(), shared_settings().clone()))
 }
 
+/// Whether an agent reported that it works in the pane `route_id`.
+pub fn runs_agent(route_id: usize) -> bool {
+    shared_integration().agent_in_pane(route_id).is_some()
+}
+
+/// The extension's offer to the extension host.
+pub fn registration() -> Registration {
+    registration_of(shared_integration().clone())
+}
+
+#[cfg(test)]
 fn registration_with(facts: HostFacts, settings: SettingsHandle) -> Registration {
-    let integration = Integration::new(facts, settings);
+    registration_of(Integration::new(facts, settings))
+}
+
+fn registration_of(integration: Integration) -> Registration {
     Registration {
         extension_id: ID,
         environment: Some(integration.environment_provider()),
