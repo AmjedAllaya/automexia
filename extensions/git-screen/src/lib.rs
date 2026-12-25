@@ -26,6 +26,7 @@
 //! * [`worktree`] makes and removes more folders of one repository.
 //! * [`overview`] lists the repositories under a folder and what is only there.
 //! * [`practice`] makes a made-up repository for learning the keys.
+//! * [`propose`] opens a pull request with the person's GitHub CLI.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -42,6 +43,7 @@ pub mod overview;
 pub mod patch;
 pub mod pick;
 pub mod practice;
+pub mod propose;
 pub mod screen;
 pub mod stash;
 pub mod status;
@@ -67,12 +69,14 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What the extension is and the authority it asks the host for.
 ///
 /// * `FilesystemRead` covers reading the files of the repository it is shown.
-/// * `ProcessSpawn` covers running `git`, and the user's editor on request.
+/// * `ProcessSpawn` covers running `git`, and on request the user's editor and
+///   GitHub CLI.
 ///
 /// It is on by default because it does nothing until the user types its
 /// command; the switch in the extension list turns the command off. It writes
 /// only what the user asks for on the screen, and it has no network authority:
-/// `git push` and `git pull` are Git's own connections.
+/// `git push` and `git pull` are Git's own connections, and a pull request is
+/// opened by the user's `gh`.
 pub const MANIFEST: ExtensionManifest = ExtensionManifest {
     id: ID,
     name: "Git screen",

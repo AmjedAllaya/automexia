@@ -73,7 +73,21 @@ impl Session<'_> {
                 "Push failed. If the remote has new commits, press f, then p.".to_owned(),
             ));
         }
-        Ok(Some("Pushed.".to_owned()))
+        Ok(Some(self.pushed()?))
+    }
+
+    /// What to say after a push, with the next step when there is one.
+    fn pushed(&self) -> Result<String, Failure> {
+        let offered = self.hub.is_some() && {
+            let branch = sync::current(&self.git)?;
+            let remote = actions::push_remote(&self.git, &branch)?;
+            !sync::is_main(&self.git, &remote, &branch)?
+        };
+        Ok(if offered {
+            "Pushed. Press o to open a pull request.".to_owned()
+        } else {
+            "Pushed.".to_owned()
+        })
     }
 
     fn ask_replace(&mut self) -> Result<(), Failure> {

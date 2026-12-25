@@ -34,7 +34,7 @@ impl Session<'_> {
             Effect::Lfs(entry) => {
                 storage::keep_in_lfs(&self.git, &mut self.journal, &entry)?
             }
-            _ => return Ok(None),
+            other => return self.act_on_pull_request(other),
         };
         Ok(Some(message))
     }
