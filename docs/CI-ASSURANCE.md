@@ -413,6 +413,15 @@ covers those.
   a concurrency group per commit that cancels nothing on `main`, read-only
   permissions, no secrets, and compile-free.
 
+## Release build memory
+
+The release profile links with fat link-time optimization and one code generation
+unit. On Linux, the first-alpha build and cold-build jobs add 8 GiB of swap first,
+because that link outgrows the 16 GiB of a hosted runner, which then stops with a
+shutdown signal and no compiler error. The step removes preinstalled SDKs the
+build does not use to make room, and prints the memory and disk it left. It
+changes only the throwaway runner, not the binaries.
+
 ## Runner capacity retry
 
 GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
