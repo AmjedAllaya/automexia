@@ -193,6 +193,32 @@ class CheckTests(unittest.TestCase):
         self.refused(self.final.replace("## Known issues\n\n", "## Known issues\n\nDRAFT text\n\n", 1), "DRAFT marker")
         self.assertEqual(problems(self.final.replace("## Known issues\n\n", "## Known issues\n\nA draft idea.\n\n", 1)), [])
 
+    def test_a_change_that_only_names_the_marker_or_the_file_scheme_passes(self) -> None:
+        root = Root(self, {"mentions.md": "Fixed\n\n- A draft with a `DRAFT` marker is refused, and a `file://` link "
+                                          "or a file:// address opens no program.\n"})
+        text = reviewed(root.render())
+        self.assertIn("`file://` link", text)
+        self.assertEqual(problems(text), [])
+        for path in ("`file:///x`", "file://host/share", "`/home/someone/x`"):
+            with self.subTest(path=path):
+                self.refused(text.replace("## Known issues\n\n", f"## Known issues\n\nSee {path} now.\n\n", 1),
+                             "local path")
+
+    def test_a_release_too_large_to_quote_is_condensed_until_it_can_ship(self) -> None:
+        detail = "More detail follows. " * 40
+        for count, first, kept, gone in (
+            (20, "Change {} is here.", "More detail follows.", "The full text of every change"),
+            (120, "Change {} is here.", "- Change 7 is here.\n", "More detail follows."),
+            (400, "Change {} is " + "very " * 40 + "long.", "- Added: 400\n", "### Added"),
+        ):
+            with self.subTest(count=count):
+                root = Root(self, {f"change-{n:03}.md": f"Added\n\n- {first.format(n)} {detail}\n" for n in range(count)})
+                text = reviewed(root.render())
+                self.assertEqual(problems(text), [])
+                changes = text.split("## Changes by category\n\n")[1].split("\n## ")[0]
+                self.assertIn(kept, changes)
+                self.assertNotIn(gone, changes)
+
     def test_a_missing_or_reordered_section_is_refused(self) -> None:
         for name in notes.SECTIONS:
             with self.subTest(missing=name):
