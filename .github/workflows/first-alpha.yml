@@ -350,7 +350,9 @@ jobs:
         name: ${{ matrix.artifact }}
         path: dist
         if-no-files-found: error
-    timeout-minutes: 90
+    # The fat link-time build took up to 89 minutes on Apple Silicon; this only
+    # retires a hung job.
+    timeout-minutes: 150
     permissions:
       contents: read
   reproducibility-desktop:

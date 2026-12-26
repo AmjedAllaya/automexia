@@ -422,6 +422,9 @@ shutdown signal and no compiler error. The step removes preinstalled SDKs the
 build does not use to make room, and prints the memory and disk it left. It
 changes only the throwaway runner, not the binaries.
 
+The same build needs up to 89 minutes on a hosted Apple Silicon runner, so each
+build job may run for 150 minutes before it is retired as hung.
+
 ## Runner capacity retry
 
 GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
