@@ -413,6 +413,15 @@ covers those.
   a concurrency group per commit that cancels nothing on `main`, read-only
   permissions, no secrets, and compile-free.
 
+## Release build memory
+
+The release profile links with fat link-time optimization and one code generation
+unit. On Linux, the first-alpha build and cold-build jobs add 8 GiB of swap first,
+because that link outgrows the 16 GiB of a hosted runner, which then stops with a
+shutdown signal and no compiler error. The step removes preinstalled SDKs the
+build does not use to make room, and prints the memory and disk it left. It
+changes only the throwaway runner, not the binaries.
+
 ## Runner capacity retry
 
 GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
@@ -644,9 +653,9 @@ at a time. Before this each of the 31 capture tests (about nine minutes in all
 at their reported times) and each of 1,063 comparisons ran alone. The tool's
 own process owner serves one command per Python process, so each worker is a
 separate process that owns its own commands. A failure stops new work, lets the
-running tests finish under their own two-minute deadlines, and reports the
+running tests finish under their own four-minute deadlines, and reports the
 failure with the lowest index, never whichever finished first. Evidence order,
-the log order and the thirty-minute campaign ceiling are unchanged, and `--jobs`
+the log order and the 45-minute campaign ceiling are unchanged, and `--jobs`
 defaults to one, which is also what a two-CPU runner resolves to and what the
 native macOS and Windows visual jobs keep. Every run now prints and records
 `Visual stage seconds` (build, capture, seal, compare) in `summary.json`, so a

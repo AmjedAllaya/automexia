@@ -1959,7 +1959,7 @@ On Windows, use `target/debug/xtask.exe`. The Python process owner waits for the
 GUI-subsystem test executable, bounds output and deadlines, and retires owned
 processes. Do not launch that executable with an asynchronous desktop launcher.
 Each discovered visual test runs exactly once in an owned process, with a
-two-minute deadline per test and thirty minutes for the entire capture campaign.
+four-minute deadline per test and 45 minutes for the entire capture campaign.
 Partial logs survive timeouts; ignored, empty or partial runs cannot pass. This
 separates a slow platform's total raster workload from a stuck individual test.
 `--jobs N` (1 to 8, default 1) runs that many capture tests, and later that many
