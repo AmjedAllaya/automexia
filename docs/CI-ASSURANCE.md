@@ -653,9 +653,9 @@ at a time. Before this each of the 31 capture tests (about nine minutes in all
 at their reported times) and each of 1,063 comparisons ran alone. The tool's
 own process owner serves one command per Python process, so each worker is a
 separate process that owns its own commands. A failure stops new work, lets the
-running tests finish under their own two-minute deadlines, and reports the
+running tests finish under their own four-minute deadlines, and reports the
 failure with the lowest index, never whichever finished first. Evidence order,
-the log order and the thirty-minute campaign ceiling are unchanged, and `--jobs`
+the log order and the 45-minute campaign ceiling are unchanged, and `--jobs`
 defaults to one, which is also what a two-CPU runner resolves to and what the
 native macOS and Windows visual jobs keep. Every run now prints and records
 `Visual stage seconds` (build, capture, seal, compare) in `summary.json`, so a
