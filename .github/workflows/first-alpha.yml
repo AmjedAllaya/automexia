@@ -265,6 +265,20 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
     - run: rustup target add ${{ matrix.target }}
+    - name: Add swap for the release link
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The fat-LTO link of the release binaries outgrows a 16 GB runner, which then
+        # stops without an error. Preinstalled SDKs no build uses make room on the disk.
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+        sudo fallocate -l 8G /swapfile.release
+        sudo chmod 600 /swapfile.release
+        sudo mkswap /swapfile.release > /dev/null
+        sudo swapon /swapfile.release
+        free -h
+        df -h /
     - name: Build native release artifact
       shell: bash
       run: python tools/ci/reproducible_build.py --build-once --target "${{ matrix.target }}"
@@ -458,6 +472,19 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         rustup target add "${{ matrix.target }}" --toolchain "$RUSTUP_TOOLCHAIN"
         python tools/ci/rust_toolchain.py verify --kind development
+    - name: Add swap for the release link
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The fat-LTO link of the release binaries outgrows a 16 GB runner, which then
+        # stops without an error. Preinstalled SDKs no build uses make room on the disk.
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+        sudo fallocate -l 8G /swapfile.release
+        sudo chmod 600 /swapfile.release
+        sudo mkswap /swapfile.release > /dev/null
+        sudo swapon /swapfile.release
+        free -h
+        df -h /
     - name: Verify two independent cold source builds
       shell: bash
       run: |
