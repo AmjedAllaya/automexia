@@ -179,7 +179,7 @@ jobs:
         python tools/ci/rust_toolchain.py verify --kind nightly
     - name: Install the nightly-2026-08-25 compiler required by libFuzzer
       run: rustup toolchain install nightly-2026-08-25 --profile minimal
-    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+    - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-fuzz@0.13.1
     - name: Fuzz ${{ matrix.target }} with nightly-2026-08-25
@@ -408,7 +408,7 @@ jobs:
         set -euo pipefail
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
-    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+    - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute and retain Criterion measurements
@@ -458,7 +458,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'compiler installation failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+    - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute native GUI resource stress and controlled benchmarks
@@ -684,7 +684,7 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
     - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+    - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-packager@0.11.8
     - shell: bash
