@@ -37,7 +37,7 @@ jobs:
       # Install before checkout so rustup never sees the repository's
       # rust-toolchain.toml and downloads a compiler this job does not need.
       - name: Install pinned RustSec audit tool
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
         with:
           tool: cargo-audit@0.22.0
           fallback: none

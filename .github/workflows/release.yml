@@ -256,7 +256,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'compiler installation failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+    - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute the exact native and benchmark release workload
@@ -446,7 +446,7 @@ jobs:
     - name: Install native Linux build dependencies
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev shellcheck zsh fish fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
     - name: Install pinned release quality tools
-      uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+      uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b
       with:
         tool: cargo-nextest@0.9.137,cargo-audit@0.22.0,cargo-deny@0.20.2
     - name: Formatting
@@ -798,7 +798,7 @@ jobs:
         if ($scripts.Count -eq 0) { throw 'no PowerShell integration files were provided for signing' }
     - name: Authenticate to Azure Artifact Signing
       if: vars.AUTOMEXIA_WINDOWS_SIGNING_BACKEND == 'azure-artifact-signing'
-      uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+      uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
       with:
         client-id: ${{ secrets.AZURE_CLIENT_ID }}
         tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -1035,7 +1035,7 @@ jobs:
         if ($msi.Count -ne 1 -or $zip.Count -ne 1) { throw 'expected exactly one MSI and one ZIP to finalize' }
     - name: Authenticate to Azure Artifact Signing
       if: vars.AUTOMEXIA_WINDOWS_SIGNING_BACKEND == 'azure-artifact-signing'
-      uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+      uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
       with:
         client-id: ${{ secrets.AZURE_CLIENT_ID }}
         tenant-id: ${{ secrets.AZURE_TENANT_ID }}
