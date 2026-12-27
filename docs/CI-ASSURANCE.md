@@ -425,6 +425,10 @@ changes only the throwaway runner, not the binaries.
 The same build needs up to 89 minutes on a hosted Apple Silicon runner, so each
 build job may run for 150 minutes before it is retired as hung.
 
+On Windows, the release link writes its debug database with 8 KiB pages. With the
+default 4 KiB pages the database can pass 4 GiB and the link fails with LNK1140.
+The database is not shipped.
+
 ## Runner capacity retry
 
 GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
