@@ -52,6 +52,7 @@ pub(crate) fn pull_request() -> PullRequest {
         state: State::Open,
         mergeable: String::new(),
         branch_here: true,
+        home: None,
         description: vec!["Stops the random logouts.".to_owned()],
         additions: 1,
         deletions: 1,
@@ -77,6 +78,7 @@ pub(crate) fn pull_request() -> PullRequest {
         ci_project: None,
         verdicts: BTreeMap::new(),
         line_comments: vec![LineComment {
+            suggested: None,
             id: 7,
             reply_to: None,
             author: "sam".to_owned(),

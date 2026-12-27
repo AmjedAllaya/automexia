@@ -26,15 +26,17 @@ behavior with its own authority.
    GitHub is what the person chooses: a review or a reply (`POST`, with its
    JSON on standard input, where no other program sees it), resolving a
    conversation (a GraphQL mutation), a merge (`PUT`) with deleting its branch
-   (`DELETE`), running failed jobs again (`POST`), and auto-merge, which goes
-   through `gh pr merge --auto`. GraphQL variables that are text are given
-   with `--raw-field`, so none is ever read as a file. A review is sent from a
-   screen that shows the comments, the summary and the unread files; the
-   cursor starts on the decision that changes the least. The others ask `y /
-   n`. A review and a merge name the commit the person read, so nothing that
-   was not read is approved or merged. A change that gets no answer is
-   reported as unknown and never repeated by itself. Opening a pull request in
-   the browser goes through `gh pr view --web`.
+   (`DELETE`), running failed jobs again (`POST`), auto-merge, which goes
+   through `gh pr merge --auto`, and committing a suggested change to the pull
+   request's branch (the file is read at the commit the person saw and written
+   with `PUT`). GraphQL variables that are text are given with `--raw-field`,
+   so none is ever read as a file. A review is sent from a screen that shows
+   the comments, the summary and the unread files; the cursor starts on the
+   decision that changes the least. The others ask `y / n`. A review and a
+   merge name the commit the person read, so nothing that was not read is
+   approved or merged. A change that gets no answer is reported as unknown and
+   never repeated by itself. Opening a pull request in the browser goes
+   through `gh pr view --web`.
 4. **GitHub's answers are untrusted.** Repository names are checked before they
    are placed in a request path, commit names must be hexadecimal, and every
    title, body, comment, path and patch line is stripped of control and

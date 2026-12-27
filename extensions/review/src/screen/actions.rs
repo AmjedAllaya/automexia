@@ -3,11 +3,14 @@
 
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::view::{line, Line, Style};
+use automexia_git_screen::text::printable;
 
+use crate::fix::Suggested;
 use crate::forge::Kind;
 use crate::inbox::State;
 use crate::merge::{Gate, Method};
-use crate::pull::{Outcome, PullRequest};
+use crate::pull::{LineComment, Outcome, PullRequest};
+use crate::reading;
 
 use super::compose::rows_of;
 use super::content::{outcome_mark, wrap};
@@ -54,6 +57,56 @@ impl Merging {
 }
 
 /// The workflow runs that have a failed job.
+/// The last change suggested in the conversation that comment `started`
+/// began, with who suggested it and for which file.
+pub(super) fn suggestion(
+    pull: &PullRequest,
+    started: u64,
+) -> Option<(&LineComment, &Suggested)> {
+    pull.line_comments
+        .iter()
+        .rev()
+        .filter(|one| one.id == started || one.reply_to == Some(started))
+        .find_map(|one| Some((one, one.suggested.as_ref()?)))
+}
+
+/// The question that applies a conversation's suggestion, or why it cannot be.
+fn applying(pull: &PullRequest, started: u64) -> Result<Confirm, &'static str> {
+    if pull.kind == Kind::AzureDevOps {
+        return Err("Azure DevOps has no suggested changes.");
+    }
+    if pull.state != State::Open {
+        return Err("It is no longer open.");
+    }
+    let (comment, suggested) = suggestion(pull, started)
+        .ok_or("No change is suggested in this conversation.")?;
+    let change = match suggested {
+        Suggested::Change(change) => change.clone(),
+        Suggested::Unfit(why) => return Err(why),
+    };
+    let home = pull
+        .home
+        .as_ref()
+        .ok_or("Its branch is gone, so nothing can be committed.")?;
+    let mut question = format!(
+        "Commit {}'s change to {} of {}?",
+        comment.author,
+        change.range(),
+        printable(home.branch.as_bytes()),
+    );
+    // Such as a file that changes what CI runs, which is worth a second look.
+    let file = pull.files.iter().find(|file| file.path == comment.path);
+    if let Some(why) = file.and_then(reading::risk) {
+        question.push_str(&format!(" The file {why}."));
+    }
+    question.push_str(" y / n");
+    let effect = Effect::Apply {
+        path: comment.path.clone(),
+        change,
+    };
+    Ok(Confirm { question, effect })
+}
+
 fn failed_runs(pull: &PullRequest) -> Vec<u64> {
     let mut runs: Vec<u64> = pull
         .checks
@@ -77,6 +130,15 @@ fn moved(key: &Key, row: usize, last: usize) -> Option<usize> {
 }
 
 impl Model {
+    pub(super) fn ask_to_apply(&mut self, started: u64) {
+        let asked = self.pull.as_ref().map(|pull| applying(pull, started));
+        match asked {
+            Some(Ok(confirm)) => self.confirm = Some(confirm),
+            Some(Err(why)) => self.notice = Some(Notice::Info(why.to_owned())),
+            None => {}
+        }
+    }
+
     pub(super) fn open_checks(&mut self) {
         if self
             .pull
