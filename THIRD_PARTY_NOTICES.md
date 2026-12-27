@@ -61,6 +61,12 @@ SOFTWARE.
 MIT OR Apache-2.0. Both original licenses are included in that directory;
 `UPSTREAM.md` records source provenance, the local correction and review policy.
 
+## zbus
+
+`third-party/zbus/` contains a modified copy of zbus 5.18.0 under the MIT license,
+included in that directory. `UPSTREAM.md` records its origin and the backported
+security fix.
+
 ## AccessKit native adapters
 
 `third-party/accesskit-windows/` contains a modified AccessKit Windows 0.35.1,

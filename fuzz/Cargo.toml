@@ -71,6 +71,7 @@ members = ["."]
 # Exercise the same reviewed local dependencies as the application workspace.
 [patch.crates-io]
 inout = { path = "../third-party/inout" }
+zbus = { path = "../third-party/zbus" }
 accesskit_windows = { path = "../third-party/accesskit-windows" }
 accesskit_unix = { path = "../third-party/accesskit-unix" }
 accesskit_macos = { path = "../third-party/accesskit-macos" }

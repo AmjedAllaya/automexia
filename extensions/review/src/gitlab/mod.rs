@@ -24,6 +24,7 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind, Verb};
 use crate::inbox::is_project;
 use crate::merge::{Gate, Merged, Method};
@@ -129,6 +130,15 @@ impl Forge for GitLab {
         resolved: bool,
     ) -> Result<(), Error> {
         write::set_resolved(self.api.as_ref(), pull, thread, resolved)
+    }
+
+    fn apply(
+        &self,
+        pull: &PullRequest,
+        path: &str,
+        change: &Change,
+    ) -> Result<(), Error> {
+        write::apply(self.api.as_ref(), pull, path, change)
     }
 
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error> {

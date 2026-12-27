@@ -820,6 +820,7 @@ version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-git-screen",
+ "base64",
  "clap",
  "criterion",
  "proptest",
@@ -5377,6 +5378,7 @@ dependencies = [
 name = "rio-notifier"
 version = "0.4.0"
 dependencies = [
+ "async-io",
  "block2 0.6.2",
  "objc-rs",
  "objc2 0.6.4",
@@ -6824,6 +6826,7 @@ version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf3923a6f5c4c6382e0b653c4117f48d631ea17f38ed86e2a828e6f7412f5239"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
@@ -8208,8 +8211,6 @@ dependencies = [
 [[package]]
 name = "zbus"
 version = "5.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe18fb60dc696039e738717b76eaea21e7a4489bbb1885020b43c94236d7e98a"
 dependencies = [
  "async-broadcast",
  "async-executor",

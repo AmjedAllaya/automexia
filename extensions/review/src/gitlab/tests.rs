@@ -1,6 +1,9 @@
 //! A merge request read, reviewed and merged.
 
+use base64::Engine;
+
 use super::fixtures::{Fake, PROJECT};
+use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::inbox::{self, Group};
 use crate::merge::Method;
@@ -357,4 +360,50 @@ fn a_name_that_could_leave_the_project_is_never_asked_for() {
     let host = Fake::default();
     assert!(host.source().forge.load("a/../..", 1).is_err());
     assert!(host.asked().is_empty());
+}
+
+/// The change the fake's reply suggests, as it was read.
+fn suggested(head: &'static str) -> (Fake, PullRequest, Option<Suggested>) {
+    let host = Fake {
+        suggests: Some(head),
+        ..Fake::default()
+    };
+    let pull = read(&host);
+    let found = pull
+        .line_comments
+        .iter()
+        .find_map(|comment| comment.suggested.clone());
+    (host, pull, found)
+}
+
+#[test]
+fn a_suggestion_is_committed_to_the_merge_requests_branch() {
+    let (host, pull, found) = suggested("c0ffee00");
+    let Some(Suggested::Change(change)) = found else {
+        panic!("{found:?}");
+    };
+    // One line above the commented one is replaced with it.
+    assert_eq!((change.first, change.last), (30, 31));
+    host.source()
+        .forge
+        .apply(&pull, "src/token.rs", &change)
+        .expect("applied");
+    let (what, body) = host.sent().pop().expect("a commit");
+    assert_eq!(what, "PUT projects/5/repository/files/src%2Ftoken.rs");
+    let body: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(body["branch"], "fix-token");
+    assert_eq!(body["last_commit_id"], "1a57");
+    let engine = base64::engine::general_purpose::STANDARD;
+    let made = engine
+        .decode(body["content"].as_str().unwrap_or_default())
+        .expect("base64");
+    let made = String::from_utf8(made).expect("text");
+    assert!(made.ends_with("//\nx\n}\n"), "{made}");
+    assert_eq!(made.lines().count(), 31);
+}
+
+#[test]
+fn a_suggestion_written_before_the_newest_commit_is_not_offered() {
+    let (_, _, found) = suggested("0ld");
+    assert_eq!(found, Some(Suggested::Unfit(fix::OLDER)));
 }
