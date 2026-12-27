@@ -1873,7 +1873,10 @@ pub struct GridGlyphRasterizer {
     /// across panes; the duplication is cheap (a few bytes per
     /// (char, route) pair) compared to the cost of mis-rendering.
     font_resolve: FxHashMap<(char, u8, usize), (u32, bool)>,
-    ascent_cache: FxHashMap<(u32, u16), i16>,
+    /// The primary face's ascent per size. Every glyph of a row hangs from its
+    /// baseline: a fallback face's own ascent (Apple Color Emoji's is larger at
+    /// small sizes) would move that face's glyphs off the line.
+    ascent_cache: FxHashMap<u16, i16>,
     /// `(should_embolden, should_italicize)` per font_id. Read from
     /// `FontData` synthesis flags; matches the rich-text rasterizer's
     /// convention.
@@ -2217,16 +2220,19 @@ fn shape_run_ct(
             h
         }
     };
-    let ascent_px = *rasterizer
-        .ascent_cache
-        .entry((font_id, size_bucket))
-        .or_insert_with(|| {
+    let ascent_px = match rasterizer.ascent_cache.get(&size_bucket) {
+        Some(&ascent) => ascent,
+        None => {
+            let primary = rio_backend::sugarloaf::font::FONT_ID_REGULAR;
             let m = rio_backend::sugarloaf::font::macos::font_metrics(
-                &handle,
+                &font_library.ct_font(primary)?,
                 size_u16 as f32,
             );
-            m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16
-        });
+            let ascent = m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+            rasterizer.ascent_cache.insert(size_bucket, ascent);
+            ascent
+        }
+    };
     let ct_glyphs = rio_backend::sugarloaf::font::macos::shape_text_utf16(
         &handle,
         &rasterizer.run_utf16_scratch,
@@ -2280,13 +2286,23 @@ fn shape_run_swash(
         key: font_entry.2,
     };
 
-    let ascent_px = *rasterizer
-        .ascent_cache
-        .entry((font_id, size_bucket))
-        .or_insert_with(|| {
-            let m = font_ref.metrics(&[]).scale(size_u16 as f32);
-            m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16
-        });
+    let ascent_px = match rasterizer.ascent_cache.get(&size_bucket) {
+        Some(&ascent) => ascent,
+        None => {
+            let primary = rio_backend::sugarloaf::font::FONT_ID_REGULAR;
+            let (data, offset, key) = font_library.inner.read().get_data(&primary)?;
+            let m = FontRef {
+                data: data.as_ref(),
+                offset,
+                key,
+            }
+            .metrics(&[])
+            .scale(size_u16 as f32);
+            let ascent = m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+            rasterizer.ascent_cache.insert(size_bucket, ascent);
+            ascent
+        }
+    };
 
     const WGHT_TAG: u32 = u32::from_be_bytes(*b"wght");
     let wght_var = wght.map(|v| Setting {
@@ -2961,7 +2977,7 @@ pub(crate) fn build_row_fg_probed(
             // Cache hit — ascent already stored.
             rasterizer
                 .ascent_cache
-                .get(&(font_id, size_bucket))
+                .get(&size_bucket)
                 .copied()
                 .unwrap_or(0)
         } else {

@@ -133,6 +133,74 @@ fn parsed_combining_marks_shape_without_moving_following_cells() {
     assert_eq!(emitted[0].last().unwrap().0, [1, 0]);
 }
 
+/// The size and vertical bearing of an `é` in a 32 pixel row at a 24 pixel font
+/// size. The primary face fills the four style slots; fallbacks follow them.
+fn e_acute_size_and_bearing_y(
+    primary: &'static [u8],
+    fallback: Option<&'static [u8]>,
+) -> ([u32; 2], i16) {
+    let mut data = FontLibraryData::default();
+    for face in [primary; 4].into_iter().chain(fallback) {
+        data.insert(FontData::from_static_slice(face).unwrap());
+    }
+    let fonts = FontLibrary {
+        inner: Arc::new(parking_lot::RwLock::new(data)),
+    };
+    let (rows, styles, extras) = snapshot(&mut terminal("\u{e9}"));
+    let mut glyphs = Vec::new();
+    build_row_fg_classified(
+        &rows[0],
+        80,
+        0,
+        &styles,
+        &extras,
+        &fixture_renderer(false),
+        &TermColors::default(),
+        &mut GridGlyphRasterizer::new(),
+        &mut GridRenderer::Cpu(CpuGridRenderer::new(80, 12)),
+        24.0,
+        14.0,
+        32.0,
+        None,
+        &[],
+        &fonts,
+        0,
+        None,
+        &mut glyphs,
+        None,
+        None,
+        None,
+    );
+    let glyph = glyphs
+        .iter()
+        .find(|glyph| glyph.grid_pos == [0, 0])
+        .expect("the letter must be drawn");
+    (glyph.glyph_size, glyph.bearings[1])
+}
+
+#[test]
+fn a_fallback_font_sits_on_the_primary_fonts_baseline() {
+    const SYMBOLS: &[u8] = include_bytes!(
+        "../../../rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf"
+    );
+    // The symbols face ascends 0.800 em and Cascadia Code 0.928 em: 19 and 22
+    // pixels at 24. The symbols face has no `é`, so behind it Cascadia Code is a
+    // fallback whose glyph must hang from the symbols face's baseline.
+    let (size, alone) =
+        e_acute_size_and_bearing_y(constants::FONT_CASCADIA_CODE_NF, None);
+    let (fallback_size, behind) =
+        e_acute_size_and_bearing_y(SYMBOLS, Some(constants::FONT_CASCADIA_CODE_NF));
+    assert_eq!(
+        fallback_size, size,
+        "the same Cascadia Code glyph in both rows"
+    );
+    assert_eq!(
+        behind - alone,
+        3,
+        "a fallback glyph must use the primary font's ascent, not its own"
+    );
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 fn native_emoji_grid(input: &str) -> (Vec<CellText>, usize) {
     let mut data = FontLibraryData::default();

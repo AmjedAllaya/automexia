@@ -377,7 +377,8 @@ and optional CSS-style `weight` (100…900). `style` is `"default"`, `false` to
 reuse regular, or a named face style. On macOS a named style draws that exact
 face, including a named instance of a variable font or a face inside a font
 collection. `symbol-map` entries use `start`, `end`,
-and `font-family` Unicode ranges. The default family is Cascadia Code and the
+and `font-family` Unicode ranges. Text drawn with a fallback or mapped face, such
+as emoji or CJK, sits on the primary family's baseline. The default family is Cascadia Code and the
 default size is 18 pt. Runtime `Ctrl`/`Cmd` zoom applies to every open pane and
 window and is restored on the next launch. Reset clears the saved font override
 and returns to this configured size. The saved override has precedence during a
