@@ -1,2 +1,0 @@
-Changed
-- The release identity (tag, native version, prerelease flag and Windows installer number) is now derived from the `X.Y.Z[-alpha]` grammar and the workspace version in `Cargo.toml` instead of a hand-edited list of alpha releases, so a new alpha needs no change under `tools/ci/`. Malformed prerelease names are still rejected for every field, and every published alpha keeps its tag and numbers.

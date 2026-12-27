@@ -58,7 +58,7 @@ accesskit_unix = { path = "third-party/accesskit-unix" }
 accesskit_macos = { path = "third-party/accesskit-macos" }
 
 [workspace.package]
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 authors = [
     "Automexia Contributors",
     "Raphael Amorim <rapha850@gmail.com>",
@@ -100,35 +100,35 @@ tracing-subscriber = "0.3.23"
 wasm-bindgen = "0.2.106"
 wasm-bindgen-futures = "0.4.34"
 windows-sys = "0.61.2"
-automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.6-alpha" }
-automexia-git-screen = { path = "extensions/git-screen", version = "0.0.6-alpha" }
-automexia-review = { path = "extensions/review", version = "0.0.6-alpha" }
-automexia-chats = { path = "extensions/chats", version = "0.0.6-alpha" }
-automexia-connector = { path = "extensions/connector", version = "0.0.6-alpha" }
-automexia-keybindings = { path = "automexia-keybindings", version = "0.0.6-alpha" }
-automexia-extension-api = { path = "automexia-extension-api", version = "0.0.6-alpha" }
-automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.6-alpha" }
-automexia-ecosystem = { path = "automexia-ecosystem", version = "0.0.6-alpha" }
-automexia-ecosystem-runtime = { path = "automexia-ecosystem-runtime", version = "0.0.6-alpha" }
-automexia-connectivity = { path = "automexia-connectivity", version = "0.0.6-alpha" }
-automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.6-alpha" }
-automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.6-alpha" }
-automexia-strict-json = { path = "automexia-strict-json", version = "0.0.6-alpha" }
-automexia-text = { path = "automexia-text", version = "0.0.6-alpha" }
-automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.6-alpha" }
-automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.6-alpha" }
-automexia-devops = { path = "automexia-devops", version = "0.0.6-alpha" }
-automexia-devops-aws = { path = "extensions/devops-aws", version = "0.0.6-alpha" }
-automexia-devops-azure = { path = "extensions/devops-azure", version = "0.0.6-alpha" }
-automexia-devops-gcp = { path = "extensions/devops-gcp", version = "0.0.6-alpha" }
-automexia-devops-kubernetes = { path = "extensions/devops-kubernetes", version = "0.0.6-alpha" }
-automexia-devops-openshift = { path = "extensions/devops-openshift", version = "0.0.6-alpha" }
-automexia-devops-teleport = { path = "extensions/devops-teleport", version = "0.0.6-alpha" }
-automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.6-alpha" }
-automexia-image = { path = "automexia-image", version = "0.0.6-alpha" }
-automexia-ui-model = { path = "automexia-ui-model", version = "0.0.6-alpha" }
-automexia-update = { path = "automexia-update", version = "0.0.6-alpha" }
-automexia-update-helper = { path = "automexia-update-helper", version = "0.0.6-alpha" }
+automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.7-alpha" }
+automexia-git-screen = { path = "extensions/git-screen", version = "0.0.7-alpha" }
+automexia-review = { path = "extensions/review", version = "0.0.7-alpha" }
+automexia-chats = { path = "extensions/chats", version = "0.0.7-alpha" }
+automexia-connector = { path = "extensions/connector", version = "0.0.7-alpha" }
+automexia-keybindings = { path = "automexia-keybindings", version = "0.0.7-alpha" }
+automexia-extension-api = { path = "automexia-extension-api", version = "0.0.7-alpha" }
+automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.7-alpha" }
+automexia-ecosystem = { path = "automexia-ecosystem", version = "0.0.7-alpha" }
+automexia-ecosystem-runtime = { path = "automexia-ecosystem-runtime", version = "0.0.7-alpha" }
+automexia-connectivity = { path = "automexia-connectivity", version = "0.0.7-alpha" }
+automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.7-alpha" }
+automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.7-alpha" }
+automexia-strict-json = { path = "automexia-strict-json", version = "0.0.7-alpha" }
+automexia-text = { path = "automexia-text", version = "0.0.7-alpha" }
+automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.7-alpha" }
+automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.7-alpha" }
+automexia-devops = { path = "automexia-devops", version = "0.0.7-alpha" }
+automexia-devops-aws = { path = "extensions/devops-aws", version = "0.0.7-alpha" }
+automexia-devops-azure = { path = "extensions/devops-azure", version = "0.0.7-alpha" }
+automexia-devops-gcp = { path = "extensions/devops-gcp", version = "0.0.7-alpha" }
+automexia-devops-kubernetes = { path = "extensions/devops-kubernetes", version = "0.0.7-alpha" }
+automexia-devops-openshift = { path = "extensions/devops-openshift", version = "0.0.7-alpha" }
+automexia-devops-teleport = { path = "extensions/devops-teleport", version = "0.0.7-alpha" }
+automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.7-alpha" }
+automexia-image = { path = "automexia-image", version = "0.0.7-alpha" }
+automexia-ui-model = { path = "automexia-ui-model", version = "0.0.7-alpha" }
+automexia-update = { path = "automexia-update", version = "0.0.7-alpha" }
+automexia-update-helper = { path = "automexia-update-helper", version = "0.0.7-alpha" }
 
 # Note: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations
 # Sugarloaf example uses path when used locally, but uses
