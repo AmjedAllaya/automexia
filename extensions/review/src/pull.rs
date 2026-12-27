@@ -7,6 +7,7 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::gh::Host;
 use crate::inbox::{is_repository, login, seconds, Person, State};
@@ -58,6 +59,8 @@ pub struct LineComment {
     pub line: Option<u64>,
     /// The line is numbered in the old file.
     pub old_side: bool,
+    /// The change it suggests, if it suggests one.
+    pub suggested: Option<Suggested>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +73,15 @@ pub struct ChangedFile {
     pub deletions: u64,
     /// Its hunks, or `None` for a binary or very large change.
     pub patch: Option<String>,
+}
+
+/// The repository and branch a pull request comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    /// `owner/name` on GitHub, or a GitLab project's number.
+    pub repository: String,
+    /// The branch as the service names it.
+    pub branch: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +102,8 @@ pub struct PullRequest {
     pub mergeable: String,
     /// Its branch is in the repository itself, not in someone's copy.
     pub branch_here: bool,
+    /// Where its branch lives, when a change can be committed to it.
+    pub home: Option<Home>,
     pub description: Vec<String>,
     pub additions: u64,
     pub deletions: u64,
@@ -232,6 +246,8 @@ struct Comment {
     line: Option<u64>,
     original_line: Option<u64>,
     side: Option<String>,
+    start_line: Option<u64>,
+    start_side: Option<String>,
 }
 
 /// The lines of a text written by someone, each made safe to show.
@@ -327,9 +343,21 @@ fn verdicts(reviews: Vec<Review>) -> BTreeMap<String, Verdict> {
     decided
 }
 
+/// The change a comment suggests for the lines it is on, as they are now.
+fn suggestion(comment: &Comment) -> Option<Suggested> {
+    let body = readable(comment.body.as_deref().unwrap_or_default());
+    let new_lines = |side: &Option<String>| side.as_deref() != Some("LEFT");
+    let on = comment
+        .line
+        .filter(|_| new_lines(&comment.side) && new_lines(&comment.start_side))
+        .map(|last| (comment.start_line.unwrap_or(last), last));
+    fix::suggested(&body, &comment.path, on, false)
+}
+
 fn line_comment(comment: Comment) -> LineComment {
     let old_side = comment.side.as_deref() == Some("LEFT");
     LineComment {
+        suggested: suggestion(&comment),
         id: comment.id,
         reply_to: comment.in_reply_to_id,
         author: login(comment.user),
@@ -419,6 +447,10 @@ pub fn load(
             _ => State::Open,
         },
         mergeable: printable(pull.mergeable_state.unwrap_or_default().as_bytes()),
+        home: pull.head.repo.as_ref().map(|repo| Home {
+            repository: repo.full_name.clone(),
+            branch: pull.head.name.clone(),
+        }),
         branch_here: pull
             .head
             .repo

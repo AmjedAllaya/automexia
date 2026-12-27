@@ -46,7 +46,8 @@ NATIVE_JOBS = {
 MAX_API_BYTES = 8 * 1024 * 1024
 
 
-def checked_process(argv: list[str], *, allow_failure: bool = False, timeout: int = 120) -> subprocess.CompletedProcess:
+def checked_process(argv: list[str], *, allow_failure: bool = False, timeout: int = 120,
+                    data: bytes | None = None) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env.pop("GH_DEBUG", None)
     if Path(argv[0]).name.casefold() in ("wsl", "wsl.exe", "minisign", "minisign.exe"):
@@ -54,7 +55,7 @@ def checked_process(argv: list[str], *, allow_failure: bool = False, timeout: in
                     "AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY", "WSLENV"):
             env.pop(key, None)
     env.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1", GH_PAGER="cat")
-    result = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+    result = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, env=env)
     if len(result.stdout) + len(result.stderr) > MAX_API_BYTES:
         raise ValueError("release tool output exceeded its limit")
     if result.returncode and not allow_failure:
@@ -64,14 +65,13 @@ def checked_process(argv: list[str], *, allow_failure: bool = False, timeout: in
 
 def api(endpoint: str, *, fields: dict | None = None, missing: bool = False, method: str = "POST", allow_array: bool = False) -> dict | list | None:
     args = ["gh", "api", "--include", endpoint]
+    data = None
     if fields is not None:
-        args.extend(["--method", method])
-        for key, value in fields.items():
-            if isinstance(value, bool):
-                args.extend(["-F", f"{key}={str(value).lower()}"])
-            else:
-                args.extend(["-f", f"{key}={value}"])
-    result = checked_process(args, allow_failure=True)
+        # Fields go as JSON on standard input: Windows refuses a command line
+        # over 32,767 characters, and release notes can be longer than that.
+        args.extend(["--method", method, "--input", "-"])
+        data = json.dumps(fields).encode("utf-8")
+    result = checked_process(args, allow_failure=True, data=data)
     raw = result.stdout.decode("utf-8").replace("\r\n", "\n")
     headers, separator, body = raw.partition("\n\n")
     status = re.match(r"HTTP/[^ ]+ (\d{3})", headers)

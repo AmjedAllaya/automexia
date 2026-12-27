@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 
+use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::merge::{Merged, Method};
 use crate::suggest::Suggestions;
@@ -202,6 +203,18 @@ fn resolve(
     })
 }
 
+fn apply(
+    model: &mut Model,
+    sources: &[Source],
+    path: &str,
+    change: &Change,
+) -> Result<(), Error> {
+    let done = "Committed to its branch; R shows it if it is not here yet.";
+    change_and_reread(model, sources, done, |forge, pull| {
+        forge.apply(pull, path, change)
+    })
+}
+
 fn open(
     model: &mut Model,
     sources: &[Source],
@@ -258,6 +271,7 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Rerun { runs } => rerun(model, sources, runs),
         Effect::Reply { thread, body } => reply(model, sources, *thread, body),
         Effect::Resolve { node, resolved } => resolve(model, sources, node, *resolved),
+        Effect::Apply { path, change } => apply(model, sources, path, change),
         Effect::Browse {
             account,
             repository,

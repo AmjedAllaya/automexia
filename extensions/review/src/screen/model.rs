@@ -8,6 +8,7 @@ use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::model::TextArea;
 use automexia_git_screen::text::printable;
 
+use crate::fix::Change;
 use crate::inbox::{Group, Inbox, Item};
 use crate::merge::Method;
 use crate::pull::PullRequest;
@@ -101,6 +102,11 @@ pub enum Effect {
         node: String,
         resolved: bool,
     },
+    /// Commit a suggested change to the pull request's branch.
+    Apply {
+        path: String,
+        change: Change,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +135,8 @@ pub struct Model {
     pub replies: BTreeMap<u64, String>,
     /// The cursor is on a conversation, so its keys are shown.
     pub on_thread: bool,
+    /// That conversation suggests a change that can be applied.
+    pub on_suggestion: bool,
     /// The cursor of the screen that sends a review: the decisions, then the
     /// comments.
     pub submit_row: usize,
@@ -180,6 +188,7 @@ impl Default for Model {
             writing: None,
             replies: BTreeMap::new(),
             on_thread: false,
+            on_suggestion: false,
             submit_row: 0,
             before_submit: Mode::Brief,
             leaving: false,
@@ -406,6 +415,7 @@ impl Model {
             }
             ('r', Under::Thread(thread)) => self.write_reply(thread),
             ('v', Under::Thread(thread)) => self.ask_to_resolve(thread),
+            ('a', Under::Thread(thread)) => self.ask_to_apply(thread),
             _ => {
                 self.notice =
                     Some(Notice::Info("Move to a conversation first.".to_owned()));
@@ -837,7 +847,7 @@ impl Model {
             }
             Key::Char('[') if self.file > 0 => self.read_file(self.file - 1),
             Key::Char(' ') => self.view_file(),
-            Key::Char(acting @ ('c' | 'r' | 'v')) => self.act_on_line(*acting),
+            Key::Char(acting @ ('a' | 'c' | 'r' | 'v')) => self.act_on_line(*acting),
             Key::Escape | Key::Left | Key::Char('h') => self.mode = Mode::Brief,
             _ => {}
         }

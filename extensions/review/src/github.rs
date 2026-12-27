@@ -4,6 +4,7 @@ use std::thread;
 
 use serde::Deserialize;
 
+use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind};
 use crate::gh::Host;
 use crate::inbox::{
@@ -165,6 +166,15 @@ impl Forge for GitHub {
         resolved: bool,
     ) -> Result<(), Error> {
         threads::set_resolved(self.0.as_ref(), thread, resolved)
+    }
+
+    fn apply(
+        &self,
+        pull: &PullRequest,
+        path: &str,
+        change: &Change,
+    ) -> Result<(), Error> {
+        threads::apply(self.0.as_ref(), pull, path, change)
     }
 
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error> {

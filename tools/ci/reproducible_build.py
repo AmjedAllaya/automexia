@@ -50,7 +50,10 @@ def build_environment(source: Path, target: str, epoch: int) -> dict[str, str]:
     flags = [f"--remap-path-prefix={prefix}=/usr/src/automexia" for prefix in prefixes]
     if "windows" in target:
         # Encoded flags replace Cargo's target config, including static CRT.
-        flags.extend(("--cfg=windows_slim_errors", "-Clink-arg=/Brepro", "-Ctarget-feature=+crt-static"))
+        # The release link's debug database can pass the 4 GiB that 4 KiB pages
+        # allow, which fails the link with LNK1140; 8 KiB pages allow 8 GiB.
+        flags.extend(("--cfg=windows_slim_errors", "-Clink-arg=/Brepro", "-Clink-arg=/PDBPAGESIZE:8192",
+                      "-Ctarget-feature=+crt-static"))
     elif "linux" in target:
         flags.append("-Clink-arg=-Wl,--build-id=sha1")
     else:

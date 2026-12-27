@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 
+use crate::fix::Change;
 use crate::inbox::Item;
 use crate::merge::{Gate, Merged, Method};
 use crate::pull::PullRequest;
@@ -179,6 +180,19 @@ pub trait Forge: Send + Sync {
         thread: &str,
         resolved: bool,
     ) -> Result<(), Error>;
+
+    /// Commit a suggested change to the file at `path` on the pull request's
+    /// branch, unless commits have arrived since the one that was read.
+    fn apply(
+        &self,
+        pull: &PullRequest,
+        path: &str,
+        change: &Change,
+    ) -> Result<(), Error> {
+        let _ = (pull, path, change);
+        let why = format!("{} has no suggested changes.", self.kind().name());
+        Err(Error::Refused(why))
+    }
 
     /// How `pull` can be merged and what stands in the way.
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error>;
