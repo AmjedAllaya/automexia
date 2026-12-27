@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -440,12 +441,21 @@ class PublicationFlowTests(unittest.TestCase):
                 owner.checked_process([command, "--version"])
             self.assertFalse(set(injected) & set(run.call_args.kwargs["env"]))
 
-    def test_boolean_api_fields_are_typed_and_notes_are_literal_argv(self):
+    def test_api_fields_are_sent_as_typed_json_input_not_as_arguments(self):
         result = subprocess.CompletedProcess([], 0, b'HTTP/2.0 201 Created\ncontent-type: application/json\n\n{"id":45}', b'')
+        notes = "@literal-not-a-file\n" + "x" * 60_000
         with patch.object(owner, "checked_process", return_value=result) as command:
-            owner.api("repos/example/terminal/releases", fields={"draft": True, "body": "@literal-not-a-file"})
-        self.assertEqual(command.call_args.args[0][-4:], ["-F", "draft=true", "-f", "body=@literal-not-a-file"])
+            owner.api("repos/example/terminal/releases", fields={"draft": True, "body": notes})
+        argv = command.call_args.args[0]
+        # Windows refuses a command line over 32,767 characters; release notes can be longer.
+        self.assertLess(len(subprocess.list2cmdline(argv)), 32_767)
+        self.assertEqual(argv[-4:], ["--method", "POST", "--input", "-"])
+        self.assertEqual(json.loads(command.call_args.kwargs["data"]), {"draft": True, "body": notes})
 
+    def test_checked_process_gives_its_data_to_the_tool_on_standard_input(self):
+        data = "notes \u00e9\n".encode("utf-8") * 8_000
+        echo = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"
+        self.assertEqual(owner.checked_process([sys.executable, "-c", echo], data=data).stdout, data)
 
 if __name__ == "__main__":
     unittest.main()

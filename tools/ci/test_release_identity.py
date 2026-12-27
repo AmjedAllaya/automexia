@@ -529,6 +529,8 @@ class ReleaseIdentityTests(unittest.TestCase):
                 if "windows" in target:
                     self.assertIn("windows_slim_errors", environment["CARGO_ENCODED_RUSTFLAGS"])
                     self.assertIn("/Brepro", environment["CARGO_ENCODED_RUSTFLAGS"])
+                    # The full-debug release link can pass the 4 GiB limit of 4 KiB PDB pages (LNK1140).
+                    self.assertIn("-Clink-arg=/PDBPAGESIZE:8192", environment["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
                     self.assertIn("-Ctarget-feature=+crt-static", environment["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
                 else:
                     self.assertNotIn("crt-static", environment["CARGO_ENCODED_RUSTFLAGS"])
