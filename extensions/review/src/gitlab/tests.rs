@@ -407,3 +407,27 @@ fn a_suggestion_written_before_the_newest_commit_is_not_offered() {
     let (_, _, found) = suggested("0ld");
     assert_eq!(found, Some(Suggested::Unfit(fix::OLDER)));
 }
+
+#[test]
+fn a_decision_is_a_new_file_on_the_merge_requests_branch() {
+    let host = Fake::default();
+    let pull = read(&host);
+    host.source()
+        .forge
+        .create(
+            &pull,
+            "docs/decisions/d.md",
+            "# D\n",
+            "Record a decision: D",
+        )
+        .expect("recorded");
+    let (what, body) = host.sent().pop().expect("a commit");
+    assert_eq!(
+        what,
+        "POST projects/5/repository/files/docs%2Fdecisions%2Fd.md"
+    );
+    let body: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(body["branch"], "fix-token");
+    assert_eq!(body["content"], "IyBECg==");
+    assert!(body.get("last_commit_id").is_none(), "{body}");
+}

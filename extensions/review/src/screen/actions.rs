@@ -70,6 +70,19 @@ pub(super) fn suggestion(
         .find_map(|one| Some((one, one.suggested.as_ref()?)))
 }
 
+/// Why nothing can be committed to the pull request's branch, if it cannot.
+pub(super) fn cannot_commit(pull: &PullRequest) -> Option<&'static str> {
+    if pull.kind == Kind::AzureDevOps {
+        Some("Committing from here is not offered for Azure DevOps.")
+    } else if pull.state != State::Open {
+        Some("It is no longer open.")
+    } else if pull.home.is_none() {
+        Some("Its branch is gone, so nothing can be committed.")
+    } else {
+        None
+    }
+}
+
 /// The question that applies a conversation's suggestion, or why it cannot be.
 fn applying(pull: &PullRequest, started: u64) -> Result<Confirm, &'static str> {
     if pull.kind == Kind::AzureDevOps {

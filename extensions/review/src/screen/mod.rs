@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 
+use crate::decision;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::merge::{Merged, Method};
@@ -215,6 +216,21 @@ fn apply(
     })
 }
 
+fn record(model: &mut Model, sources: &[Source], written: &str) -> Result<(), Error> {
+    let (_, pull) = on_screen(model, sources)?;
+    let reference = pull.reference();
+    let record = decision::record(pull, written, now()).ok_or_else(|| {
+        Error::Refused("Start with a line that says what was decided.".to_owned())
+    })?;
+    let done = format!("Recorded as {}.", record.path);
+    change_and_reread(model, sources, &done, |forge, pull| {
+        let message = format!("Record a decision: {}", record.title);
+        forge.create(pull, &record.path, &record.content, &message)
+    })?;
+    model.decisions.remove(&reference);
+    Ok(())
+}
+
 fn open(
     model: &mut Model,
     sources: &[Source],
@@ -272,6 +288,7 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Reply { thread, body } => reply(model, sources, *thread, body),
         Effect::Resolve { node, resolved } => resolve(model, sources, node, *resolved),
         Effect::Apply { path, change } => apply(model, sources, path, change),
+        Effect::Record { written } => record(model, sources, written),
         Effect::Browse {
             account,
             repository,

@@ -177,6 +177,16 @@ impl Forge for GitHub {
         threads::apply(self.0.as_ref(), pull, path, change)
     }
 
+    fn create(
+        &self,
+        pull: &PullRequest,
+        path: &str,
+        content: &str,
+        message: &str,
+    ) -> Result<(), Error> {
+        threads::create(self.0.as_ref(), pull, path, content, message)
+    }
+
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error> {
         merge::gate(self.0.as_ref(), pull)
     }
