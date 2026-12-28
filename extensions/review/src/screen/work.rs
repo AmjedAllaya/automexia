@@ -69,8 +69,11 @@ impl Model {
             "HEAD" => "what is checked out".to_owned(),
             from => printable(from.as_bytes()),
         };
+        let question = |name: &str| format!("Switch to new {name} from {from}? y / n");
+        // The name is shortened before the question is cut off.
+        let room = self.columns.saturating_sub(width(&question("")));
         self.confirm = Some(Confirm {
-            question: format!("Make {name} from {from} and switch to it? y / n"),
+            question: question(&fit(&name, room.max(8))),
             effect: Effect::StartBranch {
                 issue: issue.clone(),
             },

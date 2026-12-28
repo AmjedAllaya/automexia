@@ -1676,7 +1676,7 @@ Treat every title, body, comment, path and patch line as hostile: prove none can
 control the terminal, and that a repository or commit name cannot change which
 address is asked. Assert the exact arguments of every request, that nothing
 but a chosen review, reply, resolution, suggested change, decision record,
-merge, branch deletion or re-run is written, that no GraphQL variable is read as
+merge, branch deletion, re-run or deployment decision is written, that no GraphQL variable is read as
 a file, and that a missing, signed-out, slow, refusing or garbled answer is said
 in words and changes nothing. Prove nothing is sent or merged without the
 person's decision or after the commit moved, and that a change with no answer is
@@ -1693,7 +1693,9 @@ to a person writes nothing to a service. A branch is made only after `y`, only
 in a clone of the issue's repository, with a name from which Git can read no
 option, and a refusal from Git leaves the clone as it was. A key on an added
 line is named by file and line and never repeated, and a security check that
-is off, refused or garbled is reported as not run, never as clean. A real
+is off, refused or garbled is reported as not run, never as clean. A
+deployment is decided only after `y`, for the one environment shown, and only
+one the person may approve is offered where the service says so. A real
 account, Windows
 consoles and macOS terminals remain external evidence.
 

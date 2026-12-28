@@ -138,8 +138,14 @@ impl Trials {
     }
 }
 
-/// The parts of a repository's path in a remote's address.
+/// The parts of a repository's path in a remote's address, to compare.
 fn path_parts(address: &str) -> Vec<String> {
+    let parts = written_parts(address);
+    parts.iter().map(|part| part.to_lowercase()).collect()
+}
+
+/// The same parts, as they are written.
+fn written_parts(address: &str) -> Vec<String> {
     let after_host = match address.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),
         // `host:path`, but not the drive letter of a Windows folder.
@@ -151,7 +157,7 @@ fn path_parts(address: &str) -> Vec<String> {
     let mut parts: Vec<String> = after_host
         .split(['/', '\\'])
         .filter(|part| !part.is_empty() && *part != "_git")
-        .map(|part| part.replace("%20", " ").to_lowercase())
+        .map(|part| part.replace("%20", " "))
         .collect();
     if let Some(last) = parts.last_mut() {
         if let Some(bare) = last.strip_suffix(".git") {
@@ -159,6 +165,68 @@ fn path_parts(address: &str) -> Vec<String> {
         }
     }
     parts
+}
+
+/// The server a remote's address names, without who signs in or a port.
+fn server(address: &str) -> Option<String> {
+    let rest = match address.split_once("://") {
+        Some((_, rest)) => rest.split('/').next()?,
+        // `host:path`, but not the drive letter of a Windows folder.
+        None => address
+            .split_once(':')
+            .map(|(host, _)| host)
+            .filter(|host| host.len() > 1 && !host.contains(['/', '\\']))?,
+    };
+    let host = rest.rsplit('@').next()?.split(':').next()?;
+    Some(host.to_ascii_lowercase())
+}
+
+/// The repository that `address` is on the service at `host`: `owner/name`,
+/// a GitLab project's path, or for Azure DevOps the project. `host` is as an
+/// account names it, such as `github.com` or `dev.azure.com/organization`.
+pub(crate) fn on_host(address: &str, kind: Kind, host: &str) -> Option<String> {
+    let server = server(address)?;
+    let parts = written_parts(address);
+    match kind {
+        Kind::AzureDevOps => {
+            let (_, organization) = host.split_once('/')?;
+            let organization = organization.to_ascii_lowercase();
+            let named = |part: Option<&String>| {
+                part.is_some_and(|part| part.eq_ignore_ascii_case(&organization))
+            };
+            let ours = match server.as_str() {
+                "dev.azure.com" => named(parts.first()),
+                "ssh.dev.azure.com" => named(parts.get(1)),
+                server => {
+                    server.strip_suffix(".visualstudio.com")
+                        == Some(organization.as_str())
+                }
+            };
+            ours.then(|| azure_project(address)).flatten()
+        }
+        _ if !server.eq_ignore_ascii_case(host) => None,
+        Kind::GitHub => match parts.as_slice() {
+            [owner, name] => Some(format!("{owner}/{name}")),
+            _ => None,
+        },
+        Kind::GitLab => (parts.len() >= 2).then(|| parts.join("/")),
+    }
+}
+
+/// The addresses this clone fetches from, `origin`'s first.
+pub(crate) fn remote_addresses(git: &Git) -> Result<Vec<String>, GitError> {
+    let listed = git.read(["remote", "-v"], 64 * 1024)?;
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    let mut remotes: Vec<(&str, &str)> = listed
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once('\t')?;
+            Some((name, rest.strip_suffix(" (fetch)")?))
+        })
+        .collect();
+    remotes.sort_by_key(|(name, _)| *name != "origin");
+    let addresses = remotes.into_iter().map(|(_, address)| address.to_owned());
+    Ok(addresses.collect())
 }
 
 /// The remote of this clone that is `repository`, `origin` first.
@@ -173,14 +241,16 @@ pub(crate) fn remote_of_project(
     git: &Git,
     project: &str,
 ) -> Result<Option<String>, GitError> {
-    let wanted = Some(project.to_lowercase());
-    remote_matching(git, |address| azure_project(address) == wanted)
+    let wanted = project.to_lowercase();
+    remote_matching(git, |address| {
+        azure_project(address).is_some_and(|named| named.to_lowercase() == wanted)
+    })
 }
 
 /// The project a repository's address on Azure DevOps names, which is before
 /// the repository. It is left out when the two have the same name.
 fn azure_project(address: &str) -> Option<String> {
-    let mut parts = path_parts(address);
+    let mut parts = written_parts(address);
     let repository = parts.pop()?;
     // `dev.azure.com/organization/_git/name`, with or without a user name.
     let organization_only = parts.len() == 1

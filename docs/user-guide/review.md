@@ -2,9 +2,11 @@
 
 The review screen lists the GitHub pull requests, GitLab merge requests and
 Azure DevOps pull requests waiting for you, reads them in the terminal, sends
-your review and merges. It also lists the issues assigned to you. It changes
-something on those services only when you ask: sending a review or a reply,
-resolving a conversation, merging, or running failed checks again.
+your review and merges. It also lists the issues assigned to you and the
+deployments that wait for your approval. It changes something on those
+services only when you ask: sending a review or a reply, resolving a
+conversation, merging, running failed checks again, or approving or rejecting
+a deployment.
 
 ## Set up
 
@@ -74,6 +76,7 @@ changed, so its age is from when it was opened.
 | `Enter` | Open the pull request |
 | `/` | Search, or open a pull request by name |
 | `i` | Show the [issues assigned to you](#issues-assigned-to-you) |
+| `d` | Show the [deployments waiting for you](#deployments-waiting-for-you) |
 | `o` | Open it in the web browser |
 | `R` | Ask again |
 | `?` | Show the keys |
@@ -120,6 +123,25 @@ switches to it with `git switch`, so your Git hooks run as usual. It is not
 pushed. When the name is taken, or your uncommitted changes are in the way,
 Git refuses, nothing changes and the screen says why. To undo it, switch back
 with `git switch -` and remove it with `git branch -d <name>`.
+
+## Deployments waiting for you
+
+Press `d` in the list for the deployments that wait for your approval, the
+longest waiting first: GitHub Actions runs whose environment you may approve,
+blocked GitLab deployments, and Azure Pipelines approvals assigned to you.
+
+No service lists these across all your repositories, so up to ten per account
+are looked at: the repository of the folder you opened Reviews in, those with
+a pull request in your list, and on GitHub those an unread notification asks
+you to approve a deployment in. The screen says how many it looked at. Open
+Reviews inside a clone to include its repository.
+
+`a` approves the one under the cursor and `x` rejects it. Each asks for `y`
+first, because a deployment cannot be taken back by rejecting it afterwards.
+No comment is sent with it. Automexia sends only that decision; the service
+checks whether you may make it and says so when you may not. GitLab lists
+every blocked deployment of a project, and approving one needs GitLab Premium
+or Ultimate.
 
 ## A pull request
 
