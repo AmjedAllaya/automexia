@@ -7,6 +7,7 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::alerts::{self, Alerts};
 use crate::decision::{self, Earlier};
 use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
@@ -114,6 +115,8 @@ pub struct PullRequest {
     /// In the order to read them.
     pub files: Vec<ChangedFile>,
     pub checks: Vec<Check>,
+    /// Keys, tokens and known flaws the change brings.
+    pub alerts: Alerts,
     /// Decisions recorded on the base branch about files changed here.
     pub earlier: Vec<Earlier>,
     /// The stack it is part of, lowest first; empty when it stands alone.
@@ -414,16 +417,10 @@ pub fn load(
     if commit.is_empty() || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(Error::Unreadable("the pull request"));
     }
-    let paths = [
-        format!("{base}/pulls/{number}/files"),
-        format!("{base}/commits/{commit}/check-runs"),
-        format!("{base}/commits/{commit}/status"),
-        format!("{base}/pulls/{number}/reviews"),
-        format!("{base}/pulls/{number}/comments"),
-        format!("{base}/issues/{number}/comments"),
-    ];
+    let paths = paths(&base, number, &commit);
     let [files, runs, combined, reviews, comments, conversation] = &paths;
     // Asked at once, so that it takes as long as the slowest of them.
+    let shas = (pull.base.sha.as_str(), commit.as_str());
     let (files, runs, combined, reviews, comments, conversation, threads, more) =
         thread::scope(|scope| {
             let files = scope.spawn(|| ask::<Vec<File>>(host, files, "the files"));
@@ -440,6 +437,8 @@ pub fn load(
             let records =
                 scope.spawn(move || decision::on_github(host, repository, base));
             let open = scope.spawn(|| stack::on_github(host, repository));
+            let flaws =
+                scope.spawn(|| alerts::ask_github(host, repository, number, shas));
             (
                 joined(files),
                 joined(runs),
@@ -448,17 +447,19 @@ pub fn load(
                 joined(comments),
                 joined(conversation),
                 joined(threads),
-                (joined(records), joined(open)),
+                (joined(records), joined(open), joined(flaws)),
             )
         });
-    let (records, open) = more;
+    let (records, open, flaws) = more;
     let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
     reading::order(&mut files);
     // Without them everything still reads; only the reminder is missing.
     let earlier = decision::matching(&records.unwrap_or_default(), &files);
     let branch_here = branch_here(&pull, repository);
     let stack = stack_of(&pull, number, branch_here, open);
+    let alerts = alerts::from_github(flaws, &files);
     Ok(PullRequest {
+        alerts,
         earlier,
         stack,
         kind: Kind::GitHub,
@@ -497,6 +498,19 @@ pub fn load(
             .map(|comment| (login(comment.user), lines(comment.body.as_deref())))
             .collect(),
     })
+}
+
+/// Where the files, both kinds of checks, the reviews and both kinds of
+/// comments of a pull request are.
+fn paths(base: &str, number: u64, commit: &str) -> [String; 6] {
+    [
+        format!("{base}/pulls/{number}/files"),
+        format!("{base}/commits/{commit}/check-runs"),
+        format!("{base}/commits/{commit}/status"),
+        format!("{base}/pulls/{number}/reviews"),
+        format!("{base}/pulls/{number}/comments"),
+        format!("{base}/issues/{number}/comments"),
+    ]
 }
 
 /// Its branch is in the repository itself, not in someone's copy.

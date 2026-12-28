@@ -407,6 +407,10 @@ pub fn merging(
         );
         say(Style::Warning, "!", &stacked);
     }
+    if pull.alerts.count() > 0 {
+        let alerts = "It has security alerts; the summary lists them.";
+        say(Style::Warning, "!", alerts);
+    }
     if merging.gate.blockers.is_empty() {
         let clear = format!("Nothing {} reports stands in the way.", pull.kind.name());
         say(Style::Added, "✓", &clear);

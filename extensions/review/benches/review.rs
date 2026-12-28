@@ -32,6 +32,7 @@ fn pull(lines: usize) -> PullRequest {
     PullRequest {
         kind: Default::default(),
         ci_project: None,
+        alerts: Default::default(),
         earlier: Vec::new(),
         stack: Vec::new(),
         repository: "acme/web".to_owned(),
@@ -257,6 +258,11 @@ fn review(criterion: &mut Criterion) {
                 119,
             )
         });
+    });
+
+    criterion.bench_function("look_for_keys_in_5000_added_lines", |bencher| {
+        bencher
+            .iter(|| automexia_review::alerts::Alerts::in_files(black_box(&long.files)));
     });
 
     let record = "# Keep it\n\n- Date: 2026-12-23\n- Files: src/none.rs, src/auth/token.rs\n\nWhy.\n";

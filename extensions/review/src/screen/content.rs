@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use automexia_git_screen::screen::view::{line, Line, Style};
 use automexia_git_screen::text::{fit, printable, width};
 
+use crate::alerts::Alerts;
 use crate::pull::{ChangedFile, LineComment, Outcome, PullRequest, Verdict};
 use crate::reading;
 use crate::submit::{Anchor, Draft};
@@ -132,7 +133,11 @@ fn file_lines(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     for (index, file) in pull.files.iter().enumerate() {
         let viewed = if model.is_viewed(index) { "✓" } else { " " };
         let counts = format!("+{} −{}", file.additions, file.deletions);
-        let why = reading::risk(file).map(|why| format!("  ! {why}"));
+        let why = match pull.alerts.key_line(&file.path) {
+            Some(_) => Some("holds a key or token"),
+            None => reading::risk(file),
+        };
+        let why = why.map(|why| format!("  ! {why}"));
         let mut parts = line(Style::Plain, format!("{viewed} {}  ", file.path));
         parts.push((Style::Dim, counts));
         if let Some(why) = why {
@@ -150,6 +155,54 @@ fn file_lines(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
         );
     }
     lines
+}
+
+/// The keys, tokens and known flaws the change brings, if any.
+fn alert_lines(alerts: &Alerts, columns: usize) -> Vec<Line> {
+    let keys = alerts
+        .keys
+        .iter()
+        .take(SHOWN_EARLIER)
+        .map(|(path, number)| {
+            format!("{path}:{number} adds what looks like a key or token")
+        });
+    let mut said: Vec<String> = keys.collect();
+    let more = alerts.keys.len().saturating_sub(SHOWN_EARLIER);
+    if more > 0 {
+        said.push(format!("and so do {}", plural(more as u64, "more file")));
+    }
+    said.extend(alerts.found.iter().cloned());
+    if said.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![line(Style::Title, "Security")];
+    for one in &said {
+        let wrapped = wrap(one, columns.saturating_sub(2));
+        lines.extend(wrapped.into_iter().enumerate().map(|(at, part)| {
+            let lead = if at == 0 { "!" } else { " " };
+            line(Style::Warning, format!("{lead} {part}"))
+        }));
+    }
+    lines
+}
+
+/// Whether the service's checks for flaws answered, told with its other checks.
+fn flaw_lines(alerts: &Alerts, columns: usize) -> Vec<Line> {
+    let note = match alerts.unchecked.as_slice() {
+        [] if alerts.asked && alerts.found.is_empty() => {
+            "GitHub reports no flaws in what it adds.".to_owned()
+        }
+        [] => return Vec::new(),
+        unchecked => format!(
+            "Not checked for flaws: GitHub gave no {} here.",
+            unchecked.join(" and no ")
+        ),
+    };
+    let wrapped = wrap(&note, columns);
+    wrapped
+        .into_iter()
+        .map(|one| line(Style::Dim, one))
+        .collect()
 }
 
 /// Decisions already taken about files this change touches.
@@ -243,8 +296,14 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
         lines.push(Line::new());
         lines.extend(stack_lines(pull, columns));
     }
+    let alerts = alert_lines(&pull.alerts, columns);
+    if !alerts.is_empty() {
+        lines.push(Line::new());
+        lines.extend(alerts);
+    }
     lines.push(Line::new());
     lines.extend(check_lines(pull));
+    lines.extend(flaw_lines(&pull.alerts, columns));
     let people = people_lines(pull);
     if !people.is_empty() {
         lines.push(Line::new());
@@ -289,7 +348,7 @@ fn remark(who: &str, body: &[String], lead: &str, columns: usize) -> Vec<Line> {
 }
 
 /// The first line number of each side in a hunk header `@@ -a,b +c,d @@`.
-fn starts(header: &str) -> (u64, u64) {
+pub(crate) fn starts(header: &str) -> (u64, u64) {
     let number = |sign: char| {
         header
             .split(' ')
