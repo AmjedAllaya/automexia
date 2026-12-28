@@ -55,6 +55,10 @@ pub fn writing(
         Target::Reply { to, .. } => {
             vec![line(Style::Title, format!("Reply to {to}"))]
         }
+        Target::Trial => vec![
+            line(Style::Title, "The command that tries this change"),
+            line(Style::Dim, "One program, such as: cargo test"),
+        ],
     };
     lines.push(Line::new());
     // The cursor needs a column after the last character.
@@ -122,6 +126,9 @@ pub fn submit(
         let many = plural(drafted as u64, "comment");
         let said = format!("{many} drafted by an app: read before sending.");
         lines.push(line(Style::Warning, said));
+    }
+    if let Some(tried) = model.tried_here().and_then(|tried| tried.line()) {
+        lines.push(tried);
     }
     lines.push(Line::new());
     let mut chosen = 0;

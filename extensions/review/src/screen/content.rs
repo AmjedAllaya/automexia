@@ -188,6 +188,9 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
         let unsent = format!("Not sent: {comments}{summary}. S sends.");
         lines.push(line(Style::Warning, unsent));
     }
+    if let Some(tried) = model.tried_here().and_then(|tried| tried.line()) {
+        lines.push(tried);
+    }
     lines.push(Line::new());
     lines.extend(check_lines(pull));
     let people = people_lines(pull);

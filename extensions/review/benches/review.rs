@@ -2,6 +2,7 @@
 
 use std::hint::black_box;
 
+use automexia_git_screen::screen::keys::Key;
 use automexia_review::azure::{self, AzureDevOps};
 use automexia_review::commits::Commit;
 use automexia_review::fix;
@@ -263,6 +264,25 @@ fn review(criterion: &mut Criterion) {
     stepping.show_commits(commits.collect(), true);
     criterion.bench_function("draw_100_commits", |bencher| {
         bencher.iter(|| render(black_box(&mut stepping), 120, 40, 1_798_100_000));
+    });
+
+    let mut tried = Model::default();
+    tried.can_try = true;
+    tried.show_pull(long.clone());
+    for key in [
+        Key::Char('t'),
+        Key::Paste("cargo test".to_owned()),
+        Key::Enter,
+    ] {
+        tried.key(&key);
+    }
+    tried.key(&Key::Char('y'));
+    let output = &mut tried.trial.as_mut().expect("a trial").output;
+    for number in 0..automexia_review::trial::MAX_LINES {
+        output.push(format!("test case_{number} ... ok"));
+    }
+    criterion.bench_function("draw_trial_output_of_5000_lines", |bencher| {
+        bencher.iter(|| render(black_box(&mut tried), 120, 40, 0));
     });
 
     let mut model = Model::default();

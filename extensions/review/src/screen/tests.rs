@@ -1,16 +1,20 @@
 //! Journeys through the screen: keys go in, a made-up GitHub answers.
 
+use std::time::Duration;
+
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::view::text;
 use base64::Engine;
 
 use super::drafted::Drafted;
 use super::model::{Effect, Mode, Model, Notice};
+use super::trying::State;
 use super::{perform, view};
 use crate::fixtures::{As, Fake};
 use crate::gh::Source;
 use crate::inbox::seconds;
 use crate::suggest::Suggestions;
+use crate::trial::Outcome;
 
 fn now() -> u64 {
     seconds("2026-12-23T09:00:00Z")
@@ -964,4 +968,145 @@ fn every_key_is_listed_on_an_ordinary_screen() {
     for part in ["Record a decision", "commit by commit", "Leave"] {
         assert!(help.contains(part), "{part}\n{help}");
     }
+}
+
+#[test]
+fn trying_a_change_asks_first_and_its_result_can_go_into_the_review() {
+    let (mut model, _, sources) = opened();
+    model.can_try = true;
+    model
+        .trial_commands
+        .insert("acme/web".to_owned(), "cargo test".to_owned());
+    press(&mut model, &sources, &[Key::Enter, Key::Char('t')]);
+    let editor = screen(&mut model, 80, 16);
+    assert!(
+        editor.contains("The command that tries this change"),
+        "{editor}"
+    );
+    assert!(editor.contains("cargo test"), "{editor}");
+
+    press(&mut model, &sources, &[Key::Enter]);
+    assert_eq!(model.mode, Mode::Trial);
+    let asking = screen(&mut model, 80, 16);
+    for part in [
+        "Command  cargo test",
+        "Code by  dana",
+        "removed afterwards",
+        "It runs as you",
+        "y run it   e edit the command   esc back",
+    ] {
+        assert!(asking.contains(part), "{part}\n{asking}");
+    }
+    // Only `y` starts it.
+    assert_eq!(model.key(&Key::Enter), None);
+    let command = "cargo test".to_owned();
+    assert_eq!(model.key(&Key::Char('y')), Some(Effect::Try { command }));
+    assert_eq!(model.key(&Key::Char('x')), Some(Effect::StopTrial));
+    model
+        .trial
+        .as_mut()
+        .unwrap()
+        .output
+        .push("running 3 tests".to_owned());
+    let running = screen(&mut model, 80, 16);
+    assert!(running.contains("Running…"), "{running}");
+    assert!(running.contains("running 3 tests"), "{running}");
+
+    model.trial_ended(Outcome::Passed(Duration::from_secs(12)));
+    assert!(screen(&mut model, 80, 16).contains("Passed in 12 s"));
+    press(&mut model, &sources, &[Key::Escape]);
+    let brief = screen(&mut model, 80, 30);
+    assert!(
+        brief.contains("Tried: cargo test passed in 12 s"),
+        "{brief}"
+    );
+
+    press(&mut model, &sources, &[Key::Char('S')]);
+    let submit = screen(&mut model, 80, 24);
+    assert!(submit.contains("t add the trial"), "{submit}");
+    press(&mut model, &sources, &[Key::Char('t'), Key::Char('t')]);
+    let summary = model.draft().unwrap().summary.clone();
+    let commit = model.pull.as_ref().unwrap().commit.clone();
+    assert_eq!(
+        summary,
+        format!(
+            "I ran `cargo test` on {}: it passed in 12 s.",
+            commit.get(..7).unwrap_or(&commit)
+        )
+    );
+}
+
+#[test]
+fn a_command_that_needs_a_shell_stays_in_the_editor() {
+    let (mut model, _, sources) = opened();
+    model.can_try = true;
+    press(&mut model, &sources, &[Key::Enter, Key::Char('t')]);
+    let keys: Vec<Key> = "a && b".chars().map(Key::Char).collect();
+    press(&mut model, &sources, &keys);
+    press(&mut model, &sources, &[Key::Enter]);
+    assert!(model.writing.is_some() && model.trial.is_none());
+    let shown = screen(&mut model, 80, 16);
+    assert!(shown.contains("without a shell"), "{shown}");
+    press(&mut model, &sources, &[Key::Escape]);
+    assert!(model.writing.is_none());
+    assert_eq!(model.mode, Mode::Brief);
+}
+
+#[test]
+fn without_a_private_folder_nothing_is_tried() {
+    let (mut model, _, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter, Key::Char('t')]);
+    assert!(model.writing.is_none());
+    assert!(screen(&mut model, 80, 16).contains("no private folder"));
+}
+
+/// What the run loop does between keys, with a real clone and a real program.
+#[test]
+fn a_trial_runs_behind_the_screen_and_reports_back() {
+    let setup = crate::trial::tests::setup(&[]);
+    let mut model = Model::default();
+    let mut trier = super::Trier::new(
+        Some(setup.trials.clone()),
+        Some(setup.clone.clone()),
+        &mut model,
+    );
+    model.show_pull(setup.pull.clone());
+    let run = |model: &mut Model, trier: &mut super::Trier, typed: &str| {
+        model.key(&Key::Char('t'));
+        let had = model.writing.as_ref().map_or(0, |w| w.area.text.len());
+        for _ in 0..had {
+            model.key(&Key::Backspace);
+        }
+        model.key(&Key::Paste(typed.to_owned()));
+        model.key(&Key::Enter);
+        let effect = model.key(&Key::Char('y')).expect("an effect");
+        assert!(trier.perform(model, &effect));
+    };
+    let finish = |model: &mut Model, trier: &mut super::Trier| {
+        let began = std::time::Instant::now();
+        while model.trial.as_ref().unwrap().state == State::Running {
+            assert!(began.elapsed() < Duration::from_secs(20));
+            trier.poll(model);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    run(&mut model, &mut trier, "git log --format=%s -1");
+    finish(&mut model, &mut trier);
+    let shown = screen(&mut model, 80, 16);
+    assert!(shown.contains("Passed in"), "{shown}");
+    assert!(shown.contains("the change"), "{shown}");
+    assert_eq!(model.trial_commands["acme/web"], "git log --format=%s -1");
+    assert_eq!(
+        setup.trials.commands()["acme/web"],
+        "git log --format=%s -1"
+    );
+
+    // A program that cannot start leaves the question on the screen.
+    model.key(&Key::Escape);
+    run(&mut model, &mut trier, "no-such-program-anywhere");
+    assert_eq!(model.trial.as_ref().unwrap().state, State::Asking);
+    let shown = screen(&mut model, 80, 16);
+    assert!(shown.contains("is not on PATH"), "{shown}");
+    assert!(!trier.poll(&mut model));
 }

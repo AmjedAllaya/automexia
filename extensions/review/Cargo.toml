@@ -19,6 +19,8 @@ automexia-git-screen = { workspace = true }
 # Files are read and committed as base64 text.
 base64 = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
+# Ending a tried program together with everything it started.
+process-wrap = { version = "11.1.0", default-features = false, features = ["std", "job-object", "process-group"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Azure DevOps gives no diff, so the two versions of a file are compared.
