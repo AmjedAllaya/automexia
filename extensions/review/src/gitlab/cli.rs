@@ -198,6 +198,31 @@ fn finish(ran: Ran, limit: usize) -> Result<Vec<u8>, Error> {
     Err(Error::Refused(format!("GitLab: {why}")))
 }
 
+impl Glab {
+    /// `glab mr view --web`, or the same for an issue.
+    fn view_on_the_web(
+        &self,
+        what: &str,
+        repository: &str,
+        number: u64,
+    ) -> Result<(), Error> {
+        if !is_project(repository) {
+            return Err(Error::Unreadable("the project"));
+        }
+        let number = number.to_string();
+        let address = format!("https://{}/{repository}", self.host);
+        let arguments =
+            [what, "view", &number, "--repo", &address, "--web"].map(OsString::from);
+        let ran = run::run(
+            command(&self.program, &arguments),
+            Vec::new(),
+            MAX_ANSWER_BYTES,
+            DEADLINE,
+        )?;
+        finish(ran, MAX_ANSWER_BYTES).map(|_| ())
+    }
+}
+
 impl Api for Glab {
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
         let arguments = read_arguments(&self.host, path, fields);
@@ -227,20 +252,11 @@ impl Api for Glab {
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
-        if !is_project(repository) {
-            return Err(Error::Unreadable("the project"));
-        }
-        let number = number.to_string();
-        let address = format!("https://{}/{repository}", self.host);
-        let arguments =
-            ["mr", "view", &number, "--repo", &address, "--web"].map(OsString::from);
-        let ran = run::run(
-            command(&self.program, &arguments),
-            Vec::new(),
-            MAX_ANSWER_BYTES,
-            DEADLINE,
-        )?;
-        finish(ran, MAX_ANSWER_BYTES).map(|_| ())
+        self.view_on_the_web("mr", repository, number)
+    }
+
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error> {
+        self.view_on_the_web("issue", repository, number)
     }
 }
 

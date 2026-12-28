@@ -10,6 +10,7 @@ use automexia_git_screen::text::printable;
 
 use crate::fix::Change;
 use crate::inbox::{Group, Inbox, Item};
+use crate::issues::Issue;
 use crate::merge::Method;
 use crate::pull::PullRequest;
 use crate::submit::{Anchor, Decision, Draft, Review};
@@ -19,6 +20,7 @@ use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
 use super::steps::Steps;
 use super::trying::{Tried, Trying};
+use super::work::Work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -40,6 +42,10 @@ pub enum Mode {
     Commit,
     /// Running it to see that it works.
     Trial,
+    /// The work assigned to you.
+    Issues,
+    /// One issue and what was written on it.
+    Issue,
     Help,
 }
 
@@ -137,6 +143,21 @@ pub enum Effect {
         command: String,
     },
     StopTrial,
+    /// Read the work assigned to you.
+    Issues,
+    ReadIssue {
+        issue: Issue,
+    },
+    BrowseIssue {
+        issue: Issue,
+    },
+    /// Find where a branch for one would start, to ask before making it.
+    PrepareBranch {
+        issue: Issue,
+    },
+    StartBranch {
+        issue: Issue,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,6 +190,8 @@ pub struct Model {
     pub steps: Option<Steps>,
     /// The change being tried.
     pub trial: Option<Trying>,
+    /// The work assigned to you.
+    pub work: Work,
     /// How trials ended, by the pull request's reference.
     pub tried: BTreeMap<String, Tried>,
     /// The command last run for each repository.
@@ -232,6 +255,7 @@ impl Default for Model {
             decisions: BTreeMap::new(),
             steps: None,
             trial: None,
+            work: Work::default(),
             tried: BTreeMap::new(),
             trial_commands: BTreeMap::new(),
             can_try: false,
@@ -850,6 +874,9 @@ impl Model {
                 self.before_help = self.mode;
                 self.mode = Mode::Help;
             }
+            _ if matches!(self.mode, Mode::Issues | Mode::Issue) => {
+                return self.work_key(key);
+            }
             Key::Char('o') => {
                 return self.shown().map(|(account, repository, number)| {
                     Effect::Browse {
@@ -890,7 +917,8 @@ impl Model {
                 Mode::Commits => return self.commits_key(key),
                 Mode::Commit => return self.commit_key(key),
                 Mode::Trial => return self.trial_key(key),
-                Mode::Help => {}
+                // They have their keys above.
+                Mode::Issues | Mode::Issue | Mode::Help => {}
             },
         }
         None
@@ -905,6 +933,7 @@ impl Model {
             Key::Char('G') | Key::End => self.selected = last,
             Key::Enter | Key::Right | Key::Char('l') => return self.open(),
             Key::Char('/') => self.typing = Some(String::new()),
+            Key::Char('i') => return Some(Effect::Issues),
             Key::Escape => self.leave_results(),
             _ => {}
         }

@@ -115,6 +115,10 @@ impl Api for &'static Large {
     fn browse(&self, _: &str, _: u64) -> Result<(), Error> {
         Ok(())
     }
+
+    fn browse_issue(&self, _: &str, _: u64) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 fn read_merge_request(criterion: &mut Criterion) {
@@ -308,6 +312,25 @@ fn review(criterion: &mut Criterion) {
     }
     criterion.bench_function("draw_trial_output_of_5000_lines", |bencher| {
         bencher.iter(|| render(black_box(&mut tried), 120, 40, 0));
+    });
+
+    let mut assigned = Model::default();
+    let issue = automexia_review::issues::Issue {
+        repository: "acme/web".to_owned(),
+        number: 12,
+        title: "Fix the login button".to_owned(),
+        ..Default::default()
+    };
+    let said = vec!["Some words about what happens when it is pressed.".to_owned(); 20];
+    assigned.show_issue(
+        issue,
+        automexia_review::issues::Discussion {
+            description: said.clone(),
+            comments: vec![("dana".to_owned(), said); 100],
+        },
+    );
+    criterion.bench_function("draw_issue_with_100_comments", |bencher| {
+        bencher.iter(|| render(black_box(&mut assigned), 120, 40, 0));
     });
 
     let mut model = Model::default();

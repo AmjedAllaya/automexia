@@ -14,6 +14,7 @@ use super::content::{self, Under};
 use super::model::{Mode, Model, Notice, Target};
 use super::steps;
 use super::trying;
+use super::work;
 
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
@@ -34,8 +35,8 @@ const HELP: [(&str, &str); 18] = [
     ("esc", "Go back"),
     ("] [", "Reading: the next or the previous file"),
     ("space", "Reading: mark the file viewed and go on"),
-    ("o", "Open the pull request in the web browser"),
-    ("R", "Ask again"),
+    ("i b", "List: your issues; start a branch for one"),
+    ("o R", "Open it in the web browser; ask again"),
     ("q", "Leave"),
 ];
 
@@ -216,6 +217,11 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
         .filter(|item| item.group == Group::ReviewRequested)
         .count();
     match (model.mode, pull) {
+        (Mode::Issues, _) => {
+            let open = model.work.assigned.issues.len();
+            line(Style::Plain, format!("{open} open, assigned to you"))
+        }
+        (Mode::Issue, _) => line(Style::Dim, "Assigned to you"),
         (Mode::Commit, _) => model.steps.as_ref().map_or_else(Line::new, steps::heading),
         (Mode::Reading, Some(pull)) => {
             let Some(file) = pull.files.get(model.file) else {
@@ -280,7 +286,9 @@ fn hints(model: &Model) -> &'static str {
         Mode::Inbox if model.query.is_some() => {
             "enter open   / search   esc back   o web   ? keys   q quit"
         }
-        Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
+        Mode::Inbox => "enter open  / search  i issues  o web  R refresh  ? keys  q quit",
+        Mode::Issues => "enter read   b branch   o web   R refresh   esc back   ? keys",
+        Mode::Issue => "b branch   j k scroll   o web   R again   esc back   ? keys",
         Mode::Brief => {
             "enter read  S review  C checks  H commits  t try  m merge  D decide  ? keys"
         }
@@ -313,6 +321,8 @@ fn mode_body(model: &mut Model, columns: usize, rows: usize, now: u64) -> Vec<Li
             _ => Vec::new(),
         },
         Mode::Inbox => inbox(model, columns, rows, now),
+        Mode::Issues => work::list(&model.work, columns, rows, now),
+        Mode::Issue => work::read(&mut model.work, columns, rows),
         Mode::Commits => model
             .steps
             .as_ref()
@@ -359,6 +369,12 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
     model.columns = columns;
     let pull = model.pull.take();
     let header = match (model.mode, &pull) {
+        (Mode::Issue, _) => {
+            let open = model.work.open.as_ref();
+            let reference = open.map(|(issue, _)| issue.reference());
+            line(Style::Title, reference.unwrap_or_default())
+        }
+        (Mode::Issues, _) => line(Style::Title, "Reviews · issues"),
         (mode, Some(pull)) if mode != Mode::Inbox && mode != Mode::Help => line(
             Style::Title,
             format!("{} {}{}", pull.repository, pull.kind.mark(), pull.number),

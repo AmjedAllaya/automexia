@@ -166,8 +166,21 @@ const DECIDED: &[u8] = br##"{"data":{"repository":{"object":{"entries":[
 {"name":"notes.txt","object":{"text":"# Not a record\n\n- Files: src/auth/token.rs\n"}}
 ]}}}}"##;
 
+const ASSIGNED: &[u8] = br#"{"data":{"search":{"pageInfo":{"hasNextPage":false},
+"nodes":[{"number":12,"title":"Fix login button","updatedAt":"2026-12-22T09:00:00Z",
+"repository":{"nameWithOwner":"acme/web"},"labels":{"nodes":[{"name":"bug"}]}},
+{"number":4,"title":"Say how to \u001b[31msign in","updatedAt":"2026-12-01T09:00:00Z",
+"repository":{"nameWithOwner":"acme/docs"},"labels":null}]}}}"#;
+
 fn answer(path: &str) -> Option<String> {
     let text = match path {
+        "repos/acme/web/issues/12" => {
+            r#"{"body":"Nothing happens when it is pressed.\n<!-- template -->"}"#
+                .to_owned()
+        }
+        "repos/acme/web/issues/12/comments" => {
+            r#"[{"user":{"login":"sam"},"body":"Happens in every browser."}]"#.to_owned()
+        }
         "repos/acme/web/pulls/41" => {
             r#"{"title":"Fix token refresh","body":"Stops the random logouts.\nAPP-12",
             "user":{"login":"dana"},"draft":false,
@@ -337,6 +350,9 @@ impl Host for Fake {
         if self.stacked && query.contains("pullRequests(states:OPEN") {
             return Ok(STACKED.to_vec());
         }
+        if query.contains("type:ISSUE") {
+            return Ok(ASSIGNED.to_vec());
+        }
         if query.contains("entries") {
             return Ok(DECIDED.to_vec());
         }
@@ -376,6 +392,13 @@ impl Host for Fake {
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         if let Ok(mut browsed) = self.browsed.lock() {
             browsed.push(format!("{repository}#{number}"));
+        }
+        Ok(())
+    }
+
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error> {
+        if let Ok(mut browsed) = self.browsed.lock() {
+            browsed.push(format!("issue {repository}#{number}"));
         }
         Ok(())
     }
