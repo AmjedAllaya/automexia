@@ -15,6 +15,7 @@ use crate::inbox::State;
 use crate::markup::readable;
 use crate::pull::{self, ChangedFile, Home, LineComment, PullRequest, Verdict};
 use crate::reading;
+use crate::stack;
 use crate::threads::Thread;
 
 #[derive(Deserialize)]
@@ -354,11 +355,29 @@ pub(super) fn load(
         rest.bridges.unwrap_or_default(),
         request.head_pipeline.as_ref(),
     );
-    // Without them everything still reads; only the reminder is missing.
-    let records = records(api, repository, &request.target_branch);
+    // Without these everything still reads; only the reminders are missing.
+    let (records, open) = thread::scope(|scope| {
+        let open = scope.spawn(|| open_requests(api, repository));
+        let records = records(api, repository, &request.target_branch);
+        (records, joined(open))
+    });
     let earlier = decision::matching(&records.unwrap_or_default(), &files);
+    let stack = open.map_or_else(
+        |_| Vec::new(),
+        |(default, open)| {
+            let this = stack::Open::new(
+                number,
+                &request.title,
+                &request.source_branch,
+                &request.target_branch,
+                request.source_project_id == request.target_project_id,
+            );
+            stack::around(&open, &this, &default)
+        },
+    );
     Ok(PullRequest {
         earlier,
+        stack,
         kind: Kind::GitLab,
         repository: repository.to_owned(),
         number,
@@ -402,6 +421,49 @@ pub(super) fn load(
 #[derive(Deserialize)]
 struct Kept {
     name: String,
+}
+
+#[derive(Deserialize)]
+struct Defaults {
+    default_branch: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Waiting {
+    iid: u64,
+    title: String,
+    source_branch: String,
+    target_branch: String,
+    source_project_id: Option<u64>,
+    target_project_id: u64,
+}
+
+/// The default branch and the open merge requests, newest changes first.
+fn open_requests(
+    api: &dyn Api,
+    repository: &str,
+) -> Result<(String, Vec<stack::Open>), Error> {
+    let project = format!("projects/{}", project(repository)?);
+    let what = "the open merge requests";
+    let defaults: Defaults = read(api, &project, &[], what)?;
+    let fields = [
+        ("state", "opened"),
+        ("order_by", "updated_at"),
+        ("per_page", PAGE),
+    ];
+    let listed: Vec<Waiting> =
+        read(api, &format!("{project}/merge_requests"), &fields, what)?;
+    let open = listed.into_iter().map(|one| {
+        stack::Open::new(
+            one.iid,
+            &one.title,
+            &one.source_branch,
+            &one.target_branch,
+            one.source_project_id == Some(one.target_project_id),
+        )
+    });
+    let default = defaults.default_branch.unwrap_or_default();
+    Ok((printable(default.as_bytes()), open.collect()))
 }
 
 /// The newest decision records on `base`, as `(path, content)`.

@@ -47,6 +47,7 @@ pub mod pull;
 pub mod reading;
 mod run;
 pub mod screen;
+pub mod stack;
 pub mod submit;
 pub mod suggest;
 pub mod threads;

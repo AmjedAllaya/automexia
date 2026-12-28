@@ -432,6 +432,32 @@ fn comments_are_changed_removed_and_not_lost_by_leaving() {
     assert!(sent(&host).is_empty());
 }
 
+#[test]
+fn a_stack_is_shown_and_merging_above_an_open_request_is_said() {
+    let mut host = Fake::default();
+    host.stacked = true;
+    let sources = vec![host.source("")];
+    let mut model = listed(&sources);
+    press(&mut model, &sources, &[Key::Enter]);
+    let shown = screen(&mut model, 100, 40);
+    let under = shown
+        .find("  #38 Start the release")
+        .expect("the one below");
+    let this = shown.find("▸   #41 Fix token refresh").expect("this one");
+    let over = shown
+        .find("      #44 Log refreshes")
+        .expect("the one above");
+    assert!(shown.contains("Part of a stack"), "{shown}");
+    assert!(under < this && this < over, "{shown}");
+    assert!(!shown.contains("#45"), "{shown}");
+
+    // With a request still open below, merging says where the change goes.
+    press(&mut model, &sources, &[Key::Char('m')]);
+    let shown = screen(&mut model, 100, 24);
+    let warned = "! main is the branch of #38, still open: this merges into it.";
+    assert!(shown.contains(warned), "{shown}");
+}
+
 /// The merge screen of #41.
 fn merging(host: &Fake, sources: &[Source]) -> Model {
     let mut model = listed(sources);

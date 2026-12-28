@@ -161,6 +161,11 @@ fn answer(path: &str, asked_for_changes: bool) -> Option<String> {
             }
             "projects/5/jobs/2/trace" => TRACE,
             "projects/acme%2Ftools%2Fweb/repository/commits/0a11/diff" => DIFFS,
+            "projects/acme%2Ftools%2Fweb/merge_requests" => {
+                r#"[{"iid":8,"title":"Log refreshes","source_branch":"log-refresh",
+                "target_branch":"fix-token","source_project_id":5,
+                "target_project_id":5}]"#
+            }
             "projects/acme%2Ftools%2Fweb" => {
                 r#"{"squash_option":"default_off","default_branch":"main"}"#
             }
