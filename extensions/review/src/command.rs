@@ -51,6 +51,9 @@ pub struct HostFacts {
 #[derive(Debug, Parser)]
 #[command(name = NAME, bin_name = "automexia review", about = ABOUT)]
 pub struct Arguments {
+    /// The folder whose commits and recorded decisions join the search, and
+    /// where branches are made. Defaults to the current folder.
+    pub folder: Option<PathBuf>,
     /// Print the list as plain text instead of opening the screen.
     #[arg(long)]
     pub plain: bool,
@@ -134,6 +137,7 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
     let drafts = (host.drafts)().map(|folder| Suggestions::new(folder, host.files));
     let trials = (host.trials)().map(|folder| Trials::new(folder, host.files));
     screen::run(
+        arguments.folder.clone(),
         || installed.accounts(open),
         drafts,
         trials,
@@ -170,13 +174,14 @@ mod tests {
         let command = provider(host(|| true));
         command.surface().validate().expect("a valid command");
         assert_eq!(command.run(words(&["--no-such-option"])), 2);
-        assert_eq!(command.run(words(&["extra"])), 2);
+        assert_eq!(command.run(words(&["one", "two"])), 2);
         assert_eq!(command.run(words(&["--help"])), 0);
     }
 
     #[test]
     fn a_switched_off_extension_says_how_to_turn_it_on() {
         let arguments = Arguments {
+            folder: None,
             plain: true,
             wait: false,
         };

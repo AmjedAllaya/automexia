@@ -19,11 +19,18 @@ a deployment.
    | GitLab | [GitLab CLI](https://gitlab.com/gitlab-org/cli) | `glab auth login` |
    | Azure DevOps | [Azure CLI](https://aka.ms/installazurecli) | `az login` |
 2. In the command palette, open **Extensions** and turn on **Reviews**.
-3. Run it in any shell:
+3. Press `Ctrl+Shift+R` (`Cmd+Shift+R` on macOS), or choose **Reviews** in the
+   command palette. It opens in a new tab for the folder of the pane you are in,
+   and types nothing into that pane. You can also run it in any shell:
 
 ```sh
 amx review
 ```
+
+To use another key, open the command palette, select **Reviews** and press `F2`
+([shortcut editor](shortcuts.md#customize-a-shortcut-in-the-palette)). In a
+pane in a remote shell the tab shows your reviews without a folder. In a WSL
+pane it runs inside that Linux distribution.
 
 The standalone executable uses `automexia review`. On Windows use `amx review`,
 which makes the shell wait for the screen. It runs in your shell, so in WSL or

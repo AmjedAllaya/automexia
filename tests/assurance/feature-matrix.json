@@ -1944,7 +1944,8 @@
             "extensions/review/src/screen/tests.rs",
             "extensions/review/src/pull.rs",
             "extensions/review/src/inbox.rs",
-            "extensions/review/src/reading.rs"
+            "extensions/review/src/reading.rs",
+            "apps/automexia-terminal/src/screen/git_screen.rs"
           ],
           "rationale": "Keys are driven against a made-up GitHub; the readers and the reading order have unit tests."
         },

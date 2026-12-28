@@ -530,3 +530,11 @@ The classic profile adds `Ctrl+Shift+G` (Windows/Linux/BSD) or `Cmd+Shift+G`
 configurable action. It is inactive in alternate-screen, search and Vi modes. It
 starts the screen in a new tab and writes nothing to the current pane; see the
 [Git screen guide](user-guide/git-screen.md).
+
+## Reviews command
+
+The classic profile adds `Ctrl+Shift+R` (Windows/Linux/BSD) or `Cmd+Shift+R`
+(macOS) for **Reviews**, also in the command palette. `OpenReviews` is a
+configurable action. It is inactive in alternate-screen, search and Vi modes. It
+starts the screen in a new tab and writes nothing to the current pane; see the
+[review guide](user-guide/review.md).

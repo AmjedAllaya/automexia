@@ -3092,6 +3092,7 @@ impl Screen<'_> {
                     Act::OpenConnectionHub => self.open_connection_hub(),
                     Act::OpenSshPicker => self.open_ssh_picker(),
                     Act::OpenGitScreen => self.open_git_screen(),
+                    Act::OpenReviews => self.open_reviews(),
                     Act::ViewTableOutput => {
                         if !key.repeat {
                             self.open_table_view(true);
@@ -6559,6 +6560,7 @@ impl Screen<'_> {
             PaletteAction::OpenActions => self.open_action_center(),
             PaletteAction::OpenSshPicker => self.open_ssh_picker(),
             PaletteAction::OpenGitScreen => self.open_git_screen(),
+            PaletteAction::OpenReviews => self.open_reviews(),
             PaletteAction::OpenConnections => {
                 self.open_connection_hub();
             }
