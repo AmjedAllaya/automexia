@@ -205,6 +205,15 @@ impl Api for Fake {
         if path.ends_with("/repository/files/src%2Ftoken.rs") {
             return Ok(kept().into_bytes());
         }
+        if path.ends_with("/repository/tree") {
+            let listed =
+                r#"[{"name":"2026-10-01-old.md"},{"name":"2026-11-02-short.md"}]"#;
+            return Ok(listed.as_bytes().to_vec());
+        }
+        if path.ends_with("decisions%2F2026-11-02-short.md/raw") {
+            let text = "# Keep tokens short\n\n- Files: src/token.rs and 2 more\n\nSo.\n";
+            return Ok(text.as_bytes().to_vec());
+        }
         if let (true, Some(head)) = (path.ends_with("/discussions"), self.suggests) {
             return Ok(suggesting(head).into_bytes());
         }

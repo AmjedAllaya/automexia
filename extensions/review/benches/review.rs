@@ -32,6 +32,7 @@ fn pull(lines: usize) -> PullRequest {
     PullRequest {
         kind: Default::default(),
         ci_project: None,
+        earlier: Vec::new(),
         repository: "acme/web".to_owned(),
         number: 1,
         title: "Add values".to_owned(),
@@ -250,6 +251,14 @@ fn review(criterion: &mut Criterion) {
                 &Default::default(),
                 119,
             )
+        });
+    });
+
+    let record = "# Keep it\n\n- Date: 2026-12-23\n- Files: src/none.rs, src/auth/token.rs\n\nWhy.\n";
+    let records = vec![("docs/decisions/x.md".to_owned(), record.to_owned()); 30];
+    criterion.bench_function("match_30_decisions", |bencher| {
+        bencher.iter(|| {
+            automexia_review::decision::matching(black_box(&records), &long.files)
         });
     });
 

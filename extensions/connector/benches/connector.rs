@@ -47,6 +47,7 @@ fn large() -> PullRequest {
             .collect(),
         checks: Vec::new(),
         ci_project: None,
+        earlier: Vec::new(),
         verdicts: Default::default(),
         line_comments: Vec::new(),
         threads: Default::default(),
