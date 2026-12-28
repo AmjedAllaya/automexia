@@ -185,7 +185,7 @@ struct Repository {
 }
 
 #[derive(Deserialize)]
-struct File {
+pub(crate) struct File {
     filename: String,
     previous_filename: Option<String>,
     status: String,
@@ -368,7 +368,7 @@ fn line_comment(comment: Comment) -> LineComment {
     }
 }
 
-fn changed_file(file: File) -> ChangedFile {
+pub(crate) fn changed_file(file: File) -> ChangedFile {
     ChangedFile {
         path: printable(file.filename.as_bytes()),
         previous: file

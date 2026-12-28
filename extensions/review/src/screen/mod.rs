@@ -5,6 +5,7 @@ mod compose;
 pub mod content;
 pub mod drafted;
 pub mod model;
+pub mod steps;
 pub mod view;
 
 #[cfg(test)]
@@ -231,6 +232,21 @@ fn record(model: &mut Model, sources: &[Source], written: &str) -> Result<(), Er
     Ok(())
 }
 
+fn commits(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let found = source.forge.commits(pull)?;
+    let more = found.len() >= crate::commits::PAGE;
+    model.show_commits(found, more);
+    Ok(())
+}
+
+fn commit(model: &mut Model, sources: &[Source], sha: &str) -> Result<(), Error> {
+    let (source, pull) = on_screen(model, sources)?;
+    let files = source.forge.commit_files(pull, sha)?;
+    model.show_commit(files);
+    Ok(())
+}
+
 fn open(
     model: &mut Model,
     sources: &[Source],
@@ -289,6 +305,8 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Resolve { node, resolved } => resolve(model, sources, node, *resolved),
         Effect::Apply { path, change } => apply(model, sources, path, change),
         Effect::Record { written } => record(model, sources, written),
+        Effect::Commits => commits(model, sources),
+        Effect::Commit { sha } => commit(model, sources, sha),
         Effect::Browse {
             account,
             repository,

@@ -12,6 +12,7 @@ use super::actions;
 use super::compose;
 use super::content::{self, Under};
 use super::model::{Mode, Model, Notice, Target};
+use super::steps;
 
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
@@ -23,6 +24,7 @@ const HELP: [(&str, &str); 18] = [
     ("v", "Reading: resolve it, or open it again"),
     ("a", "Reading: commit the change a comment suggests"),
     ("D", "Record a decision on the pull request's branch"),
+    ("H", "Summary: read it commit by commit (n p)"),
     ("S", "Write the summary and send your review"),
     ("C", "Summary: the checks, a failed one's log, re-run"),
     ("m", "Summary: merge"),
@@ -33,7 +35,6 @@ const HELP: [(&str, &str); 18] = [
     ("space", "Reading: mark the file viewed and go on"),
     ("o", "Open the pull request in the web browser"),
     ("R", "Ask again"),
-    ("?", "These keys"),
     ("q", "Leave"),
 ];
 
@@ -214,6 +215,7 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
         .filter(|item| item.group == Group::ReviewRequested)
         .count();
     match (model.mode, pull) {
+        (Mode::Commit, _) => model.steps.as_ref().map_or_else(Line::new, steps::heading),
         (Mode::Reading, Some(pull)) => {
             let Some(file) = pull.files.get(model.file) else {
                 return Line::new();
@@ -231,7 +233,12 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
             parts
         }
         (
-            Mode::Brief | Mode::Submit | Mode::Checks | Mode::Log | Mode::Merge,
+            Mode::Brief
+            | Mode::Submit
+            | Mode::Checks
+            | Mode::Log
+            | Mode::Merge
+            | Mode::Commits,
             Some(pull),
         ) => line(
             Style::Dim,
@@ -269,8 +276,10 @@ fn hints(model: &Model) -> &'static str {
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
         Mode::Brief => {
-            "enter read   S review   C checks   m merge   D decide   esc back   ? keys"
+            "enter read  S review  C checks  H commits  m merge  D decide  esc  ? keys"
         }
+        Mode::Commits => "enter read   o web   esc back   ? keys",
+        Mode::Commit => "] [ file   n p commit   esc commits   ? keys",
         Mode::Reading if model.on_suggestion => {
             "a apply   r reply   v resolve   esc back   ? keys"
         }
@@ -297,6 +306,14 @@ fn mode_body(model: &mut Model, columns: usize, rows: usize, now: u64) -> Vec<Li
             _ => Vec::new(),
         },
         Mode::Inbox => inbox(model, columns, rows, now),
+        Mode::Commits => model
+            .steps
+            .as_ref()
+            .map_or_else(Vec::new, |steps| steps::list(steps, columns, rows, now)),
+        Mode::Commit => model
+            .steps
+            .as_mut()
+            .map_or_else(Vec::new, |steps| steps::change(steps, columns, rows)),
         Mode::Help => HELP
             .iter()
             .map(|(keys, meaning)| {

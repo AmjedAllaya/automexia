@@ -898,3 +898,70 @@ fn a_decision_is_written_and_committed_only_after_yes() {
     let recorded = format!("Recorded as {path}.");
     assert!(matches!(&model.notice, Some(Notice::Info(text)) if *text == recorded));
 }
+
+#[test]
+fn a_pull_request_is_read_commit_by_commit_without_writing_anything() {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter, Key::Char('H')]);
+    assert_eq!(model.mode, Mode::Commits);
+    let list = screen(&mut model, 100, 20);
+    for part in [
+        "2 commits, oldest first",
+        "▸ 0a11  Add fetch",
+        "dana · 1d",
+        "Sam · 2h",
+    ] {
+        assert!(list.contains(part), "{part}\n{list}");
+    }
+    assert!(!list.contains('\u{1b}'));
+
+    press(&mut model, &sources, &[Key::Enter]);
+    let one = screen(&mut model, 100, 20);
+    for part in [
+        "commit 1/2  Add fetch  ·  1/1  src/auth/token.rs",
+        "fetch(id)?",
+    ] {
+        assert!(one.contains(part), "{part}\n{one}");
+    }
+    // The conversations and every way to write belong to the whole change.
+    assert!(!one.contains("What if fetch fails?"), "{one}");
+    for key in ['c', 'r', 'v', 'a', 'S', 'D', 'm', 'C'] {
+        press(&mut model, &sources, &[Key::Char(key)]);
+        assert_eq!(model.mode, Mode::Commit, "{key}");
+        assert!(model.writing.is_none() && model.confirm.is_none(), "{key}");
+    }
+
+    press(&mut model, &sources, &[Key::Char('n')]);
+    let two = screen(&mut model, 100, 20);
+    assert!(
+        two.contains("commit 2/2  Test · it  ·  1/2  tests/token.rs"),
+        "{two}"
+    );
+    press(&mut model, &sources, &[Key::Char(']')]);
+    assert!(screen(&mut model, 100, 20).contains("2/2  notes.md"));
+    press(&mut model, &sources, &[Key::Char('p'), Key::Escape]);
+    assert_eq!(model.mode, Mode::Commits);
+    press(&mut model, &sources, &[Key::Escape]);
+    assert_eq!(model.mode, Mode::Brief);
+    assert!(sent(&host).is_empty());
+
+    // Read again from a commit, it starts with what it is for.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('H'), Key::Enter, Key::Char('R')],
+    );
+    assert_eq!(model.mode, Mode::Brief);
+    assert!(model.steps.is_none());
+    screen(&mut model, 20, 5);
+}
+
+#[test]
+fn every_key_is_listed_on_an_ordinary_screen() {
+    let (mut model, _, sources) = opened();
+    press(&mut model, &sources, &[Key::Char('?')]);
+    let help = screen(&mut model, 80, 24);
+    for part in ["Record a decision", "commit by commit", "Leave"] {
+        assert!(help.contains(part), "{part}\n{help}");
+    }
+}
