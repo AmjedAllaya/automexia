@@ -149,16 +149,20 @@ pub trait Git {
 #[derive(Clone, Debug)]
 pub struct SystemGit {
     program: OsString,
+    leading: Vec<OsString>,
     timeout: Duration,
     environment: Vec<(OsString, OsString)>,
+    cleared: Vec<OsString>,
 }
 
 impl Default for SystemGit {
     fn default() -> Self {
         Self {
             program: OsString::from("git"),
+            leading: Vec::new(),
             timeout: GIT_TIMEOUT,
             environment: Vec::new(),
+            cleared: Vec::new(),
         }
     }
 }
@@ -189,6 +193,23 @@ impl SystemGit {
         self.environment.push((name.into(), value.into()));
         self
     }
+
+    /// Do not pass an inherited environment variable on to Git.
+    pub fn without_env(mut self, name: impl Into<OsString>) -> Self {
+        self.cleared.push(name.into());
+        self
+    }
+
+    /// Give the program these arguments before Git's own, for a program that
+    /// starts Git somewhere else.
+    pub fn with_leading_args<I>(mut self, arguments: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: Into<OsString>,
+    {
+        self.leading = arguments.into_iter().map(Into::into).collect();
+        self
+    }
 }
 
 /// Keep at most [`MAX_GIT_OUTPUT_BYTES`] of a stream, and drain the rest so
@@ -204,6 +225,7 @@ impl Git for SystemGit {
     fn run(&self, directory: &Path, args: &[&str]) -> Result<GitOutput, GitFailure> {
         let mut command = Command::new(&self.program);
         command
+            .args(&self.leading)
             .arg("-C")
             .arg(directory)
             .args(["-c", "core.quotepath=off"])
@@ -216,6 +238,9 @@ impl Git for SystemGit {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for name in &self.cleared {
+            command.env_remove(name);
+        }
         for (name, value) in &self.environment {
             command.env(name, value);
         }

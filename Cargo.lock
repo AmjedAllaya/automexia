@@ -509,7 +509,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automexia-agent-workspace"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-text",
@@ -529,8 +529,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-chats"
+version = "0.0.7-alpha"
+dependencies = [
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "clap",
+ "criterion",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "zip",
+]
+
+[[package]]
 name = "automexia-command-productivity"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-extension-api",
@@ -546,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-connectivity"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-strict-json",
@@ -560,8 +576,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-connector"
+version = "0.0.7-alpha"
+dependencies = [
+ "automexia-chats",
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "automexia-review",
+ "clap",
+ "criterion",
+ "proptest",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "automexia-devops"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-text",
@@ -578,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-aws"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -592,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-azure"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -605,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-gcp"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -619,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-kubernetes"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -636,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-openshift"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -648,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-ssh"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-text",
@@ -665,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-teleport"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -681,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-strict-json",
  "automexia-text",
@@ -695,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem-runtime"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-ecosystem",
@@ -715,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-api"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-text",
  "criterion",
@@ -726,15 +757,31 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-runtime"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "loom",
 ]
 
 [[package]]
+name = "automexia-git-screen"
+version = "0.0.7-alpha"
+dependencies = [
+ "automexia-extension-api",
+ "clap",
+ "criterion",
+ "libc",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-width",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "automexia-image"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "image",
  "libc",
@@ -743,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-keybindings"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "criterion",
  "proptest",
@@ -754,11 +801,11 @@ dependencies = [
 
 [[package]]
 name = "automexia-process-test-fixture"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 
 [[package]]
 name = "automexia-renderer-benchmarks"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "criterion",
  "parking_lot",
@@ -768,8 +815,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-review"
+version = "0.0.7-alpha"
+dependencies = [
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "base64",
+ "clap",
+ "criterion",
+ "process-wrap",
+ "proptest",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+]
+
+[[package]]
 name = "automexia-ssh-integration"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-terminal-protocol",
@@ -780,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-strict-json"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "proptest",
  "serde",
@@ -789,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -797,8 +861,10 @@ dependencies = [
  "accesskit_windows",
  "ahash",
  "automexia-agent-workspace",
+ "automexia-chats",
  "automexia-command-productivity",
  "automexia-connectivity",
+ "automexia-connector",
  "automexia-devops",
  "automexia-devops-aws",
  "automexia-devops-azure",
@@ -811,9 +877,11 @@ dependencies = [
  "automexia-ecosystem-runtime",
  "automexia-extension-api",
  "automexia-extension-runtime",
+ "automexia-git-screen",
  "automexia-image",
  "automexia-keybindings",
  "automexia-process-test-fixture",
+ "automexia-review",
  "automexia-ssh-integration",
  "automexia-text",
  "automexia-ui-model",
@@ -879,15 +947,15 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal-protocol"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 
 [[package]]
 name = "automexia-text"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 
 [[package]]
 name = "automexia-ui-model"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "accesskit",
  "automexia-command-productivity",
@@ -904,7 +972,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-update"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "criterion",
  "minisign-verify",
@@ -916,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-update-helper"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-update",
  "flate2",
@@ -926,7 +994,9 @@ dependencies = [
  "serde_json",
  "tar",
  "tempfile",
+ "toml 1.1.6+spec-1.1.0",
  "ureq",
+ "winreg",
  "zip",
 ]
 
@@ -3571,7 +3641,7 @@ dependencies = [
 
 [[package]]
 name = "librio"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-text",
@@ -3591,7 +3661,7 @@ dependencies = [
 
 [[package]]
 name = "librio-wasm"
-version = "0.0.6-alpha"
+version = "0.0.7-alpha"
 dependencies = [
  "js-sys",
  "librio",
@@ -5309,6 +5379,7 @@ dependencies = [
 name = "rio-notifier"
 version = "0.4.0"
 dependencies = [
+ "async-io",
  "block2 0.6.2",
  "objc-rs",
  "objc2 0.6.4",
@@ -6756,6 +6827,7 @@ version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf3923a6f5c4c6382e0b653c4117f48d631ea17f38ed86e2a828e6f7412f5239"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
@@ -8140,8 +8212,6 @@ dependencies = [
 [[package]]
 name = "zbus"
 version = "5.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe18fb60dc696039e738717b76eaea21e7a4489bbb1885020b43c94236d7e98a"
 dependencies = [
  "async-broadcast",
  "async-executor",

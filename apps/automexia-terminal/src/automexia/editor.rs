@@ -40,7 +40,10 @@ fn config_error() -> io::Error {
         "invalid user amx.toml; use a regular unlinked UTF-8 file up to 16 KiB with version = 1, an optional editor = 'vscode', 'vscode-insiders' or 'disabled', and an optional [places] table")
 }
 
-fn selected_editor(root: &Path, override_editor: Option<Editor>) -> io::Result<Editor> {
+pub(super) fn selected_editor(
+    root: &Path,
+    override_editor: Option<Editor>,
+) -> io::Result<Editor> {
     let configured = command_preferences::load(root)
         .map_err(|_| config_error())?
         .editor
@@ -67,7 +70,7 @@ pub fn execute(command: &EditCommand, session: &ToolSession) -> io::Result<()> {
     )
 }
 
-fn destination(
+pub(super) fn destination(
     editor: Editor,
     path: &str,
     line: u32,

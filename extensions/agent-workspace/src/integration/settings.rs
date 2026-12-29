@@ -9,13 +9,27 @@ use std::sync::{Arc, RwLock};
 use crate::hook::ErrorMode;
 
 /// The user's choices for the workspace.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Settings {
     /// Whether new panes report to the workspace. Off until the user says so.
     pub enabled: bool,
     /// What a hook does when Automexia cannot be asked: leave the decision to
     /// the agent's own prompt, or refuse the tool call.
     pub on_error: ErrorMode,
+    /// Whether a copy of the project's files is saved before each prompt. On
+    /// unless the user says otherwise; nothing is saved while the workspace is
+    /// off.
+    pub checkpoints: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            on_error: ErrorMode::Defer,
+            checkpoints: true,
+        }
+    }
 }
 
 impl Settings {
@@ -83,10 +97,12 @@ mod tests {
         let configured_on = Settings {
             enabled: true,
             on_error: ErrorMode::Deny,
+            checkpoints: true,
         };
         let configured_off = Settings {
             enabled: false,
             on_error: ErrorMode::Deny,
+            checkpoints: false,
         };
         assert_eq!(configured_on.with_switch(None), configured_on);
         assert_eq!(configured_off.with_switch(None), configured_off);
@@ -94,7 +110,8 @@ mod tests {
             configured_on.with_switch(Some(false)),
             Settings {
                 enabled: false,
-                on_error: ErrorMode::Deny
+                on_error: ErrorMode::Deny,
+                checkpoints: true
             },
             "turning it off in the extension list beats `enabled = true`"
         );
@@ -102,9 +119,10 @@ mod tests {
             configured_off.with_switch(Some(true)),
             Settings {
                 enabled: true,
-                on_error: ErrorMode::Deny
+                on_error: ErrorMode::Deny,
+                checkpoints: false
             },
-            "turning it on keeps the configured `on-error`"
+            "turning it on keeps the configured `on-error` and `checkpoints`"
         );
     }
 
@@ -113,24 +131,20 @@ mod tests {
         let reader = SettingsHandle::default();
         let writer = reader.clone();
         assert!(!reader.get().enabled);
-        writer.publish(Settings {
+        let published = Settings {
             enabled: true,
             on_error: ErrorMode::Deny,
-        });
-        assert_eq!(
-            reader.get(),
-            Settings {
-                enabled: true,
-                on_error: ErrorMode::Deny
-            }
-        );
+            checkpoints: false,
+        };
+        writer.publish(published);
+        assert_eq!(reader.get(), published);
     }
 
     #[test]
     fn a_poisoned_lock_leaves_the_workspace_off() {
         let handle = SettingsHandle::new(Settings {
             enabled: true,
-            on_error: ErrorMode::Defer,
+            ..Settings::default()
         });
         let poisoner = handle.clone();
         let _ = std::thread::spawn(move || {
@@ -142,6 +156,7 @@ mod tests {
         handle.publish(Settings {
             enabled: true,
             on_error: ErrorMode::Deny,
+            checkpoints: false,
         });
         assert_eq!(handle.get(), Settings::default(), "never half-updated");
     }

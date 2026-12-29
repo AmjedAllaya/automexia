@@ -261,6 +261,19 @@ fn problem_control(action: &QuickAction, field: &str) -> Option<&'static str> {
     }
 }
 
+/// A setting that each choice moves to its next value, saying so.
+fn toggle_row(id: &str, label: &str, value: &str) -> Control {
+    Control::new(id, format!("{label}: {value}"), "click to change")
+}
+
+/// The word for how many shells an action is offered in.
+fn works_in_label(shells: &[ShellKind]) -> &'static str {
+    match shells {
+        [shell] => shell_label(*shell),
+        _ => "Every shell",
+    }
+}
+
 /// A notice as rows of readable length, because the palette shows one line per
 /// row and cuts what does not fit.
 fn notice_rows(notice: &str) -> Vec<Control> {
@@ -388,7 +401,8 @@ impl Screen<'_> {
                             } else {
                                 "Permanent after save"
                             },
-                        ),
+                        )
+                        .danger(),
                     ],
                 );
             }
@@ -896,8 +910,10 @@ impl Screen<'_> {
                         &step.command
                     },
                 ),
-                Control::new("shell", "Shell", shell_label(step.shell)),
-                Control::new(
+                Control::new("editor", "Done", "Esc").primary(),
+                Control::heading("More options"),
+                toggle_row("shell", "Shell", shell_label(step.shell)),
+                toggle_row(
                     "completion",
                     "After this command",
                     completion_label(step.completion),
@@ -909,38 +925,36 @@ impl Screen<'_> {
                 ),
                 Control::new("move-up", "Move earlier", ""),
                 Control::new("move-down", "Move later", ""),
-                Control::new("remove-step", "Remove step", "Draft only"),
-                Control::new("editor", "Back to workflow", "Esc"),
+                Control::new("remove-step", "Remove step", "Draft only").danger(),
             ]);
         } else {
             editor.step = None;
-            title = if matches!(action.template, ActionTemplate::Workflow { .. }) {
-                "Edit workflow"
-            } else {
-                "Edit Quick Action"
+            title = match (&action.template, editor.existing) {
+                (ActionTemplate::Workflow { .. }, true) => "Edit workflow",
+                (ActionTemplate::Workflow { .. }, false) => "New workflow",
+                (_, true) => "Edit Quick Action",
+                (_, false) => "New Quick Action",
             }
             .into();
-            controls.extend([
-                Control::new(
-                    "name",
-                    "Name",
-                    if action.display_name.is_empty() {
-                        "Required"
-                    } else {
-                        &action.display_name
-                    },
-                ),
-                Control::new("description", "Description", &action.description),
-            ]);
+            // What the action is and does comes first, then Save, then the
+            // settings most people never need.
+            controls.push(Control::new(
+                "name",
+                "Name",
+                if action.display_name.is_empty() {
+                    "Required"
+                } else {
+                    &action.display_name
+                },
+            ));
             match &action.template {
-                ActionTemplate::RawInsertOnly { text, shell } => controls.extend([
-                    Control::new(
+                ActionTemplate::RawInsertOnly { text, .. } => {
+                    controls.push(Control::new(
                         "command",
                         "Command",
                         if text.is_empty() { "Required" } else { text },
-                    ),
-                    Control::new("shell", "Shell", shell_label(*shell)),
-                ]),
+                    ));
+                }
                 ActionTemplate::TypedArgv {
                     executable_id,
                     arguments,
@@ -956,21 +970,6 @@ impl Screen<'_> {
                                 format!("{BLANK_QUESTION_PREFIX}{i}"),
                                 blank_question_label(&placeholder.name),
                                 &placeholder.prompt,
-                            ));
-                        }
-                        controls.push(Control::new(
-                            "works-in",
-                            "Works in",
-                            match action.shells.as_slice() {
-                                [shell] => shell_label(*shell),
-                                _ => "Every shell",
-                            },
-                        ));
-                        if offers_table_row(action) {
-                            controls.push(Control::new(
-                                TABLE_ROW_CONTROL_ID,
-                                TABLE_ROW_PAGE_TITLE,
-                                table_row_summary(action.table_row.as_ref()),
                             ));
                         }
                     } else {
@@ -1010,14 +1009,6 @@ impl Screen<'_> {
                         "Command on the host",
                         remote_command.as_deref().unwrap_or("Just log in"),
                     ));
-                    controls.push(Control::new(
-                        "works-in",
-                        "Works in",
-                        match action.shells.as_slice() {
-                            [shell] => shell_label(*shell),
-                            _ => "Every shell",
-                        },
-                    ));
                 }
                 ActionTemplate::Workflow { steps, .. } => {
                     for (i, step) in steps.iter().enumerate() {
@@ -1040,23 +1031,65 @@ impl Screen<'_> {
                     }
                 }
             }
+            controls.push(Control::new("save", "Save", "Ctrl+S").primary());
+            controls.push(Control::heading("More options"));
+            controls.push(Control::new(
+                "description",
+                "Description",
+                if action.description.is_empty() {
+                    "Optional"
+                } else {
+                    &action.description
+                },
+            ));
+            match &action.template {
+                ActionTemplate::RawInsertOnly { shell, .. } => {
+                    controls.push(toggle_row("shell", "Shell", shell_label(*shell)));
+                }
+                ActionTemplate::TypedArgv { .. }
+                    if command_with_blanks_line(&action.template).is_some() =>
+                {
+                    controls.push(toggle_row(
+                        "works-in",
+                        "Works in",
+                        works_in_label(&action.shells),
+                    ));
+                    if offers_table_row(action) {
+                        controls.push(Control::new(
+                            TABLE_ROW_CONTROL_ID,
+                            TABLE_ROW_PAGE_TITLE,
+                            table_row_summary(action.table_row.as_ref()),
+                        ));
+                    }
+                }
+                ActionTemplate::SshHost { .. } => {
+                    controls.push(toggle_row(
+                        "works-in",
+                        "Works in",
+                        works_in_label(&action.shells),
+                    ));
+                }
+                ActionTemplate::TypedArgv { .. } | ActionTemplate::Workflow { .. } => {}
+            }
             controls.extend([
-                Control::new("risk", "Risk level", risk_label(risk(action.risk))),
-                Control::new(
+                toggle_row("risk", "Risk level", risk_label(risk(action.risk))),
+                toggle_row(
                     "enabled",
                     "Enabled",
                     if action.enabled { "On" } else { "Off" },
                 ),
                 Control::new(PREVIEW_CONTROL_ID, "Preview", "Nothing runs"),
-                Control::new("save", "Save", "Ctrl+S"),
                 Control::new("duplicate", "Duplicate", "Creates a separate draft"),
             ]);
             if editor.existing {
-                controls.push(Control::new(
-                    "delete",
-                    "Delete saved action…",
-                    "Confirmation required",
-                ));
+                controls.push(
+                    Control::new(
+                        "delete",
+                        "Delete saved action…",
+                        "Confirmation required",
+                    )
+                    .danger(),
+                );
             }
             controls.push(Control::new("cancel-edit", "Cancel editing", "Esc"));
         }
@@ -1100,15 +1133,15 @@ impl Screen<'_> {
             &action.display_name,
             risk_label(risk(action.risk)),
         ));
-        controls.push(Control::new("", "Command:", ""));
+        controls.push(Control::heading("Command"));
         controls.extend(
             command_display_rows(&template_command_preview(&action.template))
                 .into_iter()
-                .map(|row| Control::new("", row, "")),
+                .map(Control::code),
         );
         controls.extend(notice_rows(risk_hint(risk(action.risk))));
         controls.extend(notice_rows(STARTER_COPY_HINT));
-        controls.push(Control::new(
+        controls.push(toggle_row(
             "enabled",
             "Enabled",
             if action.enabled { "On" } else { "Off" },
@@ -1119,18 +1152,17 @@ impl Screen<'_> {
             "Makes your own copy",
         ));
         if changed {
-            controls.push(Control::new("save", "Save", "Ctrl+S"));
+            controls.push(Control::new("save", "Save", "Ctrl+S").primary());
         }
-        controls.push(Control::new(
-            "delete",
-            "Delete saved action…",
-            "Confirmation required",
-        ));
+        controls.push(
+            Control::new("delete", "Delete saved action…", "Confirmation required")
+                .danger(),
+        );
         controls.push(Control::new("cancel-edit", "Back", "Esc"));
         let focus = editor.focus.take();
         self.renderer
             .command_palette
-            .enter_action_page("Starter action".into(), controls);
+            .enter_action_page("Ready-made action".into(), controls);
         self.renderer
             .command_palette
             .focus_action_control(focus.as_deref());
@@ -1544,9 +1576,6 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .enter_action_page(HELP_PAGE_TITLE.into(), help_controls());
-        self.renderer
-            .command_palette
-            .focus_action_control(Some(BACK_TO_LIST_CONTROL_ID));
     }
 
     fn saved_action_ids(&self) -> std::collections::HashSet<String> {
@@ -2048,7 +2077,8 @@ impl Screen<'_> {
                     "discard",
                     "Discard changes",
                     "Saved action stays unchanged",
-                ),
+                )
+                .danger(),
             ],
         );
     }

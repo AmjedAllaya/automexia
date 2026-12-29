@@ -89,6 +89,8 @@ fn codex_tool(name: &str, input: &Value) -> ToolCall {
         name: name.to_owned(),
         command: None,
         paths,
+        plan: None,
+        echo: None,
     }
 }
 

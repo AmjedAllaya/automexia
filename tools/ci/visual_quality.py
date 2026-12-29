@@ -37,11 +37,13 @@ POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
 # reference receipt, which stays under its 2 MiB read limit up to this many
 # captures (checked against the committed receipts by test_visual_quality).
 MAX_CASES = 1200
-# Whole-campaign ceiling for the capture tests. Every built-in theme adds to each
-# test's raster work, and the slowest hosted runner (macOS Intel) needs about
-# 47 s a test with eight themes, roughly 20 minutes in all. Thirty minutes keeps
-# headroom for further themes inside the 90-minute job limit.
-CAMPAIGN_SECONDS = 1800
+# Ceilings that retire a hung capture test or campaign; they assert nothing about
+# quality. The slowest hosted runner (macOS Intel) usually needs 74 s for its
+# longest test and 22 minutes in all, and one instance ran 1.6 times slower,
+# past a two-minute test ceiling. These keep about twice the usual longest run
+# inside the 150-minute job limit.
+CASE_SECONDS = 240
+CAMPAIGN_SECONDS = 2700
 # Upper bound for --jobs. Each concurrent worker owns one capture or comparison
 # process at a time, so this also bounds the raster processes alive at once.
 MAX_JOBS = 8
@@ -254,7 +256,7 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, job
     """Bound individual tests, not 448 raster frames as one opaque process.
 
     Slow hosted CPUs get the same assertions. A hung case is retired after
-    at most two minutes, with a thirty-minute ceiling for the whole campaign.
+    at most four minutes, with a 45-minute ceiling for the whole campaign.
     Partial output survives failure; it is never treated as passing evidence.
     Tests are independent processes writing distinct scenario files, so
     `jobs` of them may run at once. The log lists them in discovery order.
@@ -281,7 +283,7 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, job
         if remaining <= 0:
             raise CommandFailure(argv, True, False)
         sections[index] = f'\n== {test_name(index)} ==\n'.encode('ascii')
-        return run_owned, (argv, min(120, remaining), environment)
+        return run_owned, (argv, min(CASE_SECONDS, remaining), environment)
     def failed(index: int, error: BaseException) -> None:
         if isinstance(error, CommandFailure):
             outputs[index] = error.output

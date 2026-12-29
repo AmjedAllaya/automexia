@@ -751,10 +751,23 @@ pub(crate) fn semantic_classification_fg(
     if appearance.style == HighlightStyle::Background {
         return None;
     }
-    Some(crate::automexia::presentation::output_foreground(
+    let severity = classification.severity?;
+    // Palette text over its own tint stays readable on light canvases and
+    // custom tints; a color the user chose is used as chosen.
+    let tint = (appearance.style != HighlightStyle::Foreground)
+        .then(|| {
+            crate::automexia::presentation::output_background(
+                appearance,
+                &renderer.named_colors,
+                severity,
+            )
+        })
+        .flatten();
+    Some(crate::automexia::presentation::output_ink(
         appearance,
         &renderer.named_colors,
-        classification.severity?,
+        severity,
+        tint,
     ))
 }
 
@@ -773,6 +786,7 @@ fn semantic_classification_bg(
     }
     crate::automexia::presentation::output_background(
         appearance,
+        &renderer.named_colors,
         classification.severity?,
     )
 }
@@ -1859,7 +1873,10 @@ pub struct GridGlyphRasterizer {
     /// across panes; the duplication is cheap (a few bytes per
     /// (char, route) pair) compared to the cost of mis-rendering.
     font_resolve: FxHashMap<(char, u8, usize), (u32, bool)>,
-    ascent_cache: FxHashMap<(u32, u16), i16>,
+    /// The primary face's ascent per size. Every glyph of a row hangs from its
+    /// baseline: a fallback face's own ascent (Apple Color Emoji's is larger at
+    /// small sizes) would move that face's glyphs off the line.
+    ascent_cache: FxHashMap<u16, i16>,
     /// `(should_embolden, should_italicize)` per font_id. Read from
     /// `FontData` synthesis flags; matches the rich-text rasterizer's
     /// convention.
@@ -2203,16 +2220,19 @@ fn shape_run_ct(
             h
         }
     };
-    let ascent_px = *rasterizer
-        .ascent_cache
-        .entry((font_id, size_bucket))
-        .or_insert_with(|| {
+    let ascent_px = match rasterizer.ascent_cache.get(&size_bucket) {
+        Some(&ascent) => ascent,
+        None => {
+            let primary = rio_backend::sugarloaf::font::FONT_ID_REGULAR;
             let m = rio_backend::sugarloaf::font::macos::font_metrics(
-                &handle,
+                &font_library.ct_font(primary)?,
                 size_u16 as f32,
             );
-            m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16
-        });
+            let ascent = m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+            rasterizer.ascent_cache.insert(size_bucket, ascent);
+            ascent
+        }
+    };
     let ct_glyphs = rio_backend::sugarloaf::font::macos::shape_text_utf16(
         &handle,
         &rasterizer.run_utf16_scratch,
@@ -2266,13 +2286,23 @@ fn shape_run_swash(
         key: font_entry.2,
     };
 
-    let ascent_px = *rasterizer
-        .ascent_cache
-        .entry((font_id, size_bucket))
-        .or_insert_with(|| {
-            let m = font_ref.metrics(&[]).scale(size_u16 as f32);
-            m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16
-        });
+    let ascent_px = match rasterizer.ascent_cache.get(&size_bucket) {
+        Some(&ascent) => ascent,
+        None => {
+            let primary = rio_backend::sugarloaf::font::FONT_ID_REGULAR;
+            let (data, offset, key) = font_library.inner.read().get_data(&primary)?;
+            let m = FontRef {
+                data: data.as_ref(),
+                offset,
+                key,
+            }
+            .metrics(&[])
+            .scale(size_u16 as f32);
+            let ascent = m.ascent.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+            rasterizer.ascent_cache.insert(size_bucket, ascent);
+            ascent
+        }
+    };
 
     const WGHT_TAG: u32 = u32::from_be_bytes(*b"wght");
     let wght_var = wght.map(|v| Setting {
@@ -2390,7 +2420,45 @@ pub fn build_row_fg(
     );
 }
 
+/// Asks one row build for the text color it gives the cell at `column`.
+pub(crate) struct CellProbe {
+    pub column: usize,
+    pub foreground: Option<[u8; 4]>,
+}
+
+/// The cell a click on `column` means, and whether it shows a character. The
+/// second half of a wide character means the character itself.
+pub(crate) fn clicked_cell(row: &Row<Square>, column: usize) -> (usize, bool) {
+    use rio_backend::crosswords::square::Wide;
+    let column = match row[Column(column)].wide() {
+        Wide::Spacer => column.saturating_sub(1),
+        _ => column,
+    };
+    let square = row[Column(column)];
+    let blank = square.is_bg_only() || matches!(square.c(), '\0' | ' ' | '\t');
+    (column, !blank)
+}
+
+/// The color a person sees at a clicked cell: the text color where it shows a
+/// character, else the cell background over the terminal background.
+pub(crate) fn seen_color(
+    text: Option<[u8; 4]>,
+    background: [u8; 4],
+    terminal: [u8; 4],
+) -> [u8; 3] {
+    if let Some([red, green, blue, _]) = text {
+        return [red, green, blue];
+    }
+    let alpha = u32::from(background[3]);
+    std::array::from_fn(|index| {
+        let over = u32::from(background[index]) * alpha;
+        let under = u32::from(terminal[index]) * (255 - alpha);
+        ((over + under + 127) / 255) as u8
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn build_row_fg_classified(
     row: &Row<Square>,
     cols: usize,
@@ -2419,6 +2487,64 @@ pub(crate) fn build_row_fg_classified(
     classification: Option<OutputClassification>,
     input_accents: Option<InputColorRow<'_>>,
     output_accents: Option<OutputPaint<'_>>,
+) {
+    build_row_fg_probed(
+        row,
+        cols,
+        y,
+        style_table,
+        extras_table,
+        renderer,
+        term_colors,
+        rasterizer,
+        grid,
+        size_px,
+        cell_w,
+        cell_h,
+        row_sel,
+        row_hints,
+        font_library,
+        route_id,
+        cursor_col_for_row,
+        fg_scratch,
+        classification,
+        input_accents,
+        output_accents,
+        None,
+    );
+}
+
+/// The same row build, also answering a color pick about one of its cells.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_row_fg_probed(
+    row: &Row<Square>,
+    cols: usize,
+    y: u16,
+    style_table: &[Style],
+    extras_table: &ExtrasMap,
+    renderer: &Renderer,
+    term_colors: &TermColors,
+    rasterizer: &mut GridGlyphRasterizer,
+    grid: &mut GridRenderer,
+    size_px: f32,
+    cell_w: f32,
+    cell_h: f32,
+    row_sel: Option<RowSelection>,
+    row_hints: &[RowHint],
+    font_library: &FontLibrary,
+    route_id: usize,
+    // Column of the cursor on this row, or `None` if the cursor isn't
+    // on this row (different row, or hidden). When `Some`, the
+    // run-extension loop breaks the run around the cursor cell so
+    // partial ligature lookahead (e.g. `grap` waiting for `h` to form
+    // `graph`) can't make pre-cursor cells visually disappear while
+    // the user is mid-typing.
+    cursor_col_for_row: Option<u16>,
+    fg_scratch: &mut Vec<CellText>,
+    classification: Option<OutputClassification>,
+    input_accents: Option<InputColorRow<'_>>,
+    output_accents: Option<OutputPaint<'_>>,
+    probe: Option<&mut CellProbe>,
 ) {
     fg_scratch.clear();
 
@@ -2471,6 +2597,11 @@ pub(crate) fn build_row_fg_classified(
         });
         semantic_or_cell_fg(accent, square, style, renderer, term_colors)
     };
+    if let Some(probe) = probe.filter(|probe| probe.column < cols) {
+        let square = row[Column(probe.column)];
+        let style = resolve_style(style_table, square);
+        probe.foreground = Some(foreground_for_cell(square, style, probe.column));
+    }
     // Consulted in the per-cell sprite hook and the run-extension break.
     let use_drawable_chars = renderer.use_drawable_chars();
 
@@ -2846,7 +2977,7 @@ pub(crate) fn build_row_fg_classified(
             // Cache hit — ascent already stored.
             rasterizer
                 .ascent_cache
-                .get(&(font_id, size_bucket))
+                .get(&size_bucket)
                 .copied()
                 .unwrap_or(0)
         } else {

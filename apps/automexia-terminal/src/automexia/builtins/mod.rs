@@ -4,10 +4,18 @@ use super::api::ExtensionManifest;
 pub mod agent_workspace;
 pub mod aws;
 pub mod azure;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chats;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod connector;
 pub mod devops;
 pub mod gcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod git_screen;
 pub mod kubernetes;
 pub mod openshift;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod review;
 pub mod teleport;
 
 /// Trusted first-party catalog compiled into the application.
@@ -25,6 +33,10 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
     teleport::MANIFEST,
     devops::MANIFEST,
     agent_workspace::MANIFEST,
+    git_screen::MANIFEST,
+    review::MANIFEST,
+    chats::MANIFEST,
+    connector::MANIFEST,
 ];
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
@@ -60,7 +72,13 @@ pub fn activation_changed(_id: &str) {}
 /// [`super::extension_host`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn registrations() -> Vec<super::extension_host::Registration> {
-    vec![agent_workspace::registration()]
+    vec![
+        agent_workspace::registration(),
+        git_screen::registration(),
+        review::registration(),
+        chats::registration(),
+        connector::registration(),
+    ]
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -106,6 +124,24 @@ mod tests {
                 manifest.id
             );
         }
+    }
+
+    #[test]
+    fn the_git_screen_is_listed_once_and_runs_only_when_typed() {
+        let listed: Vec<_> = MANIFESTS
+            .iter()
+            .filter(|manifest| manifest.id == automexia_git_screen::ID)
+            .collect();
+        assert_eq!(listed.len(), 1, "the Git screen is listed once");
+        let manifest = listed[0];
+        assert!(manifest.default_enabled);
+        assert_eq!(
+            manifest.capabilities,
+            &[
+                automexia_extension_api::Capability::FilesystemRead,
+                automexia_extension_api::Capability::ProcessSpawn,
+            ]
+        );
     }
 
     #[test]

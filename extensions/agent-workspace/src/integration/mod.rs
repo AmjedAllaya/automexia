@@ -23,11 +23,13 @@
 //! [`PaneEnvironmentProvider`]: automexia_extension_api::integration::PaneEnvironmentProvider
 //! [`CommandProvider`]: automexia_extension_api::integration::CommandProvider
 
+mod checkpoints;
 mod command;
 mod configuration;
 mod console;
 mod environment;
 mod facts;
+mod past;
 mod settings;
 mod setup;
 mod tools;
@@ -49,6 +51,8 @@ pub use facts::HostFacts;
 pub use settings::{Settings, SettingsHandle};
 
 use environment::InstanceEnvironment;
+
+use crate::agent::AgentKind;
 
 /// The extension as the application holds it.
 ///
@@ -84,6 +88,16 @@ impl Integration {
     /// The `automexia agent` command this extension serves.
     pub fn command_provider(&self) -> Box<dyn CommandProvider> {
         Box::new(Commands(Arc::clone(&self.shared)))
+    }
+
+    /// The agent that said it works in the pane `route_id`, if any. Reads one
+    /// small file, so it belongs to an explicit action, not to a frame.
+    pub fn agent_in_pane(&self, route_id: usize) -> Option<AgentKind> {
+        self.shared
+            .instance
+            .get()?
+            .as_ref()?
+            .agent_in_pane(route_id)
     }
 }
 
@@ -160,6 +174,7 @@ mod tests {
         settings.publish(Settings {
             enabled: true,
             on_error: ErrorMode::Deny,
+            ..Settings::default()
         });
         let environment = provider
             .pane_environment(pane(2))
@@ -180,6 +195,7 @@ mod tests {
             SettingsHandle::new(Settings {
                 enabled: true,
                 on_error: ErrorMode::Defer,
+                ..Settings::default()
             }),
         );
         let provider = integration.environment_provider();
@@ -209,6 +225,7 @@ mod tests {
             SettingsHandle::new(Settings {
                 enabled: true,
                 on_error: ErrorMode::Defer,
+                ..Settings::default()
             }),
         )
         .environment_provider()

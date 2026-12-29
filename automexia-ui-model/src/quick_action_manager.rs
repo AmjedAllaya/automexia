@@ -19,11 +19,11 @@ use crate::quick_actions::{
     command_display_rows, hidden_after_save, manage_detail_parts, risk_label, shell_name,
     table_row_summary, template_command_preview, wrap_guidance, QuickActionControl,
     BACK_TO_LIST_CONTROL_ID, SHARE_CONTROL_ID, SHARE_PAGE_TITLE, STARTERS_CONTROL_ID,
-    STARTERS_PAGE_TITLE, WRAP_GUIDANCE_CHARS,
+    WRAP_GUIDANCE_CHARS,
 };
 
 /// Title of the manager's list page.
-pub const MANAGER_PAGE_TITLE: &str = "Manage Quick Actions";
+pub const MANAGER_PAGE_TITLE: &str = "Edit or delete actions";
 /// Prefix of the row that opens one action's page; the action's id follows.
 pub const MANAGER_OPEN_PREFIX: &str = "manage-open:";
 /// Row that moves to the next filter of the list.
@@ -100,7 +100,7 @@ impl ManagerFilter {
         match self {
             Self::All => "All actions",
             Self::Yours => "Your actions",
-            Self::Starters => "Starters",
+            Self::Starters => "Ready-made",
             Self::Off => "Turned off",
             Self::OtherShells => "Other shells",
         }
@@ -111,7 +111,7 @@ impl ManagerFilter {
         match self {
             Self::All => "Every saved action.",
             Self::Yours => "Actions you made or imported.",
-            Self::Starters => "Actions added from starter packs.",
+            Self::Starters => "Actions added from the ready-made list.",
             Self::Off => "Actions that are turned off.",
             Self::OtherShells => "On, but for other shells than this terminal's.",
         }
@@ -194,11 +194,7 @@ impl ManagerCounts {
     pub fn summary(self) -> String {
         let mut parts = vec![format!("{} saved", self.all)];
         if self.starters > 0 {
-            parts.push(format!(
-                "{} starter{}",
-                self.starters,
-                if self.starters == 1 { "" } else { "s" }
-            ));
+            parts.push(format!("{} ready-made", self.starters));
         }
         if self.off > 0 {
             parts.push(format!("{} off", self.off));
@@ -320,7 +316,7 @@ pub fn manager_list(input: &ManagerListInput<'_>) -> ManagerList {
 
     if input.actions.is_empty() {
         controls.extend(text_rows("Nothing is saved yet."));
-        controls.extend(text_rows("Make your own, or add a reviewed starter."));
+        controls.extend(text_rows("Make your own, or add a ready-made one."));
         controls.push(QuickActionControl::new(
             "new-action",
             "New Quick Action",
@@ -328,8 +324,8 @@ pub fn manager_list(input: &ManagerListInput<'_>) -> ManagerList {
         ));
         controls.push(QuickActionControl::new(
             STARTERS_CONTROL_ID,
-            "Browse starter actions",
-            STARTERS_PAGE_TITLE,
+            "Add ready-made actions",
+            "Git, Docker…",
         ));
         controls.push(QuickActionControl::new(
             SHARE_CONTROL_ID,
@@ -354,15 +350,27 @@ pub fn manager_list(input: &ManagerListInput<'_>) -> ManagerList {
         "Choose a kind",
     ));
     let shown = manager_shown(input.actions, filter, input.current_shell);
-    controls.push(QuickActionControl::new(
-        MANAGER_FILTER_CONTROL_ID,
-        "Show",
-        if filter == ManagerFilter::All {
-            format!("{} · {}", filter.label(), counts.all)
-        } else {
-            format!("{} · {} of {}", filter.label(), shown.len(), counts.all)
-        },
-    ));
+    // A filter is worth offering only when it would hide something.
+    let can_narrow = [
+        counts.yours,
+        counts.starters,
+        counts.off,
+        counts.other_shells,
+    ]
+    .iter()
+    .any(|&group| group > 0 && group < counts.all);
+    if filter != ManagerFilter::All || can_narrow {
+        controls.push(QuickActionControl::new(
+            MANAGER_FILTER_CONTROL_ID,
+            "Filter the list",
+            if filter == ManagerFilter::All {
+                format!("{} · {}", filter.label(), counts.all)
+            } else {
+                format!("{} · {} of {}", filter.label(), shown.len(), counts.all)
+            },
+        ));
+    }
+    controls.push(QuickActionControl::heading("Click an action to change it"));
     controls.extend(shown.iter().map(|action| {
         QuickActionControl::new(
             format!("{MANAGER_OPEN_PREFIX}{}", action.id),
@@ -370,11 +378,13 @@ pub fn manager_list(input: &ManagerListInput<'_>) -> ManagerList {
             row_detail(action, filter),
         )
     }));
-    controls.push(QuickActionControl::new(
-        MANAGER_BULK_CONTROL_ID,
-        "Change many at once…",
-        format!("{} · {}", filter.label(), shown.len()),
-    ));
+    if shown.len() > 1 {
+        controls.push(QuickActionControl::new(
+            MANAGER_BULK_CONTROL_ID,
+            "Change many at once…",
+            format!("{} · {}", filter.label(), shown.len()),
+        ));
+    }
     controls.push(back_to_actions());
     ManagerList {
         page: ManagerPage {
@@ -391,7 +401,7 @@ pub fn manager_list(input: &ManagerListInput<'_>) -> ManagerList {
 /// is not repeated on each row.
 fn row_detail(action: &QuickAction, filter: ManagerFilter) -> String {
     let skipped = match filter {
-        ManagerFilter::Starters => "Starter",
+        ManagerFilter::Starters => "Ready-made",
         ManagerFilter::Off => "Off",
         _ => "",
     };
@@ -436,7 +446,7 @@ fn source(action: &QuickAction) -> String {
                 .iter()
                 .find(|pack| &pack.id == pack_id)
                 .map_or(pack_id.as_str(), |pack| pack.display_name.as_str());
-            format!("Starter pack · {}", short_name(name))
+            format!("Ready-made · {}", short_name(name))
         }
         ActionProvenance::WorkspaceTask { task_name, .. } => {
             format!("Workspace task · {}", short_name(task_name))
@@ -466,18 +476,20 @@ fn cut_row(row: &str) -> String {
 fn command_rows(action: &QuickAction) -> Vec<QuickActionControl> {
     match &action.template {
         ActionTemplate::Workflow { steps, .. } => {
-            let mut rows = vec![QuickActionControl::new(
-                "",
-                if steps.len() == 1 {
-                    "1 step".to_owned()
-                } else {
-                    format!("{} steps", steps.len())
-                },
-                use_phrase(action.execution),
-            )];
+            let mut heading = QuickActionControl::heading(if steps.len() == 1 {
+                "1 step".to_owned()
+            } else {
+                format!("{} steps", steps.len())
+            });
+            heading.detail = use_phrase(action.execution).into();
+            let mut rows = vec![heading];
             rows.extend(steps.iter().take(MAX_STEP_ROWS).enumerate().map(
                 |(index, step)| {
-                    text(cut_row(&format!("{}. {}", index + 1, step.command)))
+                    QuickActionControl::code(cut_row(&format!(
+                        "{}. {}",
+                        index + 1,
+                        step.command
+                    )))
                 },
             ));
             if steps.len() > MAX_STEP_ROWS {
@@ -489,14 +501,17 @@ fn command_rows(action: &QuickAction) -> Vec<QuickActionControl> {
             rows
         }
         template => {
-            let mut rows = vec![QuickActionControl::new(
-                "",
-                "Command",
-                use_phrase(action.execution),
-            )];
+            let mut heading = QuickActionControl::heading("Command");
+            heading.detail = use_phrase(action.execution).into();
+            let mut rows = vec![heading];
             let lines = command_display_rows(&template_command_preview(template));
             let left = lines.len().saturating_sub(MAX_COMMAND_ROWS);
-            rows.extend(lines.into_iter().take(MAX_COMMAND_ROWS).map(text));
+            rows.extend(
+                lines
+                    .into_iter()
+                    .take(MAX_COMMAND_ROWS)
+                    .map(QuickActionControl::code),
+            );
             if left > 0 {
                 rows.push(text("…the rest is in the editor."));
             }
@@ -587,20 +602,6 @@ pub fn manager_detail(
         controls.extend(ssh_host_rows(host.unwrap_or(SshHostStatus::Unknown)));
     }
     controls.extend(command_rows(action));
-    controls.push(QuickActionControl::new(
-        "",
-        "Risk",
-        risk_label(action.risk.into()),
-    ));
-    controls.push(QuickActionControl::new("", "Works in", works_in(action)));
-    controls.push(QuickActionControl::new("", "Source", source(action)));
-    if action.table_row.is_some() {
-        controls.push(QuickActionControl::new(
-            "",
-            "Fills from a table",
-            table_row_summary(action.table_row.as_ref()),
-        ));
-    }
     for line in availability_lines(action, current) {
         controls.extend(text_rows(&line));
     }
@@ -648,11 +649,25 @@ pub fn manager_detail(
             "Opens a copy to change",
         ));
     }
+    controls.push(
+        QuickActionControl::new(MANAGER_DELETE_CONTROL_ID, "Delete…", "Asks first")
+            .danger(),
+    );
+    controls.push(QuickActionControl::heading("Details"));
     controls.push(QuickActionControl::new(
-        MANAGER_DELETE_CONTROL_ID,
-        "Delete…",
-        "Asks first",
+        "",
+        "Risk",
+        risk_label(action.risk.into()),
     ));
+    controls.push(QuickActionControl::new("", "Works in", works_in(action)));
+    controls.push(QuickActionControl::new("", "Source", source(action)));
+    if action.table_row.is_some() {
+        controls.push(QuickActionControl::new(
+            "",
+            "Fills from a table",
+            table_row_summary(action.table_row.as_ref()),
+        ));
+    }
     controls.push(QuickActionControl::new(
         MANAGER_BACK_CONTROL_ID,
         "Back to the list",
@@ -671,7 +686,7 @@ pub fn manager_confirm_delete(action: &QuickAction) -> ManagerPage {
     controls.extend(text_rows("You can undo it from the list right after."));
     if matches!(action.provenance, ActionProvenance::BuiltIn { .. }) {
         controls.extend(text_rows(
-            "It is a starter: add it again from Browse starter actions.",
+            "It is ready-made: add it again from Add ready-made actions.",
         ));
     }
     controls.push(QuickActionControl::new(
@@ -679,11 +694,14 @@ pub fn manager_confirm_delete(action: &QuickAction) -> ManagerPage {
         "Keep it",
         "Esc",
     ));
-    controls.push(QuickActionControl::new(
-        MANAGER_CONFIRM_DELETE_CONTROL_ID,
-        "Delete",
-        "Saved at once",
-    ));
+    controls.push(
+        QuickActionControl::new(
+            MANAGER_CONFIRM_DELETE_CONTROL_ID,
+            "Delete",
+            "Saved at once",
+        )
+        .danger(),
+    );
     ManagerPage {
         title: "Delete this action?".into(),
         controls,
@@ -735,11 +753,14 @@ pub fn manager_bulk(
         controls.extend(text_rows("Nothing here can be turned on or off."));
     }
     if !shown.is_empty() {
-        controls.push(QuickActionControl::new(
-            MANAGER_BULK_DELETE_CONTROL_ID,
-            "Delete all…",
-            "Asks first",
-        ));
+        controls.push(
+            QuickActionControl::new(
+                MANAGER_BULK_DELETE_CONTROL_ID,
+                "Delete all…",
+                "Asks first",
+            )
+            .danger(),
+        );
     }
     controls.push(QuickActionControl::new(
         MANAGER_BACK_CONTROL_ID,
@@ -775,11 +796,14 @@ pub fn manager_bulk_confirm_delete(
         "Keep them",
         "Esc",
     ));
-    controls.push(QuickActionControl::new(
-        MANAGER_BULK_CONFIRM_DELETE_CONTROL_ID,
-        format!("Delete {}", plural_actions(shown.len())),
-        "Saved at once",
-    ));
+    controls.push(
+        QuickActionControl::new(
+            MANAGER_BULK_CONFIRM_DELETE_CONTROL_ID,
+            format!("Delete {}", plural_actions(shown.len())),
+            "Saved at once",
+        )
+        .danger(),
+    );
     ManagerPage {
         title: format!("Delete {}?", plural_actions(shown.len())),
         controls,
@@ -1093,7 +1117,7 @@ mod tests {
         );
         assert_eq!(
             counts.summary(),
-            "5 saved · 1 starter · 1 off · 1 for other shells"
+            "5 saved · 1 ready-made · 1 off · 1 for other shells"
         );
         assert_eq!(counts.of_filter(ManagerFilter::Off), 1);
         let many = ManagerCounts {
@@ -1101,7 +1125,7 @@ mod tests {
             starters: 3,
             ..ManagerCounts::default()
         };
-        assert_eq!(many.summary(), "9 saved · 3 starters");
+        assert_eq!(many.summary(), "9 saved · 3 ready-made");
     }
 
     #[test]
@@ -1155,14 +1179,9 @@ mod tests {
             .iter()
             .find(|row| row.id == MANAGER_FILTER_CONTROL_ID)
             .unwrap();
-        assert_eq!(filter.detail, "Starters · 1 of 5");
-        let bulk = list
-            .page
-            .controls
-            .iter()
-            .find(|row| row.id == MANAGER_BULK_CONTROL_ID)
-            .unwrap();
-        assert_eq!(bulk.detail, "Starters · 1");
+        assert_eq!(filter.detail, "Ready-made · 1 of 5");
+        // Changing many at once is offered only when there are many.
+        assert!(!ids(&list.page).contains(&MANAGER_BULK_CONTROL_ID));
     }
 
     #[test]
@@ -1179,7 +1198,7 @@ mod tests {
         // Off, starter, risk and shell do not all fit beside a name.
         assert_eq!(
             row_detail(&action, ManagerFilter::All),
-            "Off · Starter · Read-only"
+            "Off · Ready-made · Read-only"
         );
         assert_eq!(
             row_detail(&action, ManagerFilter::Starters),
@@ -1187,11 +1206,14 @@ mod tests {
         );
         assert_eq!(
             row_detail(&action, ManagerFilter::Off),
-            "Starter · Read-only · Every shell"
+            "Ready-made · Read-only"
         );
         // Whatever the budget cuts, a row always says something.
         let plain = raw("act-a", "One", ShellKind::Bash);
-        assert_eq!(row_detail(&plain, ManagerFilter::All), "Mutating · Bash");
+        assert_eq!(
+            row_detail(&plain, ManagerFilter::All),
+            "Changes things · Bash"
+        );
         for filter in [
             ManagerFilter::All,
             ManagerFilter::Yours,
@@ -1408,7 +1430,7 @@ mod tests {
         };
         assert_eq!(page.title, "Show logs");
         assert_eq!(line("Command").as_deref(), Some("Typed, never run"));
-        assert_eq!(line("Risk").as_deref(), Some("Mutating"));
+        assert_eq!(line("Risk").as_deref(), Some("Changes things"));
         assert_eq!(line("Works in").as_deref(), Some("Bash"));
         assert_eq!(line("Source").as_deref(), Some("Made by you"));
         assert_eq!(line("Fills from a table").as_deref(), Some("Name"));
@@ -1688,7 +1710,7 @@ mod tests {
         assert_eq!(detail("Works in"), "Every shell");
         assert_eq!(
             detail("Source"),
-            format!("Starter pack · {}", short_name(&pack.display_name))
+            format!("Ready-made · {}", short_name(&pack.display_name))
         );
         // A pack that is not in this version is named by its identifier.
         action.provenance = ActionProvenance::BuiltIn {
@@ -1700,6 +1722,6 @@ mod tests {
         assert!(page
             .controls
             .iter()
-            .any(|row| row.detail == "Starter pack · retired-pack"));
+            .any(|row| row.detail == "Ready-made · retired-pack"));
     }
 }

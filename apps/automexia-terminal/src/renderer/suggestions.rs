@@ -106,7 +106,7 @@ impl SuggestionOverlay {
             surface.bounds.y + 4.0,
             surface.bounds.width,
             surface.bounds.height,
-            [0.0, 0.0, 0.0, 0.44],
+            theme.shadow(0.44),
             DEPTH_SHADOW,
             surface.corner_radius,
             ORDER,

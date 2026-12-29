@@ -9,10 +9,12 @@ import io
 import json
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 import yaml
 
+import github_state_audit as audit
 import release_train as train
 import train_fake
 import train_freeze as tool
@@ -301,6 +303,48 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(out.getvalue().strip().splitlines()), 1)
         self.assertTrue(out.getvalue().startswith("::warning title=Release freeze::Frozen:"))
         self.assertIn("**Release freeze**: Frozen:", summary.read_text(encoding="utf-8"))
+
+
+class LargeListOpener:
+    """Serves lists one page at a time, as GitHub does, with items large enough to matter."""
+
+    def __init__(self, **lists: list) -> None:
+        self.lists, self.sizes = lists, []
+
+    def open(self, request: object, timeout: float) -> io.BytesIO:
+        parts = urllib.parse.urlsplit(request.full_url)
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        size, page = int(query["per_page"]), int(query["page"])
+        self.sizes.append(size)
+        items = self.lists[parts.path.rsplit("/", 1)[1]]
+        reply = io.BytesIO(json.dumps(items[(page - 1) * size: page * size]).encode())
+        reply.status = 200
+        return reply
+
+
+class LargeReplyTests(unittest.TestCase):
+    """A hundred real pull requests are larger than the client accepts in one reply."""
+
+    def client(self, opener: LargeListOpener) -> tool.Github:
+        return tool.Github("https://api.example.invalid", "token-for-tests", train_fake.REPOSITORY, opener)
+
+    def test_the_release_pull_request_is_found_behind_pages_that_are_too_large(self) -> None:
+        def pull(number: int, ref: str) -> dict:
+            return {"number": number, "state": "open", "created_at": "2026-12-22T10:00:00Z", "body": "x" * 24_000,
+                    "head": {"ref": ref, "repo": {"full_name": train_fake.REPOSITORY}}}
+
+        pulls = [pull(number, "topic") for number in range(132)]
+        pulls[110] = pull(110, "train/v0.1.0-alpha")
+        opener = LargeListOpener(pulls=pulls)
+        self.assertGreater(len(json.dumps(pulls[:100])), audit.MAX_RESPONSE_BYTES)
+        self.assertEqual(tool.release_pr_state(self.client(opener), "main", "2026-W52"), "open")
+        # The first page is split; the second is small enough to read whole.
+        self.assertEqual(opener.sizes, [100, 50, 50, 100])
+
+    def test_every_changed_file_is_read_when_the_patches_make_a_page_too_large(self) -> None:
+        files = [{"filename": f"docs/{number}.md", "patch": "x" * 30_000} for number in range(130)]
+        paths = tool.changed_paths(self.client(LargeListOpener(files=files)), 7)
+        self.assertEqual(paths, [item["filename"] for item in files])
 
 
 class ClientTests(unittest.TestCase):

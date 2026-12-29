@@ -194,7 +194,7 @@ impl Listener {
                 self.delegate
                     .action(self.surface_id, Action::CursorBlinkingChange);
             }
-            RioEvent::ClipboardStore(kind, text) => {
+            RioEvent::ClipboardStore(_, kind, text) => {
                 self.delegate.clipboard_write(self.surface_id, kind, text);
             }
             RioEvent::PtyWrite(_, text) => {

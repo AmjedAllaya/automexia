@@ -226,3 +226,72 @@ fn themes_timeout_keeps_admission_until_completion_and_discards_late_result() {
     assert!(owner.take(Instant::now()).is_none());
     assert!(owner.pending.is_none());
 }
+
+#[test]
+fn themes_removal_keeps_the_palette_on_disk_and_frees_its_place() {
+    let root = tempfile::tempdir().unwrap();
+    let saved = save_copy(root.path(), selection(), &flag()).unwrap();
+    let file = saved.id.strip_prefix("local:").unwrap().to_owned();
+    let themes = root.path().join("themes");
+    let text = fs::read_to_string(themes.join(&file)).unwrap();
+    let ThemeOutcome::Removed {
+        entries, kept_as, ..
+    } = perform(root.path(), ThemeOperation::Remove(file.clone()), &flag()).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(entries.len(), builtin_count());
+    assert_eq!(kept_as, format!("{file}.removed"));
+    assert_eq!(fs::read_to_string(themes.join(&kept_as)).unwrap(), text);
+    assert!(!themes.join(&file).exists());
+    // A second theme of the same name does not overwrite the first removal.
+    save_copy(root.path(), selection(), &flag()).unwrap();
+    assert_eq!(
+        remove(root.path(), &file, &flag()).unwrap(),
+        format!("{file}.removed-2")
+    );
+    assert_eq!(fs::read_to_string(themes.join(&kept_as)).unwrap(), text);
+    // Removed files do not count against the library limit.
+    for index in 0..MAX_LOCAL_THEMES {
+        fs::write(themes.join(format!("old-{index}.toml.removed")), "[colors]").unwrap();
+    }
+    assert!(save_copy(root.path(), selection(), &flag()).is_ok());
+}
+
+#[test]
+fn themes_removal_touches_only_a_plain_theme_file_in_the_library() {
+    let root = tempfile::tempdir().unwrap();
+    let themes = root.path().join("themes");
+    fs::create_dir(&themes).unwrap();
+    let outside = root.path().join("config.toml");
+    fs::write(&outside, "shell = 'kept'").unwrap();
+    fs::create_dir(themes.join("folder.toml")).unwrap();
+    fs::write(themes.join("notes.txt"), "kept").unwrap();
+    for name in [
+        "",
+        "..",
+        "../config.toml",
+        "notes.txt",
+        "folder.toml",
+        "missing.toml",
+    ] {
+        assert!(remove(root.path(), name, &flag()).is_err(), "{name}");
+    }
+    assert!(remove(root.path(), outside.to_str().unwrap(), &flag()).is_err());
+    assert!(outside.is_file() && themes.join("notes.txt").is_file());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, themes.join("linked.toml")).unwrap();
+        assert!(matches!(
+            remove(root.path(), "linked.toml", &flag()),
+            Err(ThemeIoError::UnsafeFile)
+        ));
+    }
+    let cancelled = AtomicBool::new(true);
+    fs::write(themes.join("mine.toml"), "[colors]").unwrap();
+    assert!(matches!(
+        remove(root.path(), "mine.toml", &cancelled),
+        Err(ThemeIoError::Cancelled)
+    ));
+    assert!(themes.join("mine.toml").is_file());
+}

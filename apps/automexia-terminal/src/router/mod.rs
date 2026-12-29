@@ -327,6 +327,7 @@ impl Route<'_> {
             if modal_target == ModalKeyTarget::TabRename {
                 let consumed = island.handle_rename_input(
                     key_event,
+                    self.window.screen.modifiers.state(),
                     &mut self.window.screen.context_manager,
                 );
                 if consumed {
@@ -750,6 +751,13 @@ impl Router<'_> {
             audit_count,
             "managed external-tool runner reconciled during application shutdown"
         );
+    }
+
+    /// Report pane and tab switches made since the last call, in every window.
+    pub fn sync_terminal_focus(&mut self) {
+        for route in self.routes.values_mut() {
+            route.window.screen.sync_terminal_focus();
+        }
     }
 
     /// Notify every terminal session before route destruction begins. This is

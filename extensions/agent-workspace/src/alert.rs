@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 
 use crate::agent::AgentKind;
 use crate::board::sanitize;
+use crate::event::PLAN_TOOL;
 
 /// The title the board shows while nothing waits.
 const TITLE: &str = "Automexia agents";
@@ -92,6 +93,9 @@ fn title_sequence(waiting: usize) -> Vec<u8> {
 /// or add parameters.
 fn notification_sequence(fresh: &[&Waiting<'_>], waiting: usize) -> Vec<u8> {
     let body = match fresh {
+        [only] if only.tool == PLAN_TOOL => {
+            format!("{} proposes a plan", only.agent.display_name())
+        }
         [only] => format!(
             "{} asks to run {}",
             only.agent.display_name(),
@@ -228,5 +232,12 @@ mod tests {
             let breaks_out = out.contains(['\r', '\n', '\u{9c}', '\u{9b}']);
             prop_assert!(!breaks_out);
         }
+    }
+
+    #[test]
+    fn a_plan_is_announced_in_words() {
+        let mut alerter = Alerter::new(true);
+        let out = text(&alerter.update(&[card(7, "ExitPlanMode")]));
+        assert!(out.contains("Claude Code proposes a plan"), "{out:?}");
     }
 }
