@@ -197,7 +197,7 @@ xkbcommon-dl = "0.4.2"
 
 [target.'cfg(target_os = "redox")'.dependencies]
 orbclient = { version = "0.4.5", default-features = false }
-redox_syscall = "0.9.1"
+redox_syscall = "0.10.0"
 
 [target.'cfg(target_family = "wasm")'.dependencies.web_sys]
 package = "web-sys"
