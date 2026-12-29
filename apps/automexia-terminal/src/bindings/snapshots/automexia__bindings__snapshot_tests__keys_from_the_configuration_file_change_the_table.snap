@@ -1,0 +1,37 @@
+---
+source: apps/automexia-terminal/src/bindings/snapshot_tests.rs
+expression: text
+---
+== linux_bsd
+removed:
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(ALT_SCREEN)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("v"), location: Standard } -> Paste [when BindingMode(0x0), unless BindingMode(VI)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> Copy [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> ClearSelection [when BindingMode(VI), unless BindingMode(0x0)]
+added:
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> Paste [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("v"), location: Standard } -> ReceiveChar [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("y"), location: Standard } -> Copy [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("u"), location: Standard } -> Esc("\u{1b}[99~") [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(VI)]
+== macos
+removed:
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(ALT_SCREEN)]
+added:
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> Paste [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("v"), location: Standard } -> ReceiveChar [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("y"), location: Standard } -> Copy [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("u"), location: Standard } -> Esc("\u{1b}[99~") [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(VI)]
+== windows
+removed:
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(ALT_SCREEN)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> Copy [when BindingMode(0x0), unless BindingMode(VI)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> ClearSelection [when BindingMode(VI), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("v"), location: Standard } -> Paste [when BindingMode(0x0), unless BindingMode(VI)]
+added:
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("c"), location: Standard } -> Paste [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("v"), location: Standard } -> ReceiveChar [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("y"), location: Standard } -> Copy [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("u"), location: Standard } -> Esc("\u{1b}[99~") [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT) Keycode { key: Named(Home), location: Standard } -> ScrollToTop [when BindingMode(0x0), unless BindingMode(VI)]

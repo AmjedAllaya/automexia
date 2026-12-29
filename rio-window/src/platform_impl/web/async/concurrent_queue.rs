@@ -7,7 +7,10 @@ pub struct ConcurrentQueue<T> {
 }
 
 pub enum PushError<T> {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "web back end, which no build of this workspace compiles"
+    )]
     Full(T),
     Closed(T),
 }

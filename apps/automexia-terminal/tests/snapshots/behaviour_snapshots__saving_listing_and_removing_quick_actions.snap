@@ -1,0 +1,677 @@
+---
+source: apps/automexia-terminal/tests/behaviour_snapshots.rs
+expression: session.transcript
+---
+$ automexia actions list --json
+exit Some(0)
+{
+  "actions": [],
+  "revision": 0
+}
+
+$ automexia actions doctor --json
+exit Some(0)
+{"actions":0,"revision":0,"status":"uninitialized"}
+
+$ automexia actions put action.toml
+exit Some(0)
+would create id=git.short-status revision=0 (dry-run; add --apply --expected-revision 0)
+
+$ automexia actions put action.toml --apply --expected-revision 0
+exit Some(0)
+put revision=1 (applied)
+
+$ automexia actions list --json
+exit Some(0)
+{
+  "actions": [
+    {
+      "description": "Working tree at a glance",
+      "display_name": "Short status",
+      "enabled": true,
+      "execution": "insert",
+      "id": "git.short-status",
+      "risk": "read-only",
+      "scope": "global-user",
+      "shells": [
+        "bash",
+        "zsh",
+        "fish",
+        "powershell",
+        "cmd"
+      ]
+    }
+  ],
+  "revision": 1
+}
+
+$ automexia actions show git.short-status --json
+exit Some(0)
+{
+  "id": "git.short-status",
+  "display_name": "Short status",
+  "description": "Working tree at a glance",
+  "tags": [
+    "git"
+  ],
+  "scope": "global-user",
+  "shells": [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd"
+  ],
+  "template": {
+    "kind": "typed-argv",
+    "executable_id": "git",
+    "arguments": [
+      {
+        "kind": "literal",
+        "value": "status"
+      },
+      {
+        "kind": "literal",
+        "value": "--short"
+      }
+    ]
+  },
+  "placeholders": [],
+  "working_directory_policy": {
+    "kind": "inherit"
+  },
+  "risk": "read-only",
+  "execution": "insert",
+  "provenance": {
+    "kind": "user"
+  },
+  "enabled": true,
+  "alias_projection": {
+    "requested_name": "gs",
+    "shells": [
+      "bash",
+      "zsh",
+      "fish",
+      "powershell",
+      "cmd"
+    ],
+    "mode": "auto",
+    "argument_policy": "none",
+    "completion": "disabled",
+    "override_policy": "native-wins",
+    "mutating_acknowledged": false,
+    "enabled": true
+  }
+}
+
+$ automexia actions show no.such-action --json
+exit Some(1)
+stderr:
+Error: Custom { kind: NotFound, error: "Quick Action \"no.such-action\" was not found" }
+
+
+$ automexia aliases list --json
+exit Some(0)
+{
+  "aliases": [
+    {
+      "action_id": "git.short-status",
+      "enabled": true,
+      "name": "gs",
+      "risk": "read-only",
+      "shells": [
+        "bash",
+        "zsh",
+        "fish",
+        "powershell",
+        "cmd"
+      ]
+    }
+  ],
+  "health": {
+    "canonical_revision": 1,
+    "decisions": 0,
+    "error_code": null,
+    "generation": null,
+    "health": "uninitialized",
+    "previous_generation": null,
+    "ready_bindings": 0,
+    "source_revision": null
+  }
+}
+
+$ automexia aliases preview --json --show-source
+exit Some(0)
+{
+  "applied": false,
+  "artifacts": [
+    {
+      "activation_enabled": false,
+      "artifact_digest": "97179bbb5b3973e3cd8b9ca63fad139a924d2378b29d190c3e8881a6334d2d4e",
+      "decisions": [
+        {
+          "action_id": "git.short-status",
+          "collision": null,
+          "completion": {
+            "state": "disabled"
+          },
+          "name": "gs",
+          "reason": "Ready",
+          "state": "Ready",
+          "tool": {
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "state": "ready",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "file": "automexia-aliases.ps1",
+      "generator": "automexia-devops/0.4.0",
+      "previous_artifact_digest": null,
+      "ready_bindings": [
+        {
+          "action_id": "git.short-status",
+          "argument_policy": "None",
+          "completion": {
+            "state": "disabled"
+          },
+          "internal_name": "__AutomexiaCp358d003883c47a554",
+          "mode": "WrapperFunction",
+          "name": "gs",
+          "owner_fingerprint": "1470f6c607e01bb76184f851eb32104695afc2f06e675cc919261e99b2e1e4ac",
+          "tool": {
+            "executable_id": "git",
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "shell": "powershell",
+      "source": "# automexia-projection-schema: 1\n# automexia-generator: automexia-devops/0.4.0\n# automexia-source-revision: 1\n# automexia-source-digest: e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704\n# automexia-shell: powershell\n# automexia-activation: disabled-cp3.0\n# automexia-previous-artifact-digest: none\n# automexia-binding-manifest-digest: 09ce8025245f420fc22c1b4afa3465a4d799140c6b1c5c4a0d0dbe56a21edcfe\n# automexia-decision-manifest-digest: f42284cbe5f3e13157c66a6af8b51a76b5fcd07203ed84d1e21d02c79414f66b\n# automexia-tool-0: git,local-identity,306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\n# automexia-artifact-digest: 97179bbb5b3973e3cd8b9ca63fad139a924d2378b29d190c3e8881a6334d2d4e\n\nfunction global:__AutomexiaCp358d003883c47a554 {\n    if ($args.Count -ne 0) { Microsoft.PowerShell.Utility\\Write-Error -Message 'Automexia alias expects no arguments'; return }\n    & 'git' 'status' '--short'\n}\nSet-Alias -Name 'gs' -Value '__AutomexiaCp358d003883c47a554' -Scope Global",
+      "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+      "source_revision": 1
+    },
+    {
+      "activation_enabled": false,
+      "artifact_digest": "3ff05684f8b9a49e290286430cfed35cda9229c4d0baa90834658930bb7dc96f",
+      "decisions": [
+        {
+          "action_id": "git.short-status",
+          "collision": null,
+          "completion": {
+            "state": "disabled"
+          },
+          "name": "gs",
+          "reason": "Ready",
+          "state": "Ready",
+          "tool": {
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "state": "ready",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "file": "automexia-aliases.bash",
+      "generator": "automexia-devops/0.4.0",
+      "previous_artifact_digest": null,
+      "ready_bindings": [
+        {
+          "action_id": "git.short-status",
+          "argument_policy": "None",
+          "completion": {
+            "state": "disabled"
+          },
+          "internal_name": "_automexia_cp3_81d2eb99e914a983",
+          "mode": "WrapperFunction",
+          "name": "gs",
+          "owner_fingerprint": "171465d7d39ffdb17611a20f64e71825c6e877df152190d1138906c953087e76",
+          "tool": {
+            "executable_id": "git",
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "shell": "bash",
+      "source": "# automexia-projection-schema: 1\n# automexia-generator: automexia-devops/0.4.0\n# automexia-source-revision: 1\n# automexia-source-digest: e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704\n# automexia-shell: bash\n# automexia-activation: disabled-cp3.0\n# automexia-previous-artifact-digest: none\n# automexia-binding-manifest-digest: 885a388b845430aea70814d671ec6a7b5f2594b84afcc2359089a04101bf0a0f\n# automexia-decision-manifest-digest: f42284cbe5f3e13157c66a6af8b51a76b5fcd07203ed84d1e21d02c79414f66b\n# automexia-tool-0: git,local-identity,306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\n# automexia-artifact-digest: 3ff05684f8b9a49e290286430cfed35cda9229c4d0baa90834658930bb7dc96f\n\n_automexia_cp3_81d2eb99e914a983() {\n    if (( $# != 0 )); then return 64; fi\n    command 'git' 'status' '--short'\n}\nalias gs='_automexia_cp3_81d2eb99e914a983'",
+      "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+      "source_revision": 1
+    },
+    {
+      "activation_enabled": false,
+      "artifact_digest": "9df524a59f5008eb91fccad72472198aa863dcd12f1c4ffb21d4f153ad150c12",
+      "decisions": [
+        {
+          "action_id": "git.short-status",
+          "collision": null,
+          "completion": {
+            "state": "disabled"
+          },
+          "name": "gs",
+          "reason": "Ready",
+          "state": "Ready",
+          "tool": {
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "state": "ready",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "file": "automexia-aliases.zsh",
+      "generator": "automexia-devops/0.4.0",
+      "previous_artifact_digest": null,
+      "ready_bindings": [
+        {
+          "action_id": "git.short-status",
+          "argument_policy": "None",
+          "completion": {
+            "state": "disabled"
+          },
+          "internal_name": "_automexia_cp3_37f6e5327716ef5e",
+          "mode": "WrapperFunction",
+          "name": "gs",
+          "owner_fingerprint": "d1faabf4e60a64a618ea9857996f9342c5f3b5cd439b48cac98af820ae3cbb85",
+          "tool": {
+            "executable_id": "git",
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "shell": "zsh",
+      "source": "# automexia-projection-schema: 1\n# automexia-generator: automexia-devops/0.4.0\n# automexia-source-revision: 1\n# automexia-source-digest: e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704\n# automexia-shell: zsh\n# automexia-activation: disabled-cp3.0\n# automexia-previous-artifact-digest: none\n# automexia-binding-manifest-digest: e8ad3cb9035a6954db6785c69c140717d5a0f29febad31a36368982de9e69c29\n# automexia-decision-manifest-digest: f42284cbe5f3e13157c66a6af8b51a76b5fcd07203ed84d1e21d02c79414f66b\n# automexia-tool-0: git,local-identity,306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\n# automexia-artifact-digest: 9df524a59f5008eb91fccad72472198aa863dcd12f1c4ffb21d4f153ad150c12\n\n_automexia_cp3_37f6e5327716ef5e() {\n    if (( $# != 0 )); then return 64; fi\n    command 'git' 'status' '--short'\n}\nalias gs='_automexia_cp3_37f6e5327716ef5e'",
+      "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+      "source_revision": 1
+    },
+    {
+      "activation_enabled": false,
+      "artifact_digest": "877a3253a11f6c3f3008821f9516dd600dee1da9121b8df895bcd72ccdb464a5",
+      "decisions": [
+        {
+          "action_id": "git.short-status",
+          "collision": null,
+          "completion": {
+            "state": "disabled"
+          },
+          "name": "gs",
+          "reason": "Ready",
+          "state": "Ready",
+          "tool": {
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "state": "ready",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "file": "automexia-aliases.fish",
+      "generator": "automexia-devops/0.4.0",
+      "previous_artifact_digest": null,
+      "ready_bindings": [
+        {
+          "action_id": "git.short-status",
+          "argument_policy": "None",
+          "completion": {
+            "state": "disabled"
+          },
+          "internal_name": null,
+          "mode": "WrapperFunction",
+          "name": "gs",
+          "owner_fingerprint": "f028e241fb0b9ce75c77b912f3f0f494d76f2a7770be5958536cdc00a5d17e3e",
+          "tool": {
+            "executable_id": "git",
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "shell": "fish",
+      "source": "# automexia-projection-schema: 1\n# automexia-generator: automexia-devops/0.4.0\n# automexia-source-revision: 1\n# automexia-source-digest: e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704\n# automexia-shell: fish\n# automexia-activation: disabled-cp3.0\n# automexia-previous-artifact-digest: none\n# automexia-binding-manifest-digest: 06fe94549345e2361156506d03cc3b8f3c9c610c792b9e48f47aa2808bf3b341\n# automexia-decision-manifest-digest: f42284cbe5f3e13157c66a6af8b51a76b5fcd07203ed84d1e21d02c79414f66b\n# automexia-tool-0: git,local-identity,306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\n# automexia-artifact-digest: 877a3253a11f6c3f3008821f9516dd600dee1da9121b8df895bcd72ccdb464a5\n\nfunction gs --description 'Automexia Quick Action git.short-status'\n    if set -q argv[1]\n        return 64\n    end\n    command 'git' 'status' '--short'\nend",
+      "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+      "source_revision": 1
+    },
+    {
+      "activation_enabled": false,
+      "artifact_digest": "9affe28b1c0951cb25e6d06384b33ad8959989fc15e797063f7af32b1df7765b",
+      "decisions": [
+        {
+          "action_id": "git.short-status",
+          "collision": null,
+          "completion": {
+            "state": "disabled"
+          },
+          "name": "gs",
+          "reason": "Ready",
+          "state": "Ready",
+          "tool": {
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "state": "ready",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "file": "automexia-aliases.doskey",
+      "generator": "automexia-devops/0.4.0",
+      "previous_artifact_digest": null,
+      "ready_bindings": [
+        {
+          "action_id": "git.short-status",
+          "argument_policy": "None",
+          "completion": {
+            "state": "disabled"
+          },
+          "internal_name": null,
+          "mode": "DoskeyMacro",
+          "name": "gs",
+          "owner_fingerprint": "9082680a7519abda6c680ff7489e7169a8bae6c3eab155eaf0666b7fbed910db",
+          "tool": {
+            "executable_id": "git",
+            "file_digest": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+            "version": "local-identity"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "shell": "cmd",
+      "source": "__automexia_meta_projection_schema=1\n__automexia_meta_generator=automexia-devops/0.4.0\n__automexia_meta_source_revision=1\n__automexia_meta_source_digest=e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704\n__automexia_meta_shell=cmd\n__automexia_meta_activation=disabled-cp3.0\n__automexia_meta_previous_artifact_digest=none\n__automexia_meta_binding_manifest_digest=ee843fc7a1d9ee6c4660585e6c984c2c724a2fb0f29a148982dd75b429b41e66\n__automexia_meta_decision_manifest_digest=f42284cbe5f3e13157c66a6af8b51a76b5fcd07203ed84d1e21d02c79414f66b\n__automexia_meta_tool_0=git,local-identity,306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\n__automexia_meta_artifact_digest=9affe28b1c0951cb25e6d06384b33ad8959989fc15e797063f7af32b1df7765b\n\ngs=git status --short",
+      "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+      "source_revision": 1
+    }
+  ],
+  "decisions": 5,
+  "operation": "preview",
+  "ready_bindings": 5,
+  "source_digest": "e9cf1e8b5a73d6237aebedd7efaf8ab79f4cdef77a4340fd883666ab5456a704",
+  "source_revision": 1
+}
+
+$ automexia aliases doctor --json
+exit Some(0)
+{
+  "health": "uninitialized",
+  "generation": null,
+  "previous_generation": null,
+  "source_revision": null,
+  "canonical_revision": 1,
+  "ready_bindings": 0,
+  "decisions": 0,
+  "error_code": null
+}
+
+$ automexia packs enable aws aws.caller-identity --apply --expected-revision 1 --json
+exit Some(0)
+{
+  "pack_id": "aws",
+  "action_id": "aws.caller-identity",
+  "display_name": "Show AWS caller identity",
+  "description": "Inspect the account and principal selected by the current AWS configuration.",
+  "effect": "inspection",
+  "risk": "read-only",
+  "argv": [
+    "aws",
+    "sts",
+    "get-caller-identity"
+  ],
+  "documentation_url": "https://docs.aws.amazon.com/cli/latest/reference/",
+  "applied": true,
+  "revision": 2,
+  "registry_digest": "ddc7ab95790ce93e6621e4eb7aff1b76896f71a217ff283f55f4a8d01adde63e",
+  "default_alias_enabled": false,
+  "alias_eligible": true,
+  "alias_reason": "eligible after explicit user opt-in and generic alias validation"
+}
+
+$ automexia actions export exported.json --json
+exit Some(0)
+{
+  "operation": "export",
+  "applied": true,
+  "revision": 2,
+  "actions": 1,
+  "conflicts": [],
+  "source_digest": "182f179aabe52d8a5a6559e29477e793b0db09c2c94192e6be8ffd8df052b1ef"
+}
+
+$ automexia actions remove git.short-status
+exit Some(0)
+would remove id=git.short-status revision=2 (dry-run; add --apply --expected-revision 2)
+
+$ automexia actions remove git.short-status --apply --expected-revision 2
+exit Some(0)
+removed id=git.short-status revision=3 (applied)
+
+$ automexia actions list --json
+exit Some(0)
+{
+  "actions": [
+    {
+      "description": "Inspect the account and principal selected by the current AWS configuration.",
+      "display_name": "Show AWS caller identity",
+      "enabled": true,
+      "execution": "insert",
+      "id": "aws.caller-identity",
+      "risk": "read-only",
+      "scope": "global-user",
+      "shells": [
+        "powershell",
+        "bash",
+        "zsh",
+        "fish",
+        "cmd"
+      ]
+    }
+  ],
+  "revision": 3
+}
+
+$ automexia actions doctor --json
+exit Some(0)
+{"actions":1,"error":null,"revision":3,"status":"ready"}
+
+files in the profile:
+--- actions/.actions.lock
+
+--- actions/actions.previous.toml
+schema_version = 1
+revision = 2
+
+[[actions]]
+id = "git.short-status"
+display_name = "Short status"
+description = "Working tree at a glance"
+tags = ["git"]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "read-only"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "git"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "status"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "--short"
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[actions.alias_projection]
+requested_name = "gs"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+mode = "auto"
+argument_policy = "none"
+completion = "disabled"
+override_policy = "native-wins"
+mutating_acknowledged = false
+enabled = true
+
+[[actions]]
+id = "aws.caller-identity"
+display_name = "Show AWS caller identity"
+description = "Inspect the account and principal selected by the current AWS configuration."
+tags = [
+    "built-in",
+    "devops",
+    "aws",
+]
+scope = "global-user"
+shells = [
+    "powershell",
+    "bash",
+    "zsh",
+    "fish",
+    "cmd",
+]
+placeholders = []
+risk = "read-only"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "aws"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "sts"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "get-caller-identity"
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "built-in"
+pack_id = "aws"
+version = "1.0.0"
+
+--- actions/actions.toml
+schema_version = 1
+revision = 3
+
+[[actions]]
+id = "aws.caller-identity"
+display_name = "Show AWS caller identity"
+description = "Inspect the account and principal selected by the current AWS configuration."
+tags = [
+    "built-in",
+    "devops",
+    "aws",
+]
+scope = "global-user"
+shells = [
+    "powershell",
+    "bash",
+    "zsh",
+    "fish",
+    "cmd",
+]
+placeholders = []
+risk = "read-only"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "aws"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "sts"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "get-caller-identity"
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "built-in"
+pack_id = "aws"
+version = "1.0.0"
+
+the exported document:
+schema_version = 1
+source_revision = 2
+source_digest = "182f179aabe52d8a5a6559e29477e793b0db09c2c94192e6be8ffd8df052b1ef"
+conflict_policy = "reject"
+
+[[actions]]
+id = "git.short-status"
+display_name = "Short status"
+description = "Working tree at a glance"
+tags = ["git"]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "read-only"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "git"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "status"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "--short"
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[actions.alias_projection]
+requested_name = "gs"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+mode = "auto"
+argument_policy = "none"
+completion = "disabled"
+override_policy = "native-wins"
+mutating_acknowledged = false
+enabled = true

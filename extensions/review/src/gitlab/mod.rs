@@ -10,6 +10,7 @@
 
 mod ci;
 pub mod cli;
+mod deployments;
 mod inbox;
 mod issues;
 mod load;
@@ -26,6 +27,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use crate::commits::Commit;
+use crate::deployments::Deployment;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind, Verb};
 use crate::inbox::is_project;
@@ -195,6 +197,18 @@ impl Forge for GitLab {
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         self.api.browse(repository, number)
+    }
+
+    fn deployments(&self, repository: &str) -> Result<Vec<Deployment>, Error> {
+        deployments::waiting(self.api.as_ref(), repository)
+    }
+
+    fn decide_deployment(
+        &self,
+        deployment: &Deployment,
+        approve: bool,
+    ) -> Result<(), Error> {
+        deployments::decide(self.api.as_ref(), deployment, approve)
     }
 
     fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {

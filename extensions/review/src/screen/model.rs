@@ -8,16 +8,20 @@ use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::model::TextArea;
 use automexia_git_screen::text::printable;
 
+use crate::deployments::Deployment;
 use crate::fix::Change;
 use crate::inbox::{Group, Inbox, Item};
 use crate::issues::Issue;
 use crate::merge::Method;
 use crate::pull::PullRequest;
+use crate::search::Hit;
 use crate::submit::{Anchor, Decision, Draft, Review};
 use crate::suggest::Suggestion;
 
 use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
+use super::deploys::Deploys;
+use super::found::Beside;
 use super::steps::Steps;
 use super::trying::{Tried, Trying};
 use super::work::Work;
@@ -46,6 +50,10 @@ pub enum Mode {
     Issues,
     /// One issue and what was written on it.
     Issue,
+    /// Deployments that wait for your approval.
+    Deployments,
+    /// Something a search found beside pull requests.
+    Found,
     Help,
 }
 
@@ -158,6 +166,15 @@ pub enum Effect {
     StartBranch {
         issue: Issue,
     },
+    ReadHit {
+        hit: Hit,
+    },
+    /// Read the deployments that wait for you.
+    Deployments,
+    Decide {
+        deployment: Deployment,
+        approve: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +209,10 @@ pub struct Model {
     pub trial: Option<Trying>,
     /// The work assigned to you.
     pub work: Work,
+    /// The deployments that wait for you.
+    pub deploys: Deploys,
+    /// What a search found beside pull requests.
+    pub beside: Beside,
     /// How trials ended, by the pull request's reference.
     pub tried: BTreeMap<String, Tried>,
     /// The command last run for each repository.
@@ -256,6 +277,8 @@ impl Default for Model {
             steps: None,
             trial: None,
             work: Work::default(),
+            deploys: Deploys::default(),
+            beside: Beside::default(),
             tried: BTreeMap::new(),
             trial_commands: BTreeMap::new(),
             can_try: false,
@@ -292,9 +315,10 @@ impl Model {
     /// Put a new list in, keeping the cursor on the same pull request.
     pub fn show_inbox(&mut self, inbox: Inbox) {
         let kept = self.selected_item().map(Item::reference);
+        let rows = inbox.items.len() + self.beside.hits.len();
         self.selected = kept
             .and_then(|kept| inbox.items.iter().position(|item| item.reference() == kept))
-            .unwrap_or_else(|| self.selected.min(inbox.items.len().saturating_sub(1)));
+            .unwrap_or_else(|| self.selected.min(rows.saturating_sub(1)));
         self.inbox = inbox;
     }
 
@@ -311,6 +335,7 @@ impl Model {
     }
 
     fn leave_results(&mut self) {
+        self.beside.hits.clear();
         if let Some((inbox, selected)) = self.behind.take() {
             self.inbox = inbox;
             self.selected = selected;
@@ -783,6 +808,9 @@ impl Model {
     }
 
     fn open(&self) -> Option<Effect> {
+        if let Some(hit) = self.selected_hit() {
+            return Some(Effect::ReadHit { hit: hit.clone() });
+        }
         let item = self.selected_item()?;
         Some(Effect::Open {
             account: item.account,
@@ -877,6 +905,7 @@ impl Model {
             _ if matches!(self.mode, Mode::Issues | Mode::Issue) => {
                 return self.work_key(key);
             }
+            _ if self.mode == Mode::Deployments => return self.deploy_key(key),
             Key::Char('o') => {
                 return self.shown().map(|(account, repository, number)| {
                     Effect::Browse {
@@ -918,14 +947,15 @@ impl Model {
                 Mode::Commit => return self.commit_key(key),
                 Mode::Trial => return self.trial_key(key),
                 // They have their keys above.
-                Mode::Issues | Mode::Issue | Mode::Help => {}
+                Mode::Issues | Mode::Issue | Mode::Deployments | Mode::Help => {}
+                Mode::Found => self.found_key(key),
             },
         }
         None
     }
 
     fn inbox_key(&mut self, key: &Key) -> Option<Effect> {
-        let last = self.inbox.items.len().saturating_sub(1);
+        let last = self.last_row();
         match key {
             Key::Char('j') | Key::Down => self.selected = (self.selected + 1).min(last),
             Key::Char('k') | Key::Up => self.selected = self.selected.saturating_sub(1),
@@ -934,6 +964,7 @@ impl Model {
             Key::Enter | Key::Right | Key::Char('l') => return self.open(),
             Key::Char('/') => self.typing = Some(String::new()),
             Key::Char('i') => return Some(Effect::Issues),
+            Key::Char('d') => return Some(Effect::Deployments),
             Key::Escape => self.leave_results(),
             _ => {}
         }

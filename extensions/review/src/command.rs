@@ -13,6 +13,7 @@ use clap::Parser;
 use crate::accounts::{Installed, NONE_FOUND};
 use crate::forge::Source;
 use crate::screen::{self, model::Model, view};
+use crate::search::Chats;
 use crate::suggest::{Files, Suggestions};
 use crate::trial::Trials;
 
@@ -37,6 +38,8 @@ pub struct HostFacts {
     pub trials: fn() -> Option<PathBuf>,
     /// How private files are handled.
     pub files: Files,
+    /// The saved chats, for the screen's search.
+    pub chats: Chats,
 }
 
 /// List the pull requests and merge requests waiting for your review, yours
@@ -48,6 +51,9 @@ pub struct HostFacts {
 #[derive(Debug, Parser)]
 #[command(name = NAME, bin_name = "automexia review", about = ABOUT)]
 pub struct Arguments {
+    /// The folder whose commits and recorded decisions join the search, and
+    /// where branches are made. Defaults to the current folder.
+    pub folder: Option<PathBuf>,
     /// Print the list as plain text instead of opening the screen.
     #[arg(long)]
     pub plain: bool,
@@ -130,8 +136,14 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
     }
     let drafts = (host.drafts)().map(|folder| Suggestions::new(folder, host.files));
     let trials = (host.trials)().map(|folder| Trials::new(folder, host.files));
-    screen::run(|| installed.accounts(open), drafts, trials)
-        .map_err(|error| format!("The screen stopped: {error}"))
+    screen::run(
+        arguments.folder.clone(),
+        || installed.accounts(open),
+        drafts,
+        trials,
+        Some(host.chats),
+    )
+    .map_err(|error| format!("The screen stopped: {error}"))
 }
 
 #[cfg(test)]
@@ -146,6 +158,10 @@ mod tests {
             drafts: || None,
             trials: || None,
             files: crate::fixtures::files(),
+            chats: Chats {
+                search: |_| Vec::new(),
+                read: |_| Ok(Vec::new()),
+            },
         }
     }
 
@@ -158,13 +174,14 @@ mod tests {
         let command = provider(host(|| true));
         command.surface().validate().expect("a valid command");
         assert_eq!(command.run(words(&["--no-such-option"])), 2);
-        assert_eq!(command.run(words(&["extra"])), 2);
+        assert_eq!(command.run(words(&["one", "two"])), 2);
         assert_eq!(command.run(words(&["--help"])), 0);
     }
 
     #[test]
     fn a_switched_off_extension_says_how_to_turn_it_on() {
         let arguments = Arguments {
+            folder: None,
             plain: true,
             wait: false,
         };

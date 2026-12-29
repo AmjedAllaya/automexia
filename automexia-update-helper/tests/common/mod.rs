@@ -1,7 +1,7 @@
 //! A network, a signed release and an installation held in memory.
 
 // Each test program uses its own part of this.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only some of these helpers")]
 
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -37,7 +37,6 @@ pub enum ViMotion {
     /// Move to start of next semantically separated word.
     SemanticRight,
     /// Move to end of previous semantically separated word.
-    #[allow(unused)]
     SemanticLeftEnd,
     /// Move to end of semantically separated word.
     SemanticRightEnd,
@@ -46,7 +45,6 @@ pub enum ViMotion {
     /// Move to start of next whitespace separated word.
     WordRight,
     /// Move to end of previous whitespace separated word.
-    #[allow(unused)]
     WordLeftEnd,
     /// Move to end of whitespace separated word.
     WordRightEnd,
@@ -193,7 +191,6 @@ impl ViModeCursor {
     }
 
     /// Get target cursor pos for vim-like page movement.
-    #[allow(unused)]
     #[must_use = "this returns the result of the operation, without modifying the original"]
     pub fn scroll<T: EventListener>(mut self, term: &Crosswords<T>, lines: i32) -> Self {
         // Clamp movement to within visible region.

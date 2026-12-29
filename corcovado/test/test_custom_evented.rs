@@ -189,7 +189,10 @@ mod stress {
         const NUM: usize = ENTRIES * PER_ENTRY;
 
         struct Entry {
-            #[allow(dead_code)]
+            #[allow(
+                dead_code,
+                reason = "held so the registration lives as long as this value"
+            )]
             registration: Registration,
             set_readiness: SetReadiness,
             num: AtomicUsize,

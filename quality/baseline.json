@@ -27,11 +27,11 @@
       "unwrap": 0
     },
     "apps/automexia-terminal": {
-      "allow_dead_code": 32,
+      "allow_dead_code": 22,
       "expect": 41,
       "long_files": 17,
       "long_functions": 204,
-      "os_cfg": 893,
+      "os_cfg": 890,
       "panic": 5,
       "print_calls": 135,
       "unsafe_keywords": 205,
@@ -434,7 +434,7 @@
       "unwrap": 0
     },
     "rio-vt": {
-      "allow_dead_code": 34,
+      "allow_dead_code": 3,
       "expect": 4,
       "long_files": 2,
       "long_functions": 32,
@@ -445,22 +445,22 @@
       "unwrap": 64
     },
     "rio-window": {
-      "allow_dead_code": 62,
-      "expect": 176,
+      "allow_dead_code": 31,
+      "expect": 174,
       "long_files": 4,
       "long_functions": 49,
       "os_cfg": 8,
       "panic": 21,
       "print_calls": 16,
-      "unsafe_keywords": 1073,
+      "unsafe_keywords": 984,
       "unwrap": 291
     },
     "sugarloaf": {
-      "allow_dead_code": 22,
+      "allow_dead_code": 18,
       "expect": 125,
       "long_files": 3,
       "long_functions": 47,
-      "os_cfg": 292,
+      "os_cfg": 290,
       "panic": 9,
       "print_calls": 9,
       "unsafe_keywords": 263,

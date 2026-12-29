@@ -46,25 +46,24 @@ pub struct SpscBufferReader {
 
 impl SpscBufferReader {
     /// Get length of contents currently in the buffer
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn len(&self) -> usize {
         self.buffer.len()
     }
 
     /// Get total capacity of the buffer
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn capacity(&self) -> usize {
         self.buffer.capacity()
     }
 
     /// Check whether the buffer is currently empty
-    #[allow(unused)]
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }
 
     /// Check whether the buffer is currently full
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn is_full(&self) -> bool {
         self.buffer.is_full()
     }
@@ -112,19 +111,19 @@ pub struct SpscBufferWriter {
 
 impl SpscBufferWriter {
     /// Get length of contents currently in the buffer
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn len(&self) -> usize {
         self.buffer.len()
     }
 
     /// Get total capacity of the buffer
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn capacity(&self) -> usize {
         self.buffer.capacity()
     }
 
     /// Check whether the buffer is currently empty
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }

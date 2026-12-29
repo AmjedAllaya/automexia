@@ -130,6 +130,10 @@ const JOBS: &str = r#"[
 const TRACE: &str = "section_start:1:test\r\u{1b}[0KRunning tests\n\
 login page opens\nsection_end:2:test\r\u{1b}[0K\nERROR: Job failed: exit code 1\n";
 
+const BLOCKED: &str = r#"[{"id":55,"ref":"main","status":"blocked",
+"created_at":"2026-12-23T08:00:00.000Z","environment":{"name":"live"},
+"user":{"username":"kim"},"deployable":{"name":"publish"}}]"#;
+
 const ISSUES: &str = r#"[{"iid":5,"title":"Shorten the token",
 "updated_at":"2026-12-22T12:00:00.000Z","labels":["security"],
 "references":{"full":"acme/tools/web#5"}},
@@ -227,6 +231,14 @@ impl Api for Fake {
         }
         if let (true, Some(head)) = (path.ends_with("/discussions"), self.suggests) {
             return Ok(suggesting(head).into_bytes());
+        }
+        if path.ends_with("/deployments") {
+            let blocked = if path == "projects/acme%2Ftools%2Fweb/deployments" {
+                BLOCKED
+            } else {
+                "[]"
+            };
+            return Ok(blocked.as_bytes().to_vec());
         }
         if path == "issues" {
             return Ok(ISSUES.as_bytes().to_vec());

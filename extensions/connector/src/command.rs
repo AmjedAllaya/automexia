@@ -180,7 +180,9 @@ waiting for my review?\",\n\"review acme/web#41 and draft comments\" or \"save t
 chat to Automexia\".\n\n\
 Claude Code:\n  claude mcp add --scope user automexia -- {word} mcp\n\n\
 Codex:\n  codex mcp add automexia -- {word} mcp\n\n\
-Gemini CLI:\n  gemini mcp add -s user automexia {word} mcp\n\n\
+Antigravity:\n  agy mcp add automexia -- {word} mcp\n\n\
+Gemini CLI (organization licence or API key):\n  \
+gemini mcp add -s user automexia {word} mcp\n\n\
 Apps set up with a JSON file, such as Claude Desktop and Cursor:\n{json}\n\n\
 The app can list and read your reviews, draft comments that only you send, and \
 save\nchats. It cannot approve, merge or post anything.\n"
@@ -213,6 +215,7 @@ mod tests {
             "First turn it on",
             "claude mcp add --scope user automexia -- \"/opt/my apps/automexia\" mcp",
             "codex mcp add automexia -- \"/opt/my apps/automexia\" mcp",
+            "agy mcp add automexia -- \"/opt/my apps/automexia\" mcp",
             "gemini mcp add -s user automexia \"/opt/my apps/automexia\" mcp",
             "\"command\": \"/opt/my apps/automexia\"",
             "cannot approve, merge or post",

@@ -159,12 +159,8 @@ impl<T: Eq> Binding<T> {
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum BindingKey {
-    #[allow(dead_code)]
     Scancode(PhysicalKey),
-    Keycode {
-        key: Key,
-        location: KeyLocation,
-    },
+    Keycode { key: Key, location: KeyLocation },
 }
 
 pub type KeyBinding = Binding<BindingKey>;
@@ -213,7 +209,6 @@ impl BindingMode {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-#[allow(unused)]
 pub enum Program {
     Just(String),
     WithArgs { program: String, args: Vec<String> },
@@ -333,6 +328,7 @@ impl From<String> for Action {
             "openconnectionhub" => Some(Action::OpenConnectionHub),
             "opensshpicker" => Some(Action::OpenSshPicker),
             "opengitscreen" => Some(Action::OpenGitScreen),
+            "openreviews" => Some(Action::OpenReviews),
             "openactioncenter" => Some(Action::OpenActionCenter),
             "openextensionmarketplace" => Some(Action::OpenExtensionMarketplace),
             "openfontbrowser" => Some(Action::OpenFontBrowser),
@@ -433,7 +429,10 @@ pub enum Action {
     Copy,
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     /// Store current selection into selection buffer.
     CopySelection,
 
@@ -474,15 +473,12 @@ pub enum Action {
     ClearScreen,
 
     /// Hide the Automexia window.
-    #[allow(dead_code)]
     Hide,
 
     /// Hide all windows other than Automexia on macOS.
-    #[allow(dead_code)]
     HideOtherApplications,
 
     /// Minimize the Automexia window.
-    #[allow(dead_code)]
     Minimize,
 
     /// Quit Automexia.
@@ -492,11 +488,13 @@ pub enum Action {
     ClearLogNotice,
 
     /// Spawn a new instance of Automexia.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     SpawnNewInstance,
 
     /// Create a new Automexia window.
-    #[allow(dead_code)]
     WindowCreateNew,
 
     /// Close only the current Automexia window.
@@ -548,16 +546,21 @@ pub enum Action {
     TabCloseUnfocused,
 
     /// Toggle fullscreen.
-    #[allow(dead_code)]
     ToggleFullscreen,
 
     /// Toggle maximized.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleMaximized,
 
     /// Toggle simple fullscreen on macOS.
     #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleSimpleFullscreen,
 
     /// Clear active selection.
@@ -591,6 +594,8 @@ pub enum Action {
     OpenSshPicker,
     /// Open the Git screen for the focused pane's folder in a new tab.
     OpenGitScreen,
+    /// Open Reviews, the pull requests waiting for you, in a new tab.
+    OpenReviews,
 
     /// Open the application-owned action search and review surface.
     OpenActionCenter,
@@ -1374,6 +1379,7 @@ fn automexia_macos_key_bindings(
         "j", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1488,6 +1494,7 @@ fn automexia_windows_key_bindings(
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1596,6 +1603,7 @@ fn automexia_unix_key_bindings(
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1685,6 +1693,9 @@ pub fn platform_key_bindings(
 ) -> Vec<KeyBinding> {
     automexia_macos_key_bindings(use_navigation_key_bindings, use_splits, config_keyboard)
 }
+
+#[cfg(test)]
+mod snapshot_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2339,6 +2350,7 @@ mod tests {
             ("OpenConnectionHub", Action::OpenConnectionHub),
             ("OpenSshPicker", Action::OpenSshPicker),
             ("OpenGitScreen", Action::OpenGitScreen),
+            ("OpenReviews", Action::OpenReviews),
             ("OpenActionCenter", Action::OpenActionCenter),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
@@ -3155,6 +3167,7 @@ mod tests {
             ("h", Action::OpenConnectionHub),
             ("j", Action::OpenSshPicker),
             ("g", Action::OpenGitScreen),
+            ("r", Action::OpenReviews),
             ("o", Action::OpenActionCenter),
             ("m", Action::OpenExtensionMarketplace),
             ("l", Action::OpenFontBrowser),

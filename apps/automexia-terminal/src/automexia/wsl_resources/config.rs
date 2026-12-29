@@ -6,7 +6,6 @@
 //! of a key winning. Editing replaces only the bytes of the values it changes,
 //! so comments, order, spacing, line endings and encoding stay as they were.
 //! This module performs no I/O.
-#![cfg_attr(not(windows), allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
 

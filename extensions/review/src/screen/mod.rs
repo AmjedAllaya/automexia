@@ -3,13 +3,19 @@
 pub mod actions;
 mod compose;
 pub mod content;
+pub mod deploys;
 pub mod drafted;
+pub mod found;
 pub mod model;
 pub mod steps;
 pub mod trying;
 pub mod view;
 pub mod work;
 
+#[cfg(test)]
+mod deploy_tests;
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -23,10 +29,12 @@ use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 
 use crate::decision;
+use crate::deployments::{self, Deployment};
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::issues::Issue;
 use crate::merge::{Merged, Method};
+use crate::search::{self, Chats};
 use crate::suggest::Suggestions;
 use crate::trial::{self, Outcome, Trials};
 use crate::{inbox, issues, pull, submit};
@@ -306,6 +314,53 @@ fn start_branch(model: &mut Model, issue: &Issue) -> Result<(), Error> {
     Ok(())
 }
 
+/// The deployments that wait, in the repositories of the list and this
+/// folder's.
+fn waiting(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
+    let items = model.inbox.items.iter();
+    let listed: Vec<(usize, String)> = items
+        .map(|item| (item.account, item.repository.clone()))
+        .collect();
+    let found = deployments::load(sources, &listed, model.work.here.as_deref())?;
+    model.show_deployments(found);
+    Ok(())
+}
+
+/// Approve or reject one, then read the list again.
+fn decide(
+    model: &mut Model,
+    sources: &[Source],
+    deployment: &Deployment,
+    approve: bool,
+) -> Result<(), Error> {
+    let forge = &source(sources, deployment.account)?.forge;
+    forge.decide_deployment(deployment, approve)?;
+    let done = if approve { "Approved" } else { "Rejected" };
+    let mut said = format!("{done}: {}.", deployment.name());
+    if let Err(error) = waiting(model, sources) {
+        said.push_str(&format!(" The list could not be read again: {error}"));
+    }
+    model.notice = Some(Notice::Info(said));
+    Ok(())
+}
+
+/// Search the services, and this folder and the saved chats. What is found
+/// here is shown even when no service answers.
+fn look(model: &mut Model, sources: &[Source], query: &str) -> Result<(), Error> {
+    let hits = search::everywhere(model.work.here.as_deref(), model.beside.chats, query);
+    let found = match inbox::search(sources, query) {
+        Ok(found) => found,
+        Err(error) if !hits.is_empty() => inbox::Inbox {
+            problems: vec![error.to_string()],
+            ..inbox::Inbox::default()
+        },
+        Err(error) => return Err(error),
+    };
+    model.beside.hits = hits;
+    model.show_results(query, found);
+    Ok(())
+}
+
 /// Do what a key asked for. A failure is shown and changes nothing else.
 pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
@@ -314,9 +369,14 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Reload => inbox::load(sources).map(|found| model.show_inbox(found)),
         Effect::Search { query } => match inbox::reference(query) {
             Some(named) => open_named(model, sources, &named),
-            None => inbox::search(sources, query)
-                .map(|found| model.show_results(query, found)),
+            None => look(model, sources, query),
         },
+        Effect::ReadHit { hit } => {
+            let here = model.work.here.as_deref();
+            search::read(here, model.beside.chats, hit)
+                .map_err(Error::Refused)
+                .map(|lines| model.show_hit(hit.clone(), lines))
+        }
         Effect::Open {
             account,
             repository,
@@ -341,6 +401,11 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Apply { path, change } => apply(model, sources, path, change),
         Effect::Record { written } => record(model, sources, written),
         Effect::Issues => issues::load(sources).map(|found| model.show_issues(found)),
+        Effect::Deployments => waiting(model, sources),
+        Effect::Decide {
+            deployment,
+            approve,
+        } => decide(model, sources, deployment, *approve),
         Effect::ReadIssue { issue } => read_issue(model, sources, issue),
         Effect::PrepareBranch { issue } => prepare_branch(model, issue),
         Effect::StartBranch { issue } => start_branch(model, issue),
@@ -362,17 +427,21 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     }
 }
 
-/// Show the screen until the person leaves. `connect` finds the accounts,
+/// Show the screen until the person leaves. `folder` is the one the person is
+/// working in, the current one if none is given. `connect` finds the accounts,
 /// which takes a moment, so it is called once the screen is up. Comments that
 /// AI apps drafted are read from `drafts`.
 pub fn run(
+    folder: Option<PathBuf>,
     connect: impl FnOnce() -> Vec<Source>,
     drafts: Option<Suggestions>,
     trials: Option<Trials>,
+    chats: Option<Chats>,
 ) -> io::Result<()> {
     let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
-    let here = std::env::current_dir().ok();
+    model.beside.chats = chats;
+    let here = folder.or_else(|| std::env::current_dir().ok());
     model.work.here.clone_from(&here);
     let mut trials = Trier::new(trials, here, &mut model);
     let mut terminal = Terminal::enter()?;
