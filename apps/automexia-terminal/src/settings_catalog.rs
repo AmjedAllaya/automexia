@@ -6694,6 +6694,10 @@ pub(crate) fn font_family_candidate(
 }
 
 #[cfg(test)]
+#[path = "settings_snapshot_tests.rs"]
+mod snapshot_tests;
+
+#[cfg(test)]
 mod tag_style_transaction_tests {
     use super::*;
     fn apply(prefs: &UserPreferences, id: &str, change: Change) -> UserPreferences {

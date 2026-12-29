@@ -1,0 +1,115 @@
+---
+source: apps/automexia-terminal/src/bindings/snapshot_tests.rs
+expression: text
+---
+== linux_bsd, without tabs or splits
+removed:
+  ModifiersState(CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("["), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("]"), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(PageUp), location: Standard } -> SelectPrevLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(PageDown), location: Standard } -> SelectNextLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("w"), location: Standard } -> CloseCurrentSplitOrTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Named(F4), location: Standard } -> TabCloseCurrent [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(F4), location: Standard } -> TabCloseUnfocused [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("j"), location: Standard } -> CloneSplitRight [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(ALT) Keycode { key: Character("d"), location: Standard } -> CloneSplitDown [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Character("j"), location: Standard } -> SplitRight [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Character("d"), location: Standard } -> SplitDown [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(0x0) Keycode { key: Named(F6), location: Standard } -> SelectNextSplit [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT) Keycode { key: Named(F6), location: Standard } -> SelectPrevSplit [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowLeft), location: Standard } -> SelectPaneLeft [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowRight), location: Standard } -> SelectPaneRight [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowUp), location: Standard } -> SelectPaneUp [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowDown), location: Standard } -> SelectPaneDown [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL | ALT) Keycode { key: Named(ArrowUp), location: Standard } -> MoveDividerUp [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | CONTROL | ALT) Keycode { key: Named(ArrowDown), location: Standard } -> MoveDividerDown [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | CONTROL | ALT) Keycode { key: Named(ArrowLeft), location: Standard } -> MoveDividerLeft [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | CONTROL | ALT) Keycode { key: Named(ArrowRight), location: Standard } -> MoveDividerRight [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+added:
+== linux_bsd, alt without control sequences
+removed:
+added:
+== macos, without tabs or splits
+removed:
+  ModifiersState(SUPER) Keycode { key: Character("t"), location: Standard } -> TabCreateNew [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | SUPER) Keycode { key: Character("t"), location: Standard } -> LocalTabCreateNew [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("w"), location: Standard } -> CloseCurrentSplitOrTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | SUPER) Keycode { key: Character("w"), location: Standard } -> TabCloseCurrent [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Character("w"), location: Standard } -> TabCloseUnfocused [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | SUPER) Keycode { key: Character("["), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | SUPER) Keycode { key: Character("]"), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Character("["), location: Standard } -> SelectPrevLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Character("]"), location: Standard } -> SelectNextLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("1"), location: Standard } -> SelectTab(0) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("2"), location: Standard } -> SelectTab(1) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("3"), location: Standard } -> SelectTab(2) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("4"), location: Standard } -> SelectTab(3) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("5"), location: Standard } -> SelectTab(4) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("6"), location: Standard } -> SelectTab(5) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("7"), location: Standard } -> SelectTab(6) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("8"), location: Standard } -> SelectTab(7) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("9"), location: Standard } -> SelectLastTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SUPER) Keycode { key: Character("d"), location: Standard } -> SplitRight [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | SUPER) Keycode { key: Character("d"), location: Standard } -> SplitDown [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | ALT | SUPER) Keycode { key: Character("r"), location: Standard } -> CloneSplitRight [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | ALT | SUPER) Keycode { key: Character("d"), location: Standard } -> CloneSplitDown [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SUPER) Keycode { key: Character("]"), location: Standard } -> SelectNextSplit [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SUPER) Keycode { key: Character("["), location: Standard } -> SelectPrevSplit [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(ALT | SUPER) Keycode { key: Named(ArrowLeft), location: Standard } -> SelectPaneLeft [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Named(ArrowRight), location: Standard } -> SelectPaneRight [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Named(ArrowUp), location: Standard } -> SelectPaneUp [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT | SUPER) Keycode { key: Named(ArrowDown), location: Standard } -> SelectPaneDown [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL | SUPER) Keycode { key: Named(ArrowUp), location: Standard } -> MoveDividerUp [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(CONTROL | SUPER) Keycode { key: Named(ArrowDown), location: Standard } -> MoveDividerDown [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(CONTROL | SUPER) Keycode { key: Named(ArrowLeft), location: Standard } -> MoveDividerLeft [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(CONTROL | SUPER) Keycode { key: Named(ArrowRight), location: Standard } -> MoveDividerRight [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+added:
+== macos, alt without control sequences
+removed:
+added:
+  ModifiersState(ALT) Keycode { key: Named(ArrowLeft), location: Standard } -> Esc("\u{1b}b") [when BindingMode(0x0), unless BindingMode(VI)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowRight), location: Standard } -> Esc("\u{1b}f") [when BindingMode(0x0), unless BindingMode(VI)]
+== windows, without tabs or splits
+removed:
+  ModifiersState(CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(Tab), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Named(PageUp), location: Standard } -> SelectPrevTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Named(PageDown), location: Standard } -> SelectNextTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(PageUp), location: Standard } -> SelectPrevLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(PageDown), location: Standard } -> SelectNextLocalTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(PageUp), location: Standard } -> MoveCurrentTabToPrev [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(PageDown), location: Standard } -> MoveCurrentTabToNext [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Character("w"), location: Standard } -> CloseCurrentSplitOrTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Named(F4), location: Standard } -> TabCloseCurrent [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | CONTROL) Keycode { key: Named(F4), location: Standard } -> TabCloseUnfocused [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("1"), location: Standard } -> SelectTab(0) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("2"), location: Standard } -> SelectTab(1) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("3"), location: Standard } -> SelectTab(2) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("4"), location: Standard } -> SelectTab(3) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("5"), location: Standard } -> SelectTab(4) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("6"), location: Standard } -> SelectTab(5) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("7"), location: Standard } -> SelectTab(6) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("8"), location: Standard } -> SelectTab(7) [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(CONTROL) Keycode { key: Character("9"), location: Standard } -> SelectLastTab [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Character("j"), location: Standard } -> CloneSplitRight [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(ALT) Keycode { key: Character("d"), location: Standard } -> CloneSplitDown [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Character("j"), location: Standard } -> SplitRight [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Character("d"), location: Standard } -> SplitDown [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(0x0) Keycode { key: Named(F6), location: Standard } -> SelectNextSplit [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(SHIFT) Keycode { key: Named(F6), location: Standard } -> SelectPrevSplit [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowLeft), location: Standard } -> SelectPaneLeft [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowRight), location: Standard } -> SelectPaneRight [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowUp), location: Standard } -> SelectPaneUp [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(ALT) Keycode { key: Named(ArrowDown), location: Standard } -> SelectPaneDown [when BindingMode(0x0), unless BindingMode(0x0)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Named(ArrowUp), location: Standard } -> MoveDividerUp [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Named(ArrowDown), location: Standard } -> MoveDividerDown [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Named(ArrowLeft), location: Standard } -> MoveDividerLeft [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+  ModifiersState(SHIFT | ALT) Keycode { key: Named(ArrowRight), location: Standard } -> MoveDividerRight [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+added:
+== windows, alt without control sequences
+removed:
+added:
