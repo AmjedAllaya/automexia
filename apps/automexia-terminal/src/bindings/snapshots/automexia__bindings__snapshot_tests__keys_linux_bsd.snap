@@ -117,6 +117,7 @@ ModifiersState(SHIFT | CONTROL) Keycode { key: Character(","), location: Standar
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("p"), location: Standard } -> OpenCommandPalette [when BindingMode(0x0), unless BindingMode(0x0)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("s"), location: Standard } -> OpenSettings [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("j"), location: Standard } -> OpenSshPicker [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+ModifiersState(SHIFT | CONTROL) Keycode { key: Character("i"), location: Standard } -> JumpToWaitingPane [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("h"), location: Standard } -> OpenConnectionHub [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("g"), location: Standard } -> OpenGitScreen [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("r"), location: Standard } -> OpenReviews [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]

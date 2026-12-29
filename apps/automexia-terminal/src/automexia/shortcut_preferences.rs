@@ -24,6 +24,7 @@ pub enum PaletteAction {
     SelectPaneRight,
     SelectPaneUp,
     SelectPaneDown,
+    JumpToWaitingPane,
     ConfigEditor,
     OpenSettings,
     OpenCustomizations,

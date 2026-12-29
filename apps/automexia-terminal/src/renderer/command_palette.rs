@@ -232,11 +232,12 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
-/// The keys that give the keyboard to a waiting approval card.
-const SHORTCUT_APPROVAL: &str = if cfg!(target_os = "macos") {
-    "Cmd+Shift+Y"
+/// The keys for what waits for the user: the approval card, then the jump to
+/// a waiting pane.
+const WAITING_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
+    ["Cmd+Shift+Y", "Cmd+Shift+I"]
 } else {
-    "Ctrl+Shift+Y"
+    ["Ctrl+Shift+Y", "Ctrl+Shift+I"]
 };
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
@@ -295,6 +296,7 @@ enum CommandIcon {
     FocusRight,
     FocusUp,
     FocusDown,
+    Attention,
     Close,
     Settings,
     Profiles,
@@ -553,6 +555,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         SelectPaneDown => RowPresentation {
             icon: CommandIcon::FocusDown,
             accent: UiAccent::Cyan,
+        },
+        JumpToWaitingPane => RowPresentation {
+            icon: CommandIcon::Attention,
+            accent: UiAccent::Warning,
         },
         OpenProfiles => RowPresentation {
             icon: CommandIcon::Profiles,
@@ -835,6 +841,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::SelectPaneDown,
     },
     Command {
+        title: "Jump to Waiting Pane",
+        shortcut: WAITING_SHORTCUTS[1],
+        action: PaletteAction::JumpToWaitingPane,
+    },
+    Command {
         title: "Close Split or Tab",
         shortcut: SHORTCUT_CLOSE_SURFACE,
         action: PaletteAction::CloseCurrentSplitOrTab,
@@ -996,7 +1007,7 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         title: "Answer a waiting approval",
-        shortcut: SHORTCUT_APPROVAL,
+        shortcut: WAITING_SHORTCUTS[0],
         action: PaletteAction::ReviewApproval,
     },
     Command {
@@ -1994,6 +2005,11 @@ fn draw_command_icon(
             canvas.line(14.0, 8.5, 11.0, 11.5);
             canvas.line(11.0, 11.5, 11.0, 13.0);
             canvas.dot(10.0, 15.0, 2.2);
+        }
+        CommandIcon::Attention => {
+            canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
+            canvas.line(11.0, 6.0, 11.0, 12.5);
+            canvas.dot(10.0, 14.5, 2.2);
         }
         CommandIcon::Back => {
             for [x1, y1, x2, y2] in BACK_ARROW_STROKES {

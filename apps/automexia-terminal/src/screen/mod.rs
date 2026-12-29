@@ -3162,6 +3162,10 @@ impl Screen<'_> {
                             self.mark_dirty();
                         }
                     }
+                    Act::JumpToWaitingPane => {
+                        self.cancel_search(clipboard);
+                        self.jump_to_waiting_pane();
+                    }
                     Act::SelectNextSplitOrTab => {
                         self.cancel_search(clipboard);
                         self.clear_selection();
@@ -6479,6 +6483,7 @@ impl Screen<'_> {
                 self.context_manager.select_prev_split();
                 self.resize_top_or_bottom_line();
             }
+            PaletteAction::JumpToWaitingPane => self.jump_to_waiting_pane(),
             PaletteAction::SelectPaneLeft
             | PaletteAction::SelectPaneRight
             | PaletteAction::SelectPaneUp

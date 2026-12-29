@@ -43,6 +43,11 @@ In the current tab, a pane that waits, finished or failed also gets a badge at
 its top right that says so in words, such as `claude-code needs permission`; a
 working pane gets the ring only.
 
+`Ctrl+Shift+I` (`Cmd+Shift+I` on macOS), or **Jump to Waiting Pane** in the
+command palette, takes you to the pane that needs you, in any tab of the window:
+the ones waiting first, then failed, then finished. Press it again to visit the
+next one.
+
 Finished and failed markers go away once you focus the pane. Working and waiting
 markers go away when the program says so, when its pane's process ends, or, with
 shell integration, at the next prompt, so an interrupted or crashed program does
