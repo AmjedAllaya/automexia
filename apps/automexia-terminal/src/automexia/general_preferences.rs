@@ -94,6 +94,7 @@ general_preferences! {
         copy_on_select => copy_on_select;
         program_clipboard_write => program_clipboard_write;
         confirm_before_quit => confirm_before_quit;
+        confirm_before_close => confirm_before_close;
         hide_cursor_when_typing => hide_cursor_when_typing;
         selection_foreground => ignore_selection_fg_color;
         bright_bold => draw_bold_text_with_light_colors;

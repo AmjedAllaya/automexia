@@ -1,5 +1,8 @@
 extern crate libc;
 
+mod foreground;
+pub use foreground::{is_shell, Foreground};
+
 #[cfg(not(windows))]
 mod unix;
 #[cfg(not(windows))]

@@ -1,5 +1,7 @@
 mod child;
 mod conpty;
+mod foreground;
+pub use foreground::foreground;
 mod pipes;
 mod spsc;
 
