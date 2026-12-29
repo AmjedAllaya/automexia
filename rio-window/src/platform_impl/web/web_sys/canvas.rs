@@ -28,7 +28,10 @@ use super::media_query_handle::MediaQueryListHandle;
 use super::pointer::PointerHandler;
 use super::{event, fullscreen, ButtonsState, ResizeScaleHandle};
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "web back end, which no build of this workspace compiles"
+)]
 pub struct Canvas {
     common: Common,
     id: WindowId,

@@ -2818,14 +2818,14 @@ fn is_send<T: Send>() {}
 fn is_sync<T: Sync>() {}
 
 impl SelectorId {
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn new() -> SelectorId {
         SelectorId {
             id: AtomicUsize::new(0),
         }
     }
 
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn associate_selector(&self, poll: &Poll) -> io::Result<()> {
         let selector_id = self.id.load(Ordering::SeqCst);
 

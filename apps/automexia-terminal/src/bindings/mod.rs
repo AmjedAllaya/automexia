@@ -159,12 +159,8 @@ impl<T: Eq> Binding<T> {
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum BindingKey {
-    #[allow(dead_code)]
     Scancode(PhysicalKey),
-    Keycode {
-        key: Key,
-        location: KeyLocation,
-    },
+    Keycode { key: Key, location: KeyLocation },
 }
 
 pub type KeyBinding = Binding<BindingKey>;
@@ -213,7 +209,6 @@ impl BindingMode {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-#[allow(unused)]
 pub enum Program {
     Just(String),
     WithArgs { program: String, args: Vec<String> },
@@ -434,7 +429,10 @@ pub enum Action {
     Copy,
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     /// Store current selection into selection buffer.
     CopySelection,
 
@@ -475,15 +473,12 @@ pub enum Action {
     ClearScreen,
 
     /// Hide the Automexia window.
-    #[allow(dead_code)]
     Hide,
 
     /// Hide all windows other than Automexia on macOS.
-    #[allow(dead_code)]
     HideOtherApplications,
 
     /// Minimize the Automexia window.
-    #[allow(dead_code)]
     Minimize,
 
     /// Quit Automexia.
@@ -493,11 +488,13 @@ pub enum Action {
     ClearLogNotice,
 
     /// Spawn a new instance of Automexia.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     SpawnNewInstance,
 
     /// Create a new Automexia window.
-    #[allow(dead_code)]
     WindowCreateNew,
 
     /// Close only the current Automexia window.
@@ -549,16 +546,21 @@ pub enum Action {
     TabCloseUnfocused,
 
     /// Toggle fullscreen.
-    #[allow(dead_code)]
     ToggleFullscreen,
 
     /// Toggle maximized.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleMaximized,
 
     /// Toggle simple fullscreen on macOS.
     #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleSimpleFullscreen,
 
     /// Clear active selection.

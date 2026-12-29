@@ -118,7 +118,13 @@ pub fn send_notification(app: AppIdentity, title: &str, body: &str) {
 /// Toast payloads are XML documents. Interpolating raw text would let output
 /// inject elements (buttons, protocol activations, remote images) or make
 /// `LoadXml` reject the toast outright.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "windows"),
+    allow(
+        dead_code,
+        reason = "only the Windows toast payload needs XML escaping"
+    )
+)]
 fn escape_xml_text(value: &str) -> String {
     escape_markup(value, true)
 }
@@ -129,7 +135,10 @@ fn escape_xml_text(value: &str) -> String {
 /// links, images (which may be fetched from remote URLs) and styling. Output
 /// must not be able to inject those, so markup characters become entities.
 /// Servers without that capability display the body verbatim.
-#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+#[cfg_attr(
+    any(target_os = "macos", target_os = "windows"),
+    allow(dead_code, reason = "only freedesktop notification servers use this")
+)]
 fn freedesktop_body(body: &str, server_parses_markup: bool) -> String {
     if server_parses_markup {
         // Quotes stay literal: they are inert in text and not every server
