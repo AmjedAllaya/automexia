@@ -29,10 +29,6 @@ ignore = [
   # before resource access. Cargo Deny already distinguishes this path crate
   # from crates.io. See supply-chain/reviews/2026-11-security-lock-refresh.md.
   "RUSTSEC-2026-0430",
-  # third-party/zbus is zbus 5.18.0 with this fix backported. Cargo Audit matches
-  # it by name and version; Cargo Deny does not. Remove it once every consumer
-  # can use zbus 6.9.0 or newer. See third-party/zbus/UPSTREAM.md.
-  "RUSTSEC-2026-0724",
 ]
 
 [database]

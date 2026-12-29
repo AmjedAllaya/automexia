@@ -1,6 +1,6 @@
 //! A D-Bus connection stays usable when a message has a header field code or a header flag
 //! that zbus does not know, as the D-Bus specification requires (RUSTSEC-2026-0724).
-//! `third-party/zbus/UPSTREAM.md` describes the local fix that these tests guard.
+//! zbus 5.19.1 and later do this; the tests guard it across upgrades.
 #![cfg(all(unix, not(target_os = "macos")))]
 
 use std::{
