@@ -56,6 +56,7 @@ class FakeGitHub:
         self.dependents: list = []
         self.sent: list[tuple[str, str, dict | None]] = []
         self.merge_status = 200
+        self.largest_page = 100
         self.events: list = [{"event": "labeled"}, {"event": "merged", "commit_id": MERGED}]
 
     def get(self, path: str) -> audit.Response:
@@ -75,7 +76,11 @@ class FakeGitHub:
         elif route.startswith("/compare/"):
             body = {"behind_by": self.behind}
         elif route.endswith("/check-runs"):
-            body = {"check_runs": self.checks.get(route.split("/")[2], [])}
+            size, page = int(query["per_page"][0]), int(query["page"][0])
+            if size > self.largest_page:
+                raise audit.ResponseTooLarge("a GitHub API response exceeded the limit")
+            runs = self.checks.get(route.split("/")[2], [])
+            body = {"check_runs": runs[(page - 1) * size : page * size]}
         elif route == "/commits":
             body = [{"sha": sha} for sha in self.history[: int(query["per_page"][0])]]
         elif route == "/git/ref/heads/fix/thing":
@@ -234,6 +239,13 @@ class VerifyTests(GateCase):
         self.hub.events = [{"event": "closed"}]
         with self.assertRaisesRegex(gate.GateError, "which commit"):
             self.verify()
+        self.assertEqual(self.deletions(), [])
+
+    def test_a_reply_too_large_for_one_page_is_read_in_smaller_pages(self) -> None:
+        self.hub.largest_page = 5
+        noise = [run(f"Retry {number}") for number in range(120)]
+        self.hub.checks[MERGED] = noise + [run("Tests", "failure"), run(release_train.MAIN_POLICY_CHECK)]
+        self.assertEqual(self.verify(), gate.FAILED)
         self.assertEqual(self.deletions(), [])
 
     def test_a_failed_or_unfinished_retest_keeps_the_branch(self) -> None:

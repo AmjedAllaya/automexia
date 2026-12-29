@@ -182,12 +182,20 @@ class Gate:
                             f"{audit.clean(response.message, 200)}")
         return response.body
 
+    def page(self, path: str, number: int = 1, key: str | None = None) -> list[Any]:
+        """One page of a list, read in smaller parts when the reply is too large."""
+        separator = "&" if "?" in path else "?"
+
+        def read(page: int, size: int) -> list[Any]:
+            body = self.get(f"{path}{separator}per_page={size}&page={page}")
+            return body[key] if key else body
+
+        return audit.whole_page(read, number, PAGE_SIZE)
+
     def pages(self, path: str, key: str | None = None) -> list[Any]:
         items: list[Any] = []
-        separator = "&" if "?" in path else "?"
-        for page in range(1, MAX_PAGES + 1):
-            body = self.get(f"{path}{separator}per_page={PAGE_SIZE}&page={page}")
-            batch = body[key] if key else body
+        for number in range(1, MAX_PAGES + 1):
+            batch = self.page(path, number, key)
             items.extend(batch)
             if len(batch) < PAGE_SIZE:
                 return items
@@ -299,7 +307,7 @@ class Gate:
 
     def retest(self, merged: str, branch: str) -> list[Condition]:
         """Judge the merged commit, using a later commit where its run was cancelled."""
-        history = self.get(f"/commits?sha={urllib.parse.quote(branch)}&per_page={PAGE_SIZE}")
+        history = self.page(f"/commits?sha={urllib.parse.quote(branch)}")
         shas = [commit["sha"] for commit in history]
         if merged not in shas:
             raise GateError(f"the merged commit is not among the newest {PAGE_SIZE} on {branch}")
