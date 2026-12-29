@@ -65,6 +65,31 @@ To see it, run this in a POSIX shell or fish and watch the tab for 20 seconds:
 printf '\033]7501;state=blocked:kind=permission:app=demo\033\\'; sleep 20
 ```
 
+### Alerts
+
+Automexia also marks a pane you are not looking at when a shell-integrated
+command in it ends after 30 seconds or more (a check mark, or a cross if it
+failed) and when it rings the bell (a small dot). Focusing the pane clears the
+mark.
+
+While the Automexia window is in the background, it also asks for attention (a
+flashing taskbar button or a bouncing dock icon, where the system has one) and,
+except for the bell, sends a desktop notification:
+
+- when a program says that it waits for you, finished or failed. The message it
+  sent with that is the notification text.
+- when a long command ends. The notification never holds the command, only how
+  long it ran and, when it failed, its exit code.
+
+Turn them off in Settings > Terminal: **Program notifications** covers what
+programs send, the bell included, and **Long command alerts** covers commands.
+The [notification settings](../CONFIGURATION.md#terminal-output-permissions)
+also set how long a command must run.
+
+An older Claude Code that does not report its status can ring the bell instead:
+set `preferredNotifChannel` to `terminal_bell` in its settings. This is your
+choice; Automexia does not change it.
+
 ## Search and command navigation
 
 Pane search and visible-workspace search share one bounded, cancellable surface.

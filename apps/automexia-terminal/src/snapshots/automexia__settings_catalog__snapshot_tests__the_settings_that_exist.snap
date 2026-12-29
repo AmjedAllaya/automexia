@@ -20,6 +20,8 @@ general.cursor_shape [Terminal, Core, Immediate] choice(block|underline|beam|hid
 general.scrollbar [Terminal, Core, Immediate] boolean default=true (available)
 general.audio_bell [Terminal, Core, Immediate] boolean default=false (depends on the build)
 general.output_notifications [Terminal, Core, Immediate] boolean default=true (available)
+general.command_alerts [Terminal, Core, Immediate] boolean default=true (available)
+general.command_alert_seconds [Terminal, Core, Immediate] number { min: 1.0, max: 86400.0, step: 1.0 } default=30 (available)
 general.program_clipboard_write [Terminal, Core, Immediate] boolean default=false (available)
 general.cursor_blink [Terminal, Core, Immediate] boolean default=false (available)
 general.cursor_interval [Terminal, Core, Immediate] number { min: 350.0, max: 1200.0, step: 1.0 } default=800 (available)
