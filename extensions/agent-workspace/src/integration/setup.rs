@@ -171,7 +171,7 @@ fn run_with(
         }
         writeln!(
             out,
-            "\nNo supported agent was found on this machine. Install Claude Code or Codex, or name one with `--agent claude-code` or `--agent codex` to connect it anyway."
+            "\nNo supported agent was found on this machine. Install Claude Code, Codex, Qwen Code or Copilot CLI, or name one with `--agent` to connect it anyway."
         )?;
         return Ok(());
     }
