@@ -652,6 +652,49 @@ mod exact_spawn_tests {
 
     use super::*;
 
+    /// How long a program may take to start and fill the output ring. This is
+    /// setup for the close tests, not something they assert: PowerShell has
+    /// needed more than ten seconds to start on a loaded machine. Their close
+    /// budgets begin after this wait.
+    const SATURATION_ALLOWANCE: Duration = Duration::from_secs(60);
+
+    /// Waits for the ring to fill. Returns whether it did, what it held, and
+    /// how long that took, so a failure tells a silent program from a slow one.
+    fn wait_for_saturation(pty: &Pty) -> (bool, usize, Duration) {
+        let started = Instant::now();
+        while !pty.conout.is_saturated() && started.elapsed() < SATURATION_ALLOWANCE {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let buffered = pty.conout.buffered_bytes();
+        (pty.conout.is_saturated(), buffered, started.elapsed())
+    }
+
+    /// The wait must outlast a program that is slow to write. This one stays
+    /// silent for longer than the ten seconds that once failed a close test.
+    #[test]
+    fn native_conpty_saturation_wait_covers_a_slow_program() {
+        let command = "Start-Sleep -Seconds 11; \
+                       while ($true) { [Console]::Out.Write(('x' * 4096)) }";
+        let pty = create_pty(
+            Some("powershell.exe"),
+            vec![
+                "-NoLogo".into(),
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                command.into(),
+            ],
+            &None,
+            None,
+            80,
+            24,
+        )
+        .expect("slow fixture starts");
+        let (saturated, buffered, waited) = wait_for_saturation(&pty);
+        assert!(saturated, "{buffered} bytes after {waited:?}");
+        assert!(waited >= Duration::from_secs(10), "{waited:?}");
+    }
+
     #[test]
     fn native_conpty_saturated_shutdown_and_drop_release_exact_processes() {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -686,11 +729,7 @@ mod exact_spawn_tests {
             assert!(!process.is_null(), "fixture synchronization handle");
             // SAFETY: OpenProcess transferred one owned non-null handle.
             let process = unsafe { OwnedHandle::from_raw_handle(process) };
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !pty.conout.is_saturated() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let saturated = pty.conout.is_saturated();
+            let (saturated, buffered, waited) = wait_for_saturation(&pty);
             let started = Instant::now();
             if explicit_shutdown {
                 assert_ne!(
@@ -715,9 +754,98 @@ mod exact_spawn_tests {
                 },
                 WAIT_OBJECT_0
             );
-            assert!(saturated, "real ConPTY output filled its consumer ring");
+            assert!(
+                saturated,
+                "real ConPTY output filled its consumer ring: {buffered} bytes after {waited:?}"
+            );
             assert!(started.elapsed() < Duration::from_secs(10));
             eprintln!("native saturated ConPTY close (explicit={explicit_shutdown}): {} microseconds; exact process exited", started.elapsed().as_micros());
+        }
+    }
+
+    /// Closing a pane must not depend on its program: one that never reads its
+    /// input, while silent or while flooding output that nothing consumes.
+    #[test]
+    fn native_conpty_close_completes_while_the_program_never_reads_input() {
+        use std::io::Write;
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use std::sync::mpsc;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+
+        for (label, command) in [
+            ("silent", "Start-Sleep -Seconds 120"),
+            (
+                "flooding",
+                "while ($true) { [Console]::Out.Write(('x' * 4096)) }",
+            ),
+        ] {
+            let mut pty = create_pty(
+                Some("powershell.exe"),
+                vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    command.into(),
+                ],
+                &None,
+                None,
+                80,
+                24,
+            )
+            .expect("non-reading fixture starts");
+            // SAFETY: the live watcher supplies the just-created child identity;
+            // request synchronization only, with no borrowed handle ownership.
+            let process = unsafe {
+                OpenProcess(0x0010_0000, 0, pty.child_watcher.pid().unwrap().get())
+            };
+            assert!(!process.is_null(), "fixture synchronization handle");
+            // SAFETY: OpenProcess transferred one owned non-null handle.
+            let process = unsafe { OwnedHandle::from_raw_handle(process) };
+            if label == "flooding" {
+                let (saturated, buffered, waited) = wait_for_saturation(&pty);
+                assert!(
+                    saturated,
+                    "output filled its consumer ring: {buffered} bytes after {waited:?}"
+                );
+            }
+
+            // Queue far more input than the ring and the native pipe hold, or
+            // stop early once the console host takes nothing more.
+            let chunk = [b'x'; 4096];
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let (mut sent, mut stalled) = (0, 0);
+            while sent < 1 << 20 && stalled < 200 && Instant::now() < deadline {
+                let accepted = pty.writer().write(&chunk).unwrap();
+                sent += accepted;
+                if accepted == 0 {
+                    stalled += 1;
+                    std::thread::sleep(Duration::from_millis(1));
+                } else {
+                    stalled = 0;
+                }
+            }
+
+            let (dropped, observed) = mpsc::channel();
+            let started = Instant::now();
+            let closer = std::thread::spawn(move || {
+                drop(pty);
+                let _ = dropped.send(());
+            });
+            observed
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_else(|_| panic!("closing the {label} pane did not complete"));
+            closer.join().unwrap();
+            // SAFETY: the owned synchronization handle outlives this wait.
+            let exited = unsafe { WaitForSingleObject(process.as_raw_handle(), 10_000) };
+            assert_eq!(exited, WAIT_OBJECT_0, "the {label} program exited");
+            eprintln!(
+                "native ConPTY close ({label}): {sent} bytes of unread input accepted, \
+                 input stalled: {}, closed in {} microseconds",
+                stalled >= 200,
+                started.elapsed().as_micros()
+            );
         }
     }
 

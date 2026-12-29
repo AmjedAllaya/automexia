@@ -244,6 +244,17 @@ pub(super) enum LiteralPreparationError {
 }
 
 impl LiteralPreparationError {
+    /// The form field a refusal is about.
+    pub(super) const fn field(self) -> super::ProfileFocus {
+        match self {
+            Self::UnsafeUser => super::ProfileFocus::User,
+            Self::InvalidPort => super::ProfileFocus::Port,
+            Self::Required
+            | Self::LimitExceeded
+            | Self::UnsafeDestination
+            | Self::InvalidModel => super::ProfileFocus::Host,
+        }
+    }
     pub(super) const fn diagnostic(self) -> &'static str {
         match self {
             Self::Required => "Enter one SSH host or alias.",

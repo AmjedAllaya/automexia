@@ -8,9 +8,10 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import yaml
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 RUNTIME_BINARIES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper",
                     "automexia-update-helper")
 

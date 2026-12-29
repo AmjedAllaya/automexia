@@ -185,6 +185,8 @@ mod tests {
             name: "Bash".into(),
             command: Some(command.into()),
             paths: Vec::new(),
+            plan: None,
+            echo: None,
         }
     }
 
@@ -193,6 +195,8 @@ mod tests {
             name: "Write".into(),
             command: None,
             paths: vec![path.into()],
+            plan: None,
+            echo: None,
         }
     }
 
@@ -279,6 +283,8 @@ command = ["git status"]
             name: "Read".into(),
             command: None,
             paths: vec!["src/lib.rs".into()],
+            plan: None,
+            echo: None,
         };
         assert_eq!(rules.evaluate(&read).decision, Decision::Allow);
     }

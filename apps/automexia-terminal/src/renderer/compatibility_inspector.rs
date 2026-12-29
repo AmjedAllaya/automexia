@@ -7,7 +7,6 @@
 use crate::renderer::responsive::{elide_end, Viewport};
 use crate::renderer::ui_theme::{
     color_u8, readable_on, UiTheme, CAPTION_FONT_SIZE, CARD_RADIUS, HEADING_FONT_SIZE,
-    MODAL_SHADOW,
 };
 use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
@@ -367,7 +366,7 @@ impl CompatibilityInspector {
             card.y + 9.0,
             card.width,
             card.height,
-            MODAL_SHADOW,
+            theme.modal_shadow(),
             CARD_RADIUS,
         );
         rounded(

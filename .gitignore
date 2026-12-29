@@ -57,5 +57,7 @@ dist/
 # OUT_DIR. The GLSL sources are checked in; the bytecode isn't.
 sugarloaf/src/**/*.spv
 
-# Claude Code worktrees/session data
-.claude/
+# Claude Code worktrees/session data. The shared settings that turn its
+# attribution off are the one tracked file.
+.claude/*
+!.claude/settings.json

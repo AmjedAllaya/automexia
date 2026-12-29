@@ -11,8 +11,9 @@ import unittest
 
 import native_wsl_startup_benchmark as bench
 import qa_process
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 DISTRO = "Secret Distro"
 BLAME = (b"1min 2.500s docker.service\n  3.301s containerd.service\n 999ms slow-but-fine.service\n"
          b"1.000s exactly.service\n  450us tiny.service\nBootup is not finished\n3s\n")

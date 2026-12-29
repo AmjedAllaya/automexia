@@ -34,6 +34,12 @@ placement with the lowest id; a cell that names one needs that exact placement.
 A screen keeps at most 1,024 virtual placements; a placement beyond that is
 ignored until one is deleted, and re-placing an existing one is always accepted.
 
+A Kitty image sent with `i=` or `I=` stays stored after its placements are gone,
+so the program can show it again. An image sent with neither can never be referred
+to again, so it is freed with its last placement: when it leaves the scrollback,
+when the scrollback is erased, or when the program deletes the placement. All
+images together stay within a 320 MiB limit per pane.
+
 Protocol support does not mean that every third-party application recognizes a
 new terminal brand automatically. If an application's detection table has not
 yet learned Automexia, use its explicit Kitty/iTerm2/Sixel adapter setting

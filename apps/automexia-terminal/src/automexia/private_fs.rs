@@ -663,6 +663,50 @@ fn private_permissions_are_safe(
     Ok(false)
 }
 
+/// The three operations an extension that keeps its own files is given, which
+/// report failures in words. First the folder, with its parents.
+pub(crate) fn extension_folder(folder: &Path) -> Result<(), String> {
+    let failed = || format!("{} cannot be made private", folder.display());
+    if let Some(parent) = folder.parent() {
+        fs::create_dir_all(parent).map_err(|_| failed())?;
+    }
+    ensure_private_child_directory(folder).map_err(|_| failed())
+}
+
+/// Read one of an extension's files, of at most `limit` bytes.
+pub(crate) fn extension_read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    read_bounded_regular(path, limit)
+        .ok()
+        .flatten()
+        .ok_or_else(|| format!("{} cannot be read", path.display()))
+}
+
+/// Replace one of an extension's files in one step.
+pub(crate) fn extension_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let failed = || format!("{} cannot be written", path.display());
+    let parent = path.parent().ok_or_else(failed)?;
+    atomic_write_private(parent, path, bytes, usize::MAX, ".new-").map_err(|_| failed())
+}
+
+#[cfg(test)]
+mod extension_file_tests {
+    use super::*;
+
+    #[test]
+    fn saved_files_are_private_and_read_back() {
+        let home = tempfile::tempdir().expect("a folder");
+        let kept = home.path().join("deeper").join("chats");
+        extension_folder(&kept).expect("made");
+        let file = kept.join("a.json");
+        extension_write(&file, b"[]").expect("written");
+        assert_eq!(extension_read(&file, 16).expect("read"), b"[]");
+        assert!(extension_read(&file, 1).is_err(), "the limit holds");
+        assert!(extension_read(&kept.join("missing.json"), 16).is_err());
+        inspect_private_file(&file).expect("private");
+    }
+}
+
 #[cfg(test)]
 mod bounded_reader_tests {
     use super::*;

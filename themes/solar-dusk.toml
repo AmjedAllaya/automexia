@@ -1,5 +1,15 @@
 # Solar Dusk - Automexia built-in palette
 # Copy this theme to customize it.
+# Polish pass (OKLCH; same warm hues and character as before):
+# - Accent spacing: blue, magenta and the bright greens and yellows sit at
+#   slightly different lightness, so the closest accent pair is about 1.5 times
+#   as far apart for readers with deuteranopia and the bright set more than
+#   twice as far. Every ink still reads at 5.6:1 or better on the canvas.
+# - Selection is an ember red-brown and search matches are mustard gold; they
+#   used to be the same brown. The focused match stays the bright amber ink.
+#   Text on them reads at 8.6:1 or better.
+# - Split lines reach 1.3:1 against the canvas and ANSI black 1.45:1, so panes
+#   stay visible and black-on-dark program output no longer vanishes.
 [colors]
 background = "#19120f"
 foreground = "#f2e6d8"
@@ -8,29 +18,29 @@ cursor = "#ffc276"
 vi-cursor = "#e9c7ec"
 tabs = "#bca697"
 tabs-active = "#f2e6d8"
-selection-background = "#4d3626"
+selection-background = "#5b2c27"
 selection-foreground = "#f2e6d8"
-split = "#241a14"
+split = "#352924"
 split-active = "#ffc276"
-search-match-background = "#4d3626"
+search-match-background = "#483f00"
 search-match-foreground = "#f2e6d8"
-search-focused-match-background = "#f2bf6c"
+search-focused-match-background = "#f5be5c"
 search-focused-match-foreground = "#19120f"
 hint-background = "#90d3c5"
 hint-foreground = "#19120f"
-black = "#38291f"
+black = "#3f2f25"
 red = "#ff867b"
 green = "#b9d887"
-yellow = "#f2bf6c"
-blue = "#99bcea"
-magenta = "#d6a4d9"
+yellow = "#f5be5c"
+blue = "#98bcec"
+magenta = "#d7a4cf"
 cyan = "#90d3c5"
 white = "#ddcbb8"
 light-black = "#a08a79"
 light-red = "#ffb1a4"
-light-green = "#d1e6a7"
-light-yellow = "#ffdaa1"
-light-blue = "#bdd4f4"
-light-magenta = "#e9c7ec"
-light-cyan = "#b9e7db"
+light-green = "#cde49c"
+light-yellow = "#ffe4bf"
+light-blue = "#c1d3fc"
+light-magenta = "#e5b4de"
+light-cyan = "#b5ebe1"
 light-white = "#fff4e7"

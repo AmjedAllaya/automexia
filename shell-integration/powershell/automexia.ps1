@@ -414,14 +414,14 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         # independently scannable. The three parent hues repeat predictably;
         # the root and active leaf remain unique anchors. ANSI changes only
         # presentation, so copied text and VT path matching stay exact.
-        $rootColor = "$script:AutomexiaEsc[38;2;98;176;255m"
+        $rootColor = "$script:AutomexiaEsc[34m"
         $parentColors = @(
-            "$script:AutomexiaEsc[38;2;80;213;255m",
-            "$script:AutomexiaEsc[38;2;167;139;250m",
-            "$script:AutomexiaEsc[38;2;72;167;255m"
+            "$script:AutomexiaEsc[36m",
+            "$script:AutomexiaEsc[35m",
+            "$script:AutomexiaEsc[94m"
         )
-        $leafColor = "$script:AutomexiaEsc[38;2;184;243;107m"
-        $separatorColor = "$script:AutomexiaEsc[38;2;88;113;141m"
+        $leafColor = "$script:AutomexiaEsc[32m"
+        $separatorColor = "$script:AutomexiaEsc[90m"
         $resetColor = "$script:AutomexiaEsc[0m"
         $tokens = [regex]::Split((Remove-AutomexiaControlCharacters -Text $Path -Replacement '?'), '([\\/]+)')
         $componentCount = 0
@@ -486,7 +486,7 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         $continuation = "$script:AutomexiaEsc]133;P;k=c;aid=$script:AutomexiaPromptGeneration$script:AutomexiaBel"
         $input = "$script:AutomexiaEsc]133;B$script:AutomexiaWslInputOption$script:AutomexiaBel"
         $pathPrompt = Format-AutomexiaPromptPath -Path $promptPath
-        $lambdaColor = if ($exitCode -eq 0) { '38;2;124;255;178' } else { '38;2;255;111;145' }
+        $lambdaColor = if ($exitCode -eq 0) { '32' } else { '31' }
         $lambdaGlyph = [char]0x03BB
         $lambda = $script:AutomexiaEsc + "[" + $lambdaColor + "m" + $lambdaGlyph + $script:AutomexiaEsc + "[0m "
         # Automexia owns the stable context spacer and complete path rows.
@@ -510,23 +510,26 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
             Update-FormatData -PrependPath $formatPath -ErrorAction Stop
         }
         if ($configureEditorColors) {
+            # Editor colors name ANSI palette entries, not RGB values, so typed
+            # commands follow the active theme on light and dark backgrounds.
+            $sgr = { param($code) "$script:AutomexiaEsc[${code}m" }
             Set-PSReadLineOption -Colors @{
-                Default   = '#EEF7F2'
-                Command   = '#B58CFF'
-                Keyword   = '#FF6F91'
-                String    = '#FFD166'
-                Operator  = '#89AFA0'
-                Parameter = '#B58CFF'
-                Variable  = '#48A7FF'
-                Number    = '#FFD166'
-                Type      = '#A4FFD0'
-                Member    = '#82C2FF'
-                Comment   = '#5D7A70'
+                Default   = (& $sgr 39)
+                Command   = (& $sgr 35)
+                Keyword   = (& $sgr 31)
+                String    = (& $sgr 33)
+                Operator  = (& $sgr 90)
+                Parameter = (& $sgr 35)
+                Variable  = (& $sgr 34)
+                Number    = (& $sgr 33)
+                Type      = (& $sgr 32)
+                Member    = (& $sgr 36)
+                Comment   = (& $sgr 90)
             } -ErrorAction SilentlyContinue
             foreach ($extra in @(
-                @{ Error = '#FF6F91' },
-                @{ InlinePrediction = '#456B5D' },
-                @{ Selection = '#90AEBE' }
+                @{ Error = (& $sgr 31) },
+                @{ InlinePrediction = (& $sgr 90) },
+                @{ Selection = (& $sgr 7) }
             )) {
                 try { Set-PSReadLineOption -Colors $extra -ErrorAction SilentlyContinue } catch {}
             }

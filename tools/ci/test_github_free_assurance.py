@@ -16,9 +16,10 @@ import unittest
 import zipfile
 from unittest import mock
 from pathlib import Path
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 TEST_TEMP_PARENT = Path(ROOT.anchor) if os.name == "nt" else None
 SPEC = importlib.util.spec_from_file_location("github_free_assurance", ROOT / "tools/ci/github_free_assurance.py")
 assert SPEC and SPEC.loader

@@ -1,0 +1,36 @@
+[package]
+name = "automexia-review"
+description = "Review extension for Automexia: GitHub, GitLab and Azure DevOps pull requests in the terminal."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+automexia-extension-api = { workspace = true }
+# The terminal, key and text layer of the Git screen.
+automexia-git-screen = { workspace = true }
+# Files are read and committed as base64 text.
+base64 = { workspace = true }
+clap = { version = "4.6.1", features = ["derive"] }
+# Ending a tried program together with everything it started.
+process-wrap = { version = "11.1.0", default-features = false, features = ["std", "job-object", "process-group"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Azure DevOps gives no diff, so the two versions of a file are compared.
+similar = "2.7.0"
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "review"
+harness = false

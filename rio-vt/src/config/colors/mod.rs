@@ -589,7 +589,7 @@ impl ColorBuilder8Bits {
 }
 
 impl ColorBuilder {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "unused by every build")]
     fn new(red: f64, green: f64, blue: f64, alpha: f64) -> Self {
         Self {
             red,

@@ -858,6 +858,31 @@ fn confirmed_child_exit_retains_tail_after_full_read_batch() {
 }
 
 #[test]
+fn confirmed_child_exit_shows_output_held_by_an_unfinished_synchronized_update() {
+    let mut machine = machine();
+    let terminal = machine.terminal.clone();
+    machine.pty.child_exit = Some(ChildEvent::Exited(Some(0)));
+    machine.pty.reader = BoundaryReader {
+        final_bytes: Some(b"\x1b[?2026h".to_vec()),
+        tail_chunks: VecDeque::from([b"TAIL".to_vec()]),
+        ..Default::default()
+    };
+    let mut worker = machine.spawn();
+    assert!(worker.join_timeout(std::time::Duration::from_secs(5)));
+    let terminal = terminal.lock();
+    let text: String = terminal.grid[crate::crosswords::pos::Line(0)]
+        .inner
+        .iter()
+        .take(4)
+        .map(|cell| cell.c())
+        .collect();
+    assert_eq!(
+        text, "TAIL",
+        "a program that exits mid-update keeps its output"
+    );
+}
+
+#[test]
 fn final_drain_has_exact_byte_ceiling_and_cancellation_boundary() {
     // Literal boundary values are independent of the production constant.
     for total in [

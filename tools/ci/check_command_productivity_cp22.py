@@ -13,9 +13,10 @@ from check_command_productivity import (
     validate_interactive_grid_boundary,
     CommandProductivityError,
 )
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT = ROOT / "tests/fixtures/command-productivity/cp22-contract-v1.json"
 MAX_POLICY_BYTES = 262_144
 MAX_GRID_OWNER_BYTES = 393_216

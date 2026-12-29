@@ -1650,9 +1650,9 @@ pub fn collect_local_alias_observations(
             ActionTemplate::TypedArgv { executable_id, .. } => {
                 Some(executable_id.clone())
             }
-            ActionTemplate::RawInsertOnly { .. } | ActionTemplate::Workflow { .. } => {
-                None
-            }
+            ActionTemplate::RawInsertOnly { .. }
+            | ActionTemplate::Workflow { .. }
+            | ActionTemplate::SshHost { .. } => None,
         })
         .collect::<BTreeSet<_>>();
     let alias_names = actions
@@ -1726,7 +1726,8 @@ pub fn collect_local_alias_observations(
                             Some(executable_id.as_str())
                         }
                         ActionTemplate::RawInsertOnly { .. }
-                        | ActionTemplate::Workflow { .. } => None,
+                        | ActionTemplate::Workflow { .. }
+                        | ActionTemplate::SshHost { .. } => None,
                     };
                     if let Some(executable_id) = executable_id {
                         completion_cache

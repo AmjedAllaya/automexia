@@ -364,7 +364,7 @@ def main() -> int:
         if arguments.prepare_sbom:
             if arguments.scan_root is None or arguments.copy_packages or arguments.include_sbom:
                 raise ReleaseManifestError("SBOM preparation requires scan-root and its own stage")
-            from public_distribution import DistributionError, prepare_public_sboms
+            from public_sbom import PublicSbomError, prepare_public_sboms
             manifest = build_release_manifest(arguments.output, arguments.output, arguments.version, arguments.commit)
             allowed = frozenset(["Cargo.lock", *["packages/" + entry["file"] for entry in manifest["artifacts"]]])
             from release_trust import add_vendor_sbom
@@ -372,7 +372,7 @@ def main() -> int:
             try:
                 prepare_public_sboms(arguments.source, arguments.output, arguments.scan_root,
                                      arguments.version, allowed_inputs=allowed)
-            except DistributionError as error:
+            except PublicSbomError as error:
                 raise ReleaseManifestError(str(error)) from error
             print("Prepared both semantically validated, privacy-checked public SBOMs")
             return 0

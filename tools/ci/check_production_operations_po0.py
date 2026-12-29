@@ -15,9 +15,10 @@ import re
 import sys
 
 from check_repository_aligned_docs import PUBLIC_FUTURE_PLANNING
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 PRIVATE_FIXTURE = Path("tests/fixtures/production-operations/po0-contract-v1.json")
 REQUIRED_DOCUMENTS = {

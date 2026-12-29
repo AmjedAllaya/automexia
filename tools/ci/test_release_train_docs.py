@@ -219,8 +219,8 @@ class ReleaseTrainRunbookTests(unittest.TestCase):
 
     def test_each_runbook_rule_is_enforced(self) -> None:
         text = read(RUNBOOK_PATH)
-        planned = "Status: Not implemented (planned, step 25)"
-        self.assertIn(planned, text)
+        # Any section that is still planned will do; sections become available step by step.
+        planned = re.search(r"Status: Not implemented \(planned, step [1-9][0-9]*\)", text).group(0)
         mutations = {
             "missing section": text.replace("## Roles", "## People", 1),
             "reordered sections": text.replace("## Calendar", "## Zebra", 1).replace(

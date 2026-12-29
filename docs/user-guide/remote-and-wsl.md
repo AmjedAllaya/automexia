@@ -6,6 +6,13 @@ Run remote clients in your shell. They manage command parsing, credentials,
 configuration, authentication, and networking. Automexia manages the local
 terminal, navigation, session exit, and cleanup.
 
+### Copy from a remote program
+
+tmux, Neovim and other programs on a remote host can put text on your clipboard
+after you turn on Settings > Terminal & Output > Let programs copy to the
+clipboard. It is off by default, and they can never read the clipboard. See
+[Terminal output permissions](../CONFIGURATION.md#terminal-output-permissions).
+
 ## WSL
 
 Windows Subsystem for Linux (WSL) runs Linux environments on Windows.

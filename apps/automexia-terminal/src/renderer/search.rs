@@ -13,7 +13,7 @@
 
 use crate::renderer::responsive::{Density, Viewport};
 use crate::renderer::ui_theme::{
-    BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW,
+    BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW_ALPHA,
 };
 use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
@@ -725,7 +725,7 @@ impl SearchOverlay {
                 layout.surface.y + 4.0,
                 layout.surface.width,
                 layout.surface.height,
-                POPOVER_SHADOW,
+                theme.shadow(POPOVER_SHADOW_ALPHA),
                 DEPTH_SHADOW,
                 surface_radius,
                 ORDER,

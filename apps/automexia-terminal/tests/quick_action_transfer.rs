@@ -138,6 +138,93 @@ fn digest_tampering_and_machine_paths_are_rejected() {
     );
 }
 
+fn ssh_shortcut(id: &str, host: Option<&str>) -> QuickAction {
+    QuickAction {
+        template: ActionTemplate::SshHost {
+            host: host.map(str::to_owned),
+            remote_command: Some("uptime".into()),
+        },
+        shells: vec![ShellKind::Bash, ShellKind::Powershell],
+        risk: RiskClass::Mutating,
+        ..action(id, WorkingDirectoryPolicy::Inherit)
+    }
+}
+
+/// A host is named by an identifier only this computer's SSH manager knows, so a
+/// shortcut to one is not shared unless the person asks for machine-specific
+/// actions. A shortcut that asks for its host each time works anywhere.
+#[test]
+fn shortcuts_to_a_saved_host_stay_here_and_shortcuts_that_ask_travel() {
+    let root = tempfile::tempdir().unwrap();
+    let source = service(root.path());
+    source
+        .replace(
+            0,
+            QuickActionDocument {
+                schema_version: QUICK_ACTION_SCHEMA_VERSION,
+                revision: 1,
+                actions: vec![
+                    ssh_shortcut("ssh.bound", Some("saved-profile-3f9a")),
+                    ssh_shortcut("ssh.asks", None),
+                ],
+            },
+        )
+        .unwrap();
+    let transfer = root.path().join("portable.toml");
+    let preview = export_to_path(&source.snapshot(), &transfer, false, false).unwrap();
+    assert_eq!(preview.exported_actions, 1);
+    assert_eq!(preview.excluded_saved_hosts, 1);
+    assert_eq!(preview.excluded_machine_paths, 0);
+    let written = fs::read_to_string(&transfer).unwrap();
+    assert!(written.contains("ssh.asks"));
+    assert!(!written.contains("saved-profile-3f9a"), "{written}");
+
+    // Asking for machine-specific actions brings the bound one along, and an
+    // import refuses it unless the person allows machine-specific actions too.
+    let everything = root.path().join("everything.toml");
+    let preview = export_to_path(&source.snapshot(), &everything, true, true).unwrap();
+    assert_eq!(preview.exported_actions, 2);
+    assert_eq!(preview.excluded_saved_hosts, 0);
+    let target_root = tempfile::tempdir().unwrap();
+    let target = service(target_root.path());
+    assert_eq!(
+        preview_import(&target.snapshot(), &everything, false).unwrap_err(),
+        TransferError::MachinePathDenied
+    );
+    let (_, preview) = preview_import(&target.snapshot(), &everything, true).unwrap();
+    assert!(!preview.portable);
+    let (_, preview) = preview_import(&target.snapshot(), &transfer, false).unwrap();
+    assert!(preview.portable);
+    assert_eq!(preview.imported_actions, 1);
+}
+
+#[test]
+fn an_imported_shortcut_with_a_malformed_host_is_rejected() {
+    let root = tempfile::tempdir().unwrap();
+    let source = service(root.path());
+    source
+        .replace(
+            0,
+            QuickActionDocument {
+                schema_version: QUICK_ACTION_SCHEMA_VERSION,
+                revision: 1,
+                actions: vec![ssh_shortcut("ssh.bound", Some("saved-profile-3f9a"))],
+            },
+        )
+        .unwrap();
+    let transfer = root.path().join("bound.toml");
+    export_to_path(&source.snapshot(), &transfer, true, true).unwrap();
+    // A file edited by hand to name something that is not a manager identifier
+    // is refused before it reaches the saved actions.
+    let text = fs::read_to_string(&transfer)
+        .unwrap()
+        .replace("saved-profile-3f9a", "-oProxyCommand=evil");
+    fs::write(&transfer, text).unwrap();
+    let target_root = tempfile::tempdir().unwrap();
+    let target = service(target_root.path());
+    assert!(preview_import(&target.snapshot(), &transfer, true).is_err());
+}
+
 #[test]
 fn persistent_store_rejects_session_workspace_capsule_and_builtin_scopes() {
     for scope in [

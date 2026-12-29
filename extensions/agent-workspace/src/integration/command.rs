@@ -35,7 +35,9 @@ use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
+use super::checkpoints::{run_checkpoint, CheckpointCommand};
 use super::facts::HostFacts;
+use super::past::{run_history, run_usage, HistoryArgs, UsageArgs};
 use super::setup::{run_setup, SetupArgs};
 use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
@@ -81,6 +83,12 @@ pub enum Action {
     Doctor(DoctorArgs),
     /// Give each agent task its own Git worktree and branch.
     Worktree(WorktreeCommand),
+    /// See and restore the copies of a project saved before each prompt.
+    Checkpoint(CheckpointCommand),
+    /// Read what agents did in earlier sessions.
+    History(HistoryArgs),
+    /// Show the tokens agents used, and the limits they recorded.
+    Usage(UsageArgs),
     /// Sign and check a managed policy that people cannot edit.
     Policy(PolicyCommand),
 }
@@ -290,6 +298,9 @@ fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
         Action::Audit(command) => run_audit(host, command),
         Action::Doctor(args) => run_doctor(host, args),
         Action::Worktree(command) => run_worktree(host, command),
+        Action::Checkpoint(command) => run_checkpoint(command),
+        Action::History(args) => run_history(host, args),
+        Action::Usage(args) => run_usage(args),
         Action::Policy(command) => run_policy(host, command),
     }
 }
@@ -497,11 +508,13 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let mut alerter = Alerter::new(interactive && !args.no_alerts);
     loop {
         if session.pump() {
-            needs_draw = true;
+            // A plan being read is not redrawn for news from elsewhere.
+            needs_draw |= !session.holds_still();
             active = true;
         }
         raise_alerts(&mut alerter, &session, &mut out);
-        if needs_draw || (interactive && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
+        let ticking = interactive && !session.holds_still();
+        if needs_draw || (ticking && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
             let frame = session.render((host.terminal_width)());
             if draw(&mut out, &frame, feedback.take().as_deref(), interactive).is_err() {
                 break;
@@ -1015,6 +1028,10 @@ mod tests {
             Action::Worktree(_)
         ));
         assert!(matches!(
+            action(&["checkpoint", "restore", "2", "--yes", "--repo", "app"]),
+            Action::Checkpoint(_)
+        ));
+        assert!(matches!(
             action(&["worktree", "remove", "x", "--force", "--delete-branch"]),
             Action::Worktree(_)
         ));
@@ -1262,6 +1279,8 @@ mod tests {
                     name: "Bash".into(),
                     command: Some("deploy --to production".into()),
                     paths: vec![],
+                    plan: None,
+                    echo: None,
                 }),
             },
         );

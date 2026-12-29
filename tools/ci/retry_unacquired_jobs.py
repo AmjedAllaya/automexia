@@ -13,6 +13,9 @@ jobs of the run. It re-runs only when all of these hold:
 * the workflow is on the reviewed allow-list and the run came from this
   repository (a fork run is never re-run automatically);
 * the run has finished as `failure` or `cancelled` and has attempts left;
+* a `CI` run is still for the commit its branch points at. Those runs share one
+  concurrency group per pull request, so re-running an older commit's run would
+  cancel the run for the newer commit;
 * every job that did not succeed or skip never ran a step, never received a
   runner, and carries the capacity annotation. A job that ran any step, failed an
   assertion, was cancelled by a newer push or was cancelled by a person is a real
@@ -34,6 +37,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 # Total attempts of one run, including the first. Two automatic re-runs at most.
 MAX_ATTEMPTS = 3
@@ -50,6 +54,9 @@ FIRST_ALPHA_WORKFLOW = ".github/workflows/first-alpha.yml"
 RELEASE_TRAIN_WORKFLOW = ".github/workflows/release-train.yml"
 ATTEMPT_BUDGETS = {CI_WORKFLOW: MAX_ATTEMPTS, FIRST_ALPHA_WORKFLOW: 5, RELEASE_TRAIN_WORKFLOW: MAX_ATTEMPTS}
 ALLOWED_WORKFLOW_PATHS = tuple(ATTEMPT_BUDGETS)
+# Workflows whose runs stand for a branch head. The release build and train work for
+# hours on a commit of the default branch, which moves on meanwhile, so they are not here.
+HEAD_BOUND_WORKFLOWS = frozenset({CI_WORKFLOW})
 # Jobs that only report on other jobs. When every real job passes or never got a runner,
 # one of these fails only because a job it waits for did not pass, so it is not a real
 # outcome of its own: a re-run recomputes it, and if it fails again that is a real failure
@@ -151,6 +158,7 @@ def decide(
     jobs_complete: bool,
     annotations_for: Callable[[dict[str, Any]], list[dict[str, Any]]],
     repository: str,
+    head_of: Callable[[str], str | None],
     max_attempts: int | None = None,
     allowed_paths: tuple[str, ...] = ALLOWED_WORKFLOW_PATHS,
 ) -> Decision:
@@ -190,8 +198,24 @@ def decide(
     if outside:
         names = ", ".join(sorted(str(job.get("name", "?")) for job in outside))
         return Decision(False, f"a job that is not retried automatically never received a runner ({names})")
+    if run.get("path") in HEAD_BOUND_WORKFLOWS:
+        branch, sha = run.get("head_branch"), run.get("head_sha")
+        if not isinstance(branch, str) or not branch or not isinstance(sha, str) or not sha:
+            return Decision(False, "the run's branch or commit is unreadable")
+        if head_of(branch) != sha:
+            return Decision(False, "the run's branch has moved on or is gone, and re-running it could cancel a newer run")
     names = sorted(str(job.get("name", "?")) for job in lost)
     return Decision(True, f"every failed job never received a runner (attempt {attempt} of {budget})", names)
+
+
+def branch_head(api: GitHubApi, repository: str, branch: str) -> str | None:
+    """The commit `branch` points at now, or None when there is no such branch."""
+    refs = api.get(f"repos/{repository}/git/matching-refs/heads/{quote(branch)}")
+    for ref in refs if isinstance(refs, list) else []:
+        # The listing matches by prefix, so take only the exact name.
+        if isinstance(ref, dict) and ref.get("ref") == f"refs/heads/{branch}":
+            return (ref.get("object") or {}).get("sha")
+    return None
 
 
 def inspect(api: GitHubApi, repository: str, run_id: str) -> tuple[dict[str, Any], Decision]:
@@ -208,7 +232,10 @@ def inspect(api: GitHubApi, repository: str, run_id: str) -> tuple[dict[str, Any
         result = api.get(f"repos/{repository}/check-runs/{job_id}/annotations?per_page={ANNOTATION_PAGE_SIZE}")
         return result if isinstance(result, list) else []
 
-    return run, decide(run, jobs, complete, annotations_for, repository)
+    def head_of(branch: str) -> str | None:
+        return branch_head(api, repository, branch)
+
+    return run, decide(run, jobs, complete, annotations_for, repository, head_of)
 
 
 def append_summary(text: str) -> None:

@@ -1,7 +1,7 @@
 use super::command_input::{visit_command_spans, CommandSpanKind};
 use super::responsive::{elide_end, Viewport};
 use super::text_fit::fit_end;
-use super::ui_theme::{color_u8, UiTheme, CARD_RADIUS, CONTROL_RADIUS, MODAL_SHADOW};
+use super::ui_theme::{color_u8, UiTheme, CARD_RADIUS, CONTROL_RADIUS};
 use rio_backend::crosswords::grid::row::PromptInputShell;
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 use smallvec::SmallVec;
@@ -213,6 +213,19 @@ impl Rect {
         x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
 
+    /// A dialog card with a hairline edge. The card shares the terminal's
+    /// background, so without one only the shadow separates them.
+    fn paint_card(self, sugarloaf: &mut Sugarloaf, theme: UiTheme, radius: f32) {
+        self.paint(sugarloaf, theme.border, radius);
+        Self {
+            x: self.x + 1.0,
+            y: self.y + 1.0,
+            width: (self.width - 2.0).max(0.0),
+            height: (self.height - 2.0).max(0.0),
+        }
+        .paint(sugarloaf, theme.background, (radius - 1.0).max(0.0));
+    }
+
     fn paint(self, sugarloaf: &mut Sugarloaf, color: [f32; 4], radius: f32) {
         sugarloaf.rounded_rect(
             None,
@@ -393,8 +406,8 @@ impl Layout {
             y: self.card.y + 8.0,
             ..self.card
         }
-        .paint(sugarloaf, MODAL_SHADOW, CARD_RADIUS);
-        self.card.paint(sugarloaf, theme.background, CARD_RADIUS);
+        .paint(sugarloaf, theme.modal_shadow(), CARD_RADIUS);
+        self.card.paint_card(sugarloaf, theme, CARD_RADIUS);
         let title = DrawOpts {
             font_size: if self.compact { 13.0 } else { 19.0 },
             color: color_u8(theme.text),

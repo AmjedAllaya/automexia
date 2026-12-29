@@ -4,7 +4,7 @@ use super::*;
 use automexia_command_productivity::actions::{
     ActionTemplate, WorkflowEffect, WorkflowObservation, WorkflowRun,
 };
-use automexia_ui_model::quick_actions::QuickActionControl as Control;
+use automexia_ui_model::quick_actions::{risk_label, QuickActionControl as Control};
 use rio_backend::crosswords::command_actions::WorkflowPrompt;
 
 pub(super) struct ActiveWorkflow {
@@ -37,25 +37,25 @@ impl Screen<'_> {
                 format!("inspect-workflow:{i}"),
                 format!("{}. {}", i + 1, step.command),
                 format!(
-                    "{:?} · {:?} · {}s · Enter: full command",
-                    step.shell, step.completion, step.timeout_seconds
+                    "{} · {}s limit",
+                    editor::shell_label(step.shell),
+                    step.timeout_seconds
                 ),
             ));
         }
-        controls.push(Control::new(
-            "run-workflow",
-            if self.action_surface.state.confirmation_armed {
-                "Confirm Run workflow"
-            } else {
-                "Run workflow"
-            },
-            format!("{:?} · Automatic steps", action.risk),
-        ));
-        controls.push(Control::new(
-            "manage",
-            "Edit / duplicate saved workflows",
-            "",
-        ));
+        controls.push(
+            Control::new(
+                "run-workflow",
+                if self.action_surface.state.confirmation_armed {
+                    "Confirm Run workflow"
+                } else {
+                    "Run workflow"
+                },
+                format!("{} · automatic", risk_label(risk(action.risk))),
+            )
+            .primary(),
+        );
+        controls.push(Control::new("manage", "Edit or delete actions", ""));
         self.renderer
             .command_palette
             .enter_action_page(format!("Review: {}", action.display_name), controls);
@@ -327,7 +327,7 @@ impl Screen<'_> {
                         "No workflow is running",
                         "Choose a saved workflow to review and run",
                     ),
-                    Control::new("manage", "Manage Quick Actions", ""),
+                    Control::new("manage", "Edit or delete actions", ""),
                 ],
             );
             return;
@@ -363,7 +363,8 @@ impl Screen<'_> {
                     "cancel-workflow",
                     "Cancel remaining steps",
                     "Current command stays under your control",
-                ),
+                )
+                .danger(),
             ]);
         }
         self.renderer

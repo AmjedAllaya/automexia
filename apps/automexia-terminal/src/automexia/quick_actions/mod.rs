@@ -17,6 +17,8 @@ mod providers;
 mod refresh;
 pub(crate) mod secure_fs;
 mod service;
+#[cfg(not(target_arch = "wasm32"))]
+mod ssh_hosts;
 mod store;
 mod transfer;
 mod worker;
@@ -55,6 +57,8 @@ pub use refresh::{
     WatchErrorCode, MAX_WATCH_EVENTS_PER_POLL, WATCH_EVENT_CAPACITY,
 };
 pub use service::{QuickActionService, RefreshOutcome, ServiceStatus};
+#[cfg(not(target_arch = "wasm32"))]
+pub use ssh_hosts::{HostLookup, HostStanding, ReadyHost, SavedHost, SshHosts};
 pub use store::{
     BulkChange, LoadOrigin, LoadResult, QuickActionSnapshot, QuickActionStore,
     StoreError, StoreErrorCode, ACTIONS_FILE_NAME, LOCK_FILE_NAME,

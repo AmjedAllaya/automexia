@@ -148,16 +148,6 @@ class RepositoryProtectionTests(unittest.TestCase):
             "s2-assurance.yml", PROTECTION.EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS
         )
 
-    def test_linux_early_access_is_registered_without_claiming_default_branch_evidence(self) -> None:
-        self.assertEqual(
-            PROTECTION.EXPECTED_WORKFLOWS["linux-early-access.yml"],
-            "Linux Early Access release",
-        )
-        self.assertNotIn(
-            "linux-early-access.yml",
-            PROTECTION.EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS,
-        )
-
     def test_action_policy_requires_sha_pinning_and_an_exact_allowlist(self) -> None:
         for field, value in (
             ("full_length_sha_required", False),
@@ -197,7 +187,8 @@ class RepositoryProtectionTests(unittest.TestCase):
         # so the contract lists them as not adopted rather than as paid.
         self.assertEqual(self.policy["paid_github_features_not_used"], ["larger hosted runners"])
         not_adopted = self.policy["public_repository_features_not_adopted"]
-        self.assertIn("ruleset enforcement", not_adopted)
+        # The ruleset for main is active; see .github/rulesets/main.json.
+        self.assertNotIn("ruleset enforcement", not_adopted)
         self.assertIn("protected-environment reviewers", not_adopted)
         self.assertFalse(
             any("private" in item for item in [*not_adopted, *self.policy["paid_github_features_not_used"]])

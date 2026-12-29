@@ -1,27 +1,53 @@
 name: Bug report
-description: Report a reproducible Automexia defect.
+description: Something does not work the way you expected.
 title: 'fix: '
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Short answers are fine, and "not sure" is a
+        valid answer. Please leave out passwords, tokens, real host names and
+        private terminal history. For a security problem, use the private
+        security form instead of this one.
   - type: textarea
     attributes:
-      label: Description
-      description: What happened, and what did you expect?
+      label: What happened, and what did you expect?
+      placeholder: I split a pane and the new one stayed blank. I expected a shell prompt.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open Automexia.
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Your system
+      options:
+        - Windows
+        - Windows with WSL
+        - Linux (X11)
+        - Linux (Wayland)
+        - Linux (not sure which)
+        - macOS
+        - BSD or other
     validations:
       required: true
   - type: input
     attributes:
-      label: Version
-      placeholder: automexia 0.4.0
+      label: Automexia version
+      description: Run `automexia --version`, or say that you built it from source.
     validations:
       required: true
+  - type: input
+    attributes:
+      label: Shell
+      placeholder: PowerShell, Command Prompt, Bash, Zsh or Fish
   - type: textarea
     attributes:
-      label: Environment and reproduction
-      description: OS, display server, GPU, shell, steps, and sanitized config.
-    validations:
-      required: true
-  - type: textarea
-    attributes:
-      label: Logs
-      description: Remove secrets before attaching logs.
+      label: Screenshots, logs or configuration
+      description: Optional. Remove anything private first.

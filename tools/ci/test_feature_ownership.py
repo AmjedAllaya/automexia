@@ -8,9 +8,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 SPEC = importlib.util.spec_from_file_location(
     "check_feature_ownership", ROOT / "tools/ci/check_feature_ownership.py"
 )

@@ -1,8 +1,9 @@
 use automexia_command_productivity::actions::{
-    check_value_for_shell, expand_for_shell, ActionIndex, ActionLayer, ActionProvenance,
-    ActionScope, ActionTemplate, ArgumentToken, ColumnBinding, ExecutionMode,
-    LayerIdentity, Placeholder, PlaceholderBindings, QuickAction, QuickActionDocument,
-    RiskClass, SearchContext, ShellKind, TableRowBinding,
+    check_value_for_shell, expand_for_shell, expand_ssh_host, is_ssh_host_id,
+    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionTemplate,
+    ArgumentToken, ColumnBinding, ExecutionMode, LayerIdentity, Placeholder,
+    PlaceholderBindings, QuickAction, QuickActionDocument, ResolvedSshHost, RiskClass,
+    SearchContext, ShellKind, TableRowBinding,
 };
 use automexia_extension_api::{compact_label, compact_middle};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
@@ -160,6 +161,52 @@ fn quick_action_search_and_expansion(criterion: &mut Criterion) {
         bencher.iter(|| {
             check_value_for_shell(ShellKind::Bash, black_box(typed.as_str()))
                 .expect("a plain value must be accepted")
+        })
+    });
+}
+
+/// Using an SSH shortcut: the manager's prepared command plus the longest sensible
+/// command on the host, quoted for the shell, and the identifier check made when a
+/// shortcut is saved or imported. Runs when a shortcut is opened for review.
+fn quick_action_ssh_shortcut(criterion: &mut Criterion) {
+    let action = QuickAction {
+        id: "benchmark.ssh".into(),
+        display_name: "SSH benchmark".into(),
+        description: String::new(),
+        tags: Vec::new(),
+        scope: ActionScope::GlobalUser,
+        shells: vec![ShellKind::Bash],
+        template: ActionTemplate::SshHost {
+            host: Some("saved-profile-3f9a6c0be0a1d5c4".into()),
+            remote_command: Some(
+                "cd /var/log && tail -n 200 it's.log | grep -i 'error 项目' ; echo done"
+                    .repeat(8),
+            ),
+        },
+        placeholders: Vec::new(),
+        working_directory_policy: Default::default(),
+        risk: RiskClass::Mutating,
+        execution: ExecutionMode::Insert,
+        provenance: ActionProvenance::User,
+        enabled: true,
+        alias_projection: None,
+        table_row: None,
+    };
+    let host = ResolvedSshHost {
+        display_name: "web-01".into(),
+        command: "ssh \"-oIgnoreUnknown=UseKeychain\" -oStrictHostKeyChecking=ask -l deploy -p 2222 web-01.example.test".into(),
+    };
+    criterion.bench_function("quick_action_expand_ssh_host", |bencher| {
+        bencher.iter(|| {
+            black_box(
+                expand_ssh_host(black_box(&action), ShellKind::Bash, black_box(&host))
+                    .expect("benchmark expansion must remain valid"),
+            )
+        })
+    });
+    criterion.bench_function("quick_action_ssh_host_id_check", |bencher| {
+        bencher.iter(|| {
+            black_box(is_ssh_host_id(black_box("saved-profile-3f9a6c0be0a1d5c4")))
         })
     });
 }
@@ -648,6 +695,7 @@ criterion_group!(
     benches,
     quick_action_parsing,
     quick_action_search_and_expansion,
+    quick_action_ssh_shortcut,
     quick_action_table_rows,
     quick_action_table_search,
     bounded_search_scoring,

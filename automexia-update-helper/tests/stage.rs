@@ -4,6 +4,7 @@ mod common;
 
 use std::io;
 
+use automexia_update::notes::parse_kept;
 use automexia_update::protocol::{Failure, StageResult};
 use automexia_update::Version;
 use automexia_update_helper::{stage, FetchError};
@@ -27,7 +28,7 @@ fn staged() -> StageResult {
     }
 }
 
-fn expected() -> Vec<(String, Vec<u8>)> {
+fn expected_download() -> Vec<(String, Vec<u8>)> {
     vec![(TARBALL.to_owned(), TARBALL_BYTES.to_vec())]
 }
 
@@ -45,7 +46,7 @@ fn downloads(memory: &Memory) -> usize {
 fn the_package_for_this_installation_is_downloaded_and_kept() {
     let (memory, copy) = (release(), Installed::with(LINUX));
     assert_eq!(run(&memory, &copy), staged());
-    assert_eq!(copy.kept(), expected());
+    assert_eq!(copy.kept(), expected_download());
     assert_eq!(downloads(&memory), 1);
     // The signed files are kept with it, so it can be verified again offline.
     let proof = copy.proof.borrow().clone().unwrap();
@@ -77,7 +78,7 @@ fn a_changed_or_partial_earlier_download_is_replaced() {
     for earlier in [&altered[..], &TARBALL_BYTES[..10], &longer] {
         let (memory, copy) = (release(), Installed::holding(LINUX, TARBALL, earlier));
         assert_eq!(run(&memory, &copy), staged());
-        assert_eq!(copy.kept(), expected());
+        assert_eq!(copy.kept(), expected_download());
         assert_eq!(downloads(&memory), 1);
     }
 }
@@ -164,4 +165,54 @@ fn storage_and_network_problems_are_told_apart() {
     let copy = Installed::with(LINUX);
     assert_eq!(run(&offline, &copy), failed(Failure::Unreachable));
     assert!(copy.kept().is_empty());
+}
+
+fn kept_versions(copy: &Installed) -> Vec<String> {
+    let notes = copy.notes.borrow().clone().unwrap();
+    parse_kept(&notes)
+        .unwrap()
+        .iter()
+        .map(|notes| notes.version().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn the_notes_of_every_release_being_crossed_are_kept() {
+    let (memory, copy) = (two_releases(), Installed::with(LINUX));
+    let installed = Version::parse("1.2.1-alpha").unwrap();
+    assert_eq!(stage(&memory, &copy, installed, KEYS).result, staged());
+    assert_eq!(kept_versions(&copy), ["1.2.3-alpha", "1.2.2-alpha"]);
+
+    // A release that was already passed is not shown again.
+    let (memory, copy) = (two_releases(), Installed::with(LINUX));
+    assert_eq!(run(&memory, &copy), staged());
+    assert_eq!(kept_versions(&copy), ["1.2.3-alpha"]);
+}
+
+#[test]
+fn unreadable_notes_never_stop_an_update() {
+    let installed = Version::parse("1.2.1-alpha").unwrap();
+    let altered = [NOTES, b" "].concat();
+    for newest in [None, Some(&altered[..])] {
+        let (mut memory, copy) = (two_releases(), Installed::with(LINUX));
+        match newest {
+            Some(bytes) => memory.serve(&url("update-info.json"), bytes),
+            None => memory.fail("update-info.json", FetchError::Unreachable),
+        }
+        assert_eq!(stage(&memory, &copy, installed, KEYS).result, staged());
+        let expected: &[&str] = match newest {
+            // Only the unsigned file is left out.
+            Some(_) => &["1.2.2-alpha"],
+            None => &[],
+        };
+        assert_eq!(kept_versions(&copy), expected);
+        assert_eq!(copy.kept(), expected_download());
+    }
+
+    let copy = Installed {
+        notes_error: true,
+        ..Installed::with(LINUX)
+    };
+    assert_eq!(run(&release(), &copy), staged());
+    assert_eq!(copy.kept(), expected_download());
 }

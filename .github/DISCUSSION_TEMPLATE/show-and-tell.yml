@@ -1,0 +1,7 @@
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to show?
+      description: A theme, a workflow, a Quick Action or your setup. Remove private details from screenshots first.
+    validations:
+      required: true

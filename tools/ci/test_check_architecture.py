@@ -210,6 +210,32 @@ class ProductReferenceTests(unittest.TestCase):
         self.assertIn("ghost, which is not an engine crate", failures[0])
 
 
+class DuplicateCrateTests(unittest.TestCase):
+    def lockfile(self, *packages: tuple[str, str]) -> Path:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        write(root / "Cargo.lock", "".join(
+            f'[[package]]\nname = "{name}"\nversion = "{version}"\n' for name, version in packages
+        ))
+        return root
+
+    def test_only_a_name_with_two_versions_is_counted(self) -> None:
+        root = self.lockfile(("one", "1.0.0"), ("two", "1.0.0"), ("two", "2.0.0"))
+        self.assertEqual(architecture.duplicated_crates(root), ["two"])
+        self.assertEqual(architecture.duplicated_crates(root / "absent"), [])
+
+    def test_more_duplicates_than_recorded_fail_and_fewer_notice(self) -> None:
+        rules = {"lockfile": {"duplicated_crates": 1}}
+        self.assertEqual(architecture.check_duplicates(rules, ["a"]), ([], []))
+        failures, notices = architecture.check_duplicates(rules, ["a", "b"])
+        self.assertIn("2 crates in more than one version, over the 1", failures[0])
+        self.assertEqual(notices, [])
+        failures, notices = architecture.check_duplicates(rules, [])
+        self.assertEqual(failures, [])
+        self.assertIn("below the recorded 1", notices[0])
+
+
 class RepositoryTests(unittest.TestCase):
     def test_the_repository_follows_its_rules(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):

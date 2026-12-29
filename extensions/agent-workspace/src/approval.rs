@@ -34,6 +34,9 @@ pub struct ApprovalFields {
     pub tool: String,
     pub command: Option<String>,
     pub paths: Vec<String>,
+    /// A proposed plan, for the person to read before answering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     pub cwd: Option<String>,
     pub risk: Risk,
     pub risk_reason: Option<String>,
@@ -222,6 +225,7 @@ mod tests {
             tool: "Bash".into(),
             command: Some("ls".into()),
             paths: Vec::new(),
+            plan: None,
             cwd: None,
             risk,
             risk_reason: None,

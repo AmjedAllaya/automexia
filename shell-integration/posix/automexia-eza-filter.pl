@@ -14,21 +14,21 @@ use warnings;
 use utf8;
 
 my @folder_roles = (
-    [ qr/^\.?(?:secret|secrets|private|credentials?|keys?|vault|certs?|certificates?)$/i, 0xF0250, '255;92;122' ],
-    [ qr/^\.?(?:config|configs|configuration|settings|etc|profiles?)$/i,                 0xF107F, '255;176;32' ],
-    [ qr/^\.?(?:logs?|logfiles?|traces?|telemetry)$/i,                                 0xF0C82, '242;201;76' ],
-    [ qr/^(?:apps?|src|source|lib|libs|librio(?:-wasm)?|rio-.+|corcovado|sugarloaf|teletypewriter)$/i, 0xF19F6, '80;213;255' ],
-    [ qr/^(?:docs?|documentation|guides?|wiki|examples?)$/i,                            0xF10B7, '96;211;148' ],
-    [ qr/^(?:tests?|specs?|__tests__|fixtures?|mocks?|fuzz|benches?|benchmarks?)$/i,      0xF197E, '220;120;255' ],
-    [ qr/^(?:target|build|dist|out|output|release|debug|artifacts?|coverage|changes)$/i,  0xF0D0B, '244;111;97' ],
-    [ qr/^(?:assets?|public|static|media|images?|icons?|fonts?|resources?)$/i,            0xF024F, '244;114;182' ],
-    [ qr/^\.?(?:cargo|node_modules|vendor|vendors|packages?|deps?|dependencies)$/i,      0xF0253, '167;139;250' ],
-    [ qr/^\.?(?:git|github|gitlab)$/i,                                                   0xE5FB, '220;120;255' ],
-    [ qr/^(?:bin|scripts?|tools?|shell-integration|ci)$/i,                               0xF19FC, '45;212;191' ],
-    [ qr/^(?:data|db|database|storage|migrations?|schemas?)$/i,                          0xF12E3, '129;140;248' ],
-    [ qr/^\.?(?:cache|tmp|temp|sessions?|backups?)$/i,                                  0xF0ABA, '148;163;184' ],
-    [ qr/^(?:infra|infrastructure|terraform|k8s|kubernetes|helm|docker|cloud)$/i,          0xF0870, '36;150;237' ],
-    [ qr/^(?:packaging|package)$/i,                                                       0xF06EB, '255;176;32' ],
+    [ qr/^\.?(?:secret|secrets|private|credentials?|keys?|vault|certs?|certificates?)$/i, 0xF0250, '31' ],
+    [ qr/^\.?(?:config|configs|configuration|settings|etc|profiles?)$/i,                 0xF107F, '33' ],
+    [ qr/^\.?(?:logs?|logfiles?|traces?|telemetry)$/i,                                 0xF0C82, '93' ],
+    [ qr/^(?:apps?|src|source|lib|libs|librio(?:-wasm)?|rio-.+|corcovado|sugarloaf|teletypewriter)$/i, 0xF19F6, '36' ],
+    [ qr/^(?:docs?|documentation|guides?|wiki|examples?)$/i,                            0xF10B7, '32' ],
+    [ qr/^(?:tests?|specs?|__tests__|fixtures?|mocks?|fuzz|benches?|benchmarks?)$/i,      0xF197E, '35' ],
+    [ qr/^(?:target|build|dist|out|output|release|debug|artifacts?|coverage|changes)$/i,  0xF0D0B, '91' ],
+    [ qr/^(?:assets?|public|static|media|images?|icons?|fonts?|resources?)$/i,            0xF024F, '95' ],
+    [ qr/^\.?(?:cargo|node_modules|vendor|vendors|packages?|deps?|dependencies)$/i,      0xF0253, '94' ],
+    [ qr/^\.?(?:git|github|gitlab)$/i,                                                   0xE5FB, '35' ],
+    [ qr/^(?:bin|scripts?|tools?|shell-integration|ci)$/i,                               0xF19FC, '96' ],
+    [ qr/^(?:data|db|database|storage|migrations?|schemas?)$/i,                          0xF12E3, '34' ],
+    [ qr/^\.?(?:cache|tmp|temp|sessions?|backups?)$/i,                                  0xF0ABA, '90' ],
+    [ qr/^(?:infra|infrastructure|terraform|k8s|kubernetes|helm|docker|cloud)$/i,          0xF0870, '94' ],
+    [ qr/^(?:packaging|package)$/i,                                                       0xF06EB, '33' ],
 );
 
 my $csi = qr/\e\[[0-9;]*m/;
@@ -47,7 +47,7 @@ while (my $line = <STDIN>) {
         my $name = $1;
         my ($role) = grep { $name =~ $_->[0] } @folder_roles;
         if ($role) {
-            "\e[38;2;$role->[2]m" . chr($role->[1]) . " \e[1m" . $name;
+            "\e[$role->[2]m" . chr($role->[1]) . " \e[1m" . $name;
         } else {
             $original;
         }

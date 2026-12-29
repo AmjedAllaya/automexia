@@ -333,6 +333,30 @@ class HttpTransportTests(unittest.TestCase):
             transport.get(f"/repos/{REPOSITORY}")
 
 
+class SplitPageTests(unittest.TestCase):
+    ITEMS = list(range(230))
+
+    def read(self, page: int, size: int, limit: int) -> list:
+        """`page` of ITEMS when a reply holds at most `limit` of them."""
+        def fetch(number: int, per_page: int) -> list:
+            batch = self.ITEMS[(number - 1) * per_page: number * per_page]
+            if len(batch) > limit:
+                raise AUDIT.ResponseTooLarge("too large")
+            return batch
+
+        return AUDIT.whole_page(fetch, page, size)
+
+    def test_a_split_page_holds_the_same_items_as_the_whole_one(self) -> None:
+        for limit in (100, 60, 25, 7, 1):
+            for page in (1, 2, 3, 4):
+                with self.subTest(limit=limit, page=page):
+                    self.assertEqual(self.read(page, 100, limit), self.ITEMS[(page - 1) * 100: page * 100])
+
+    def test_one_item_that_is_too_large_on_its_own_still_fails(self) -> None:
+        with self.assertRaises(AUDIT.ResponseTooLarge):
+            self.read(1, 100, 0)
+
+
 class CertificateFailureTests(unittest.TestCase):
     """A Python without root certificates must say how to fix it, with checking left on."""
 

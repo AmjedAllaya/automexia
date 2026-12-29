@@ -19,6 +19,7 @@ import yaml
 
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
+from source_map import SourceTree, validate as validate_source_map
 from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
 from release_notes import check_all as check_release_notes
 
@@ -63,6 +64,7 @@ from check_provider_quick_actions_cp4 import (
 )
 from check_dependabot_pins import validate as validate_dependabot_pins
 from check_workspace_lints import validate as validate_workspace_lints
+from check_dead_code import validate as validate_dead_code
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -77,6 +79,7 @@ from check_production_operations_po0 import (
 )
 from check_repository_aligned_docs import validate as validate_repository_aligned_docs
 from check_platform_coverage import validate_repository_workflows
+from quality_metrics import validate as validate_quality_ratchets
 from rust_toolchain import validate_policy as validate_rust_toolchain_policy
 from repository_protection import validate_repository as validate_repository_protection
 from release_trust import load_policy as validate_release_trust_policy
@@ -87,7 +90,7 @@ from stable_release import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 EXCLUDED_PARTS = {
     ".git",
     ".cargo-packager",
@@ -296,6 +299,7 @@ def validate() -> None:
     counts: dict[str, int] = {}
     validate_source_layout()
     counts["source layout"] = 1
+    counts["recorded source moves"] = validate_source_map(ROOT)
 
     toml_files = files_with_suffixes(".toml") + [ROOT / "Cargo.lock"]
     for path in toml_files:
@@ -427,6 +431,7 @@ def validate() -> None:
     counts["provider Quick Actions M13/CP4"] = provider_cp4_counts["tests"]
 
     counts["workspace lint opt-ins"] = validate_workspace_lints()
+    counts["explained dead-code allowances"] = validate_dead_code()
 
     alias_spec_counts = validate_devops_alias_spec()
     counts["planned CP2/CP3 alias assurance"] = alias_spec_counts[
@@ -437,6 +442,8 @@ def validate() -> None:
 
     validate_brand_assets()
     counts["brand assets"] = 1
+
+    counts["ratcheted code-health measures"] = validate_quality_ratchets()
 
     rendered = ", ".join(f"{kind}={count}" for kind, count in counts.items())
     print(f"PASS: repository structured formats are valid ({rendered})")

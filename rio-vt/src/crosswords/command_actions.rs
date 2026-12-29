@@ -726,6 +726,25 @@ impl<U: EventListener> Crosswords<U> {
         }
     }
 
+    /// The exit status the shell reported for a command, when it did.
+    pub fn command_exit_code(
+        &self,
+        handle: CommandHandle,
+    ) -> Result<Option<i32>, CommandActionError> {
+        let ranges = self.command_ranges(handle)?;
+        Ok(self.grid[ranges.prompt.row]
+            .semantic_command_result
+            .and_then(|result| result.exit_code))
+    }
+
+    /// Whether an integrated shell is waiting at its own prompt, so no other
+    /// program is reading what is typed.
+    pub fn at_shell_prompt(&self) -> bool {
+        self.active_semantic_prompt
+            .as_ref()
+            .is_some_and(|active| active.phase == ActivePromptPhase::Input)
+    }
+
     pub fn command_text_for_reinsert(
         &self,
         handle: CommandHandle,

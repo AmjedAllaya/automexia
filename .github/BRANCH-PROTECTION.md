@@ -8,15 +8,14 @@ The source repository is public. The machine-readable local policy is
 On a public repository, GitHub Free offers rulesets, classic branch protection,
 environments with required reviewers, artifact attestations, dependency review,
 code scanning, secret scanning and push protection at no cost. Being available
-is not being enforced. The audit of 2026-12-20 found no ruleset, no classic
-branch protection and no tag rule on GitHub, so nothing in this guide is
-server-enforced yet. The contract lists these controls under
-`public_repository_features_not_adopted`; each one leaves that list in the
-change that adopts it. Server-side rules for `main`, `v*` tags and train
-branches are planned (release-train step 34).
+is not being enforced. A ruleset for `main` was turned on on 2026-12-22 (see
+[below](#ruleset-for-main)); there is no tag rule yet. The contract lists the
+controls still missing under `public_repository_features_not_adopted`; each one
+leaves that list in the change that adopts it. Server-side rules for `v*` tags
+and train branches are planned (release-train step 34).
 
-Until those rules exist, keep repository write and admin access limited to
-people who are trusted with release authority.
+Review approvals are not server-enforced, so keep repository write and admin
+access limited to people who are trusted with release authority.
 
 The release ceremony the repository enforces through its own workflows is:
 
@@ -28,12 +27,44 @@ The workflow verifies current-main identity, same-repository origin, stable SemV
 
 Pull requests also run the repository-owned `Pull request policy` check, which counts exact-head independent approvals for protected paths. It reports by default and blocks only when the repository variable `AUTOMEXIA_PROTECTED_PATH_REVIEW` is `enforce`; see [CI assurance](../docs/CI-ASSURANCE.md#pull-request-policy). Until a ruleset requires it, the check can be changed by someone with write access, so it records the rule but does not replace the access limits above.
 
-The separate `release/linux/X.Y.Z` lane uses the owner-only policy accepted in
-[ADR 0040](../docs/adr/0040-owner-authorized-linux-releases.md). The pinned human
-owner must author, merge, trigger and rerun publication, with a same-repository
-merged PR and exact current-main identity. It does not require a second person.
-The public binary archive retains its existing branch and immutable-tag rules;
-release publication does not modify its protected metadata branch.
+The separate `release/linux/X.Y.Z` lane and its external publisher have been
+removed. The public binary archive keeps its existing branch and immutable-tag
+rules, and no current workflow writes to it.
+
+## Release train settings
+
+These are set under the repository's Settings, Secrets and variables, Actions.
+None of them is needed for pull requests to run.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `AUTOMEXIA_RELEASE_TRAIN` | variable | `plan-only` or `on` lets the schedule run; anything else leaves the train silent |
+| `AUTOMEXIA_TRAIN_SKIP` | variable | ISO weeks to skip, or `off` to pause |
+| `AUTOMEXIA_TRAIN_DEEP` | variable | `off` stops the Thursday deep assurance start |
+| `AUTOMEXIA_UPGRADE_GATE` | variable | `block` makes a failed upgrade check stop a release |
+| `AUTOMEXIA_FREEZE_MODE` | variable | `off`, `report` (the default) or `enforce` |
+| `AUTOMEXIA_FREEZE_PIPELINE_START`, `AUTOMEXIA_FREEZE_CUT`, `AUTOMEXIA_FREEZE_DEADLINE` | variables | The freeze windows, each a weekday and a UTC time |
+| `AUTOMEXIA_RELEASE_APP_CLIENT_ID` | variable | The release bot App |
+| `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` | secret of the `release-prepare` environment | The release bot's key; limit the environment to `main` |
+| `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` | secret | Signs the release checksums; rehearsals never read it |
+
+The train's labels are listed in [`release-labels.json`](release-labels.json) and
+created by the train. The [runbook](../docs/RELEASE-TRAIN.md) says when each of
+these is used.
+
+## Ruleset for `main`
+
+[`rulesets/main.json`](rulesets/main.json) is the ruleset of the default
+branch, active since 2026-12-22. GitHub itself refuses a merge unless every
+required check passed on a branch that is up to date with `main`, allows only
+squash merges through a pull request, and blocks force pushes and deletion.
+Nobody is on its bypass list.
+
+The file records the live setting; changing it changes nothing on GitHub. To
+apply a change or restore the ruleset, an administrator imports the file under
+**Settings → Rules → Rulesets → New ruleset → Import a ruleset**, then runs the
+audit below. To switch it off, set the ruleset's enforcement to **Disabled**. It
+does not cover `v*` tags or train branches, which stay planned.
 
 ## Re-running the audit
 

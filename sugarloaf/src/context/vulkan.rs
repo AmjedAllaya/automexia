@@ -5,10 +5,11 @@
 //! per-frame synchronisation primitives. No wgpu involvement.
 //!
 //! Targets Vulkan 1.3 so we can reach for `VK_KHR_dynamic_rendering` (core
-//! in 1.3) later without changing device creation. Anyone on a driver
-//! older than early-2022 will fail at `create_instance` with
-//! `ERROR_INCOMPATIBLE_DRIVER` — same class of failure as an ancient GPU
-//! on the Metal path.
+//! in 1.3) later without changing device creation. Plenty of machines can't
+//! offer that (no loader, no driver, a driver older than early-2022, most
+//! virtual machines and remote sessions), so [`VulkanContext::new`] reports
+//! why instead of panicking and `context::Context` falls back to the CPU
+//! renderer.
 //!
 //! Surface creation dispatches on `raw-window-handle` variants inline
 //! rather than pulling in `ash-window` — that crate is not in Debian and
@@ -25,6 +26,74 @@ use raw_window_handle::{
 };
 use std::ffi::{c_char, CStr};
 use std::sync::Arc;
+
+/// Why the native Vulkan renderer could not start.
+#[derive(Debug)]
+pub enum VulkanInitError {
+    /// `libvulkan` is not installed or cannot be loaded.
+    Loader(ash::LoadingError),
+    /// No GPU offers Vulkan 1.3 and can present to this window.
+    NoSuitableDevice,
+    /// The window handle has no matching Vulkan surface type.
+    UnsupportedWindow,
+    /// A Vulkan call failed. A missing driver reports here.
+    Call {
+        name: &'static str,
+        result: vk::Result,
+    },
+}
+
+impl std::fmt::Display for VulkanInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Loader(error) => write!(f, "no usable Vulkan loader: {error}"),
+            Self::NoSuitableDevice => {
+                f.write_str("no GPU offers Vulkan 1.3 for this window")
+            }
+            Self::UnsupportedWindow => {
+                f.write_str("this window system has no supported Vulkan surface")
+            }
+            Self::Call { name, result } => write!(f, "{name} failed: {result:?}"),
+        }
+    }
+}
+
+impl std::error::Error for VulkanInitError {}
+
+/// Names the Vulkan entry point a startup failure came from.
+trait AtCall<T> {
+    fn at(self, name: &'static str) -> Result<T, VulkanInitError>;
+}
+
+impl<T> AtCall<T> for Result<T, vk::Result> {
+    fn at(self, name: &'static str) -> Result<T, VulkanInitError> {
+        self.map_err(|result| VulkanInitError::Call { name, result })
+    }
+}
+
+/// Destroys, newest first, whatever a failed initialisation had already
+/// created, so the window is free for the CPU renderer. [`Rollback::keep`]
+/// hands ownership to the finished context instead.
+#[derive(Default)]
+struct Rollback<'a>(Vec<Box<dyn FnOnce() + 'a>>);
+
+impl<'a> Rollback<'a> {
+    fn push(&mut self, undo: impl FnOnce() + 'a) {
+        self.0.push(Box::new(undo));
+    }
+
+    fn keep(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for Rollback<'_> {
+    fn drop(&mut self) {
+        while let Some(undo) = self.0.pop() {
+            undo();
+        }
+    }
+}
 
 /// Reference-counted owner of the raw Vulkan handles whose destruction
 /// must be sequenced last. Held as `Arc<VkShared>` by every struct
@@ -210,35 +279,50 @@ impl VulkanContext {
         self.composite_alpha == CompositeAlphaFlagsKHR::PRE_MULTIPLIED
     }
 
-    pub fn new(sugarloaf_window: SugarloafWindow) -> Self {
+    /// Fails, leaving the window untouched, on any machine that cannot run
+    /// this backend.
+    pub fn new(sugarloaf_window: &SugarloafWindow) -> Result<Self, VulkanInitError> {
         let size = sugarloaf_window.size;
         let scale = sugarloaf_window.scale;
 
-        // Loading the loader itself can fail if libvulkan.so is missing —
-        // which is the expected failure on a machine without a Vulkan
-        // driver installed. We let the panic propagate: the caller is
-        // `Context::new` and the backend selection happened upstream, so
-        // there's no graceful degradation path here (the WGPU/CPU
-        // backends live behind different enum variants).
-        let entry =
-            unsafe { Entry::load() }.expect("failed to load Vulkan loader (libvulkan)");
+        // Declaration order matters on failure: locals drop newest first, so
+        // the debug messenger goes before the instance it belongs to and the
+        // loader is unloaded last.
+        let entry = unsafe { Entry::load() }.map_err(VulkanInitError::Loader)?;
+        let mut rollback = Rollback::default();
 
         let validation_requested = validation_requested();
-        let instance = create_instance(&entry, &sugarloaf_window, validation_requested);
+        let instance = create_instance(&entry, sugarloaf_window, validation_requested)?;
+        rollback.push({
+            let instance = instance.clone();
+            move || unsafe { instance.destroy_instance(None) }
+        });
         let _debug_messenger = if validation_requested {
             create_debug_messenger(&entry, &instance)
         } else {
             None
         };
         let surface_loader = khr::surface::Instance::new(&entry, &instance);
-        let surface = create_surface(&entry, &instance, &sugarloaf_window);
+        let surface = create_surface(&entry, &instance, sugarloaf_window)?;
+        rollback.push({
+            let surface_loader = surface_loader.clone();
+            move || unsafe { surface_loader.destroy_surface(surface, None) }
+        });
 
         let (physical_device, queue_family_index) =
-            pick_physical_device(&instance, &surface_loader, surface);
+            pick_physical_device(&instance, &surface_loader, surface)?;
 
-        let device = create_device(&instance, physical_device, queue_family_index);
+        let device = create_device(&instance, physical_device, queue_family_index)?;
+        rollback.push({
+            let device = device.clone();
+            move || unsafe { device.destroy_device(None) }
+        });
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
-        let pipeline_cache = create_pipeline_cache(&device);
+        let pipeline_cache = create_pipeline_cache(&device)?;
+        rollback.push({
+            let device = device.clone();
+            move || unsafe { device.destroy_pipeline_cache(pipeline_cache, None) }
+        });
 
         let swapchain_loader = khr::swapchain::Device::new(&instance, &device);
 
@@ -259,9 +343,21 @@ impl VulkanContext {
             size.width as u32,
             size.height as u32,
             vk::SwapchainKHR::null(),
-        );
+        )?;
+        rollback.push({
+            let device = device.clone();
+            let swapchain_loader = swapchain_loader.clone();
+            let views = swapchain_views.clone();
+            move || unsafe {
+                for view in views {
+                    device.destroy_image_view(view, None);
+                }
+                swapchain_loader.destroy_swapchain(swapchain, None);
+            }
+        });
 
-        let frames = create_frames(&device, queue_family_index);
+        let frames = create_frames(&device, queue_family_index, &mut rollback)?;
+        rollback.keep();
 
         // f16 = Vulkan's VK_KHR_shader_float16_int8 feature. Probe at
         // device creation time in a follow-up; for the MVP we report
@@ -288,7 +384,7 @@ impl VulkanContext {
             _entry: entry,
         });
 
-        VulkanContext {
+        Ok(VulkanContext {
             size,
             scale,
             supports_f16,
@@ -311,7 +407,7 @@ impl VulkanContext {
             surface,
             surface_loader,
             _debug_messenger,
-        }
+        })
     }
 
     #[inline]
@@ -359,7 +455,10 @@ impl VulkanContext {
                 width,
                 height,
                 old,
-            );
+            )
+            // The window already rendered through this device, so there is no
+            // renderer to fall back to here.
+            .expect("recreate swapchain");
 
         unsafe { self.swapchain_loader.destroy_swapchain(old, None) };
 
@@ -1071,7 +1170,7 @@ fn pipeline_cache_path() -> Option<std::path::PathBuf> {
     Some(dir.join("rio").join("sugarloaf-vulkan.cache"))
 }
 
-fn create_pipeline_cache(device: &Device) -> vk::PipelineCache {
+fn create_pipeline_cache(device: &Device) -> Result<vk::PipelineCache, VulkanInitError> {
     let initial_data: Vec<u8> = pipeline_cache_path()
         .and_then(|p| std::fs::read(&p).ok())
         .unwrap_or_default();
@@ -1079,11 +1178,7 @@ fn create_pipeline_cache(device: &Device) -> vk::PipelineCache {
         tracing::info!("loaded Vulkan pipeline cache: {} bytes", initial_data.len());
     }
     let info = vk::PipelineCacheCreateInfo::default().initial_data(&initial_data);
-    unsafe {
-        device
-            .create_pipeline_cache(&info, None)
-            .expect("create_pipeline_cache")
-    }
+    unsafe { device.create_pipeline_cache(&info, None) }.at("vkCreatePipelineCache")
 }
 
 fn save_pipeline_cache(device: &Device, cache: vk::PipelineCache) {
@@ -1125,7 +1220,7 @@ fn create_instance(
     entry: &Entry,
     window: &SugarloafWindow,
     enable_validation: bool,
-) -> Instance {
+) -> Result<Instance, VulkanInitError> {
     let app_name = c"sugarloaf";
     let app_info = vk::ApplicationInfo::default()
         .application_name(app_name)
@@ -1139,13 +1234,16 @@ fn create_instance(
     // advertise makes `create_instance` fail, so we match the window
     // type exactly instead of asking for all three.
     let mut extensions: Vec<*const c_char> = vec![khr::surface::NAME.as_ptr()];
-    match window.display_handle().unwrap().as_raw() {
+    let display = window
+        .display_handle()
+        .map_err(|_| VulkanInitError::UnsupportedWindow)?;
+    match display.as_raw() {
         RawDisplayHandle::Xlib(_) => extensions.push(khr::xlib_surface::NAME.as_ptr()),
         RawDisplayHandle::Xcb(_) => extensions.push(khr::xcb_surface::NAME.as_ptr()),
         RawDisplayHandle::Wayland(_) => {
             extensions.push(khr::wayland_surface::NAME.as_ptr())
         }
-        other => panic!("Vulkan backend: unsupported display handle {:?}", other),
+        _ => return Err(VulkanInitError::UnsupportedWindow),
     }
 
     // Validation: append `VK_EXT_debug_utils` so we can install a
@@ -1174,8 +1272,7 @@ fn create_instance(
         .enabled_extension_names(&extensions)
         .enabled_layer_names(&layer_ptrs);
 
-    unsafe { entry.create_instance(&create_info, None) }
-        .expect("vkCreateInstance failed — is a Vulkan 1.3 driver installed?")
+    unsafe { entry.create_instance(&create_info, None) }.at("vkCreateInstance")
 }
 
 /// True if the user opted into validation via `AUTOMEXIA_VULKAN_VALIDATION=1`.
@@ -1213,8 +1310,13 @@ fn create_debug_messenger(entry: &Entry, instance: &Instance) -> Option<DebugMes
         )
         .pfn_user_callback(Some(debug_callback));
 
-    let handle = unsafe { loader.create_debug_utils_messenger(&info, None) }
-        .expect("create_debug_utils_messenger");
+    let handle = match unsafe { loader.create_debug_utils_messenger(&info, None) } {
+        Ok(handle) => handle,
+        Err(error) => {
+            tracing::warn!("Vulkan validation messenger unavailable: {error:?}");
+            return None;
+        }
+    };
     tracing::info!("Vulkan validation layers active");
     Some(DebugMessenger { loader, handle })
 }
@@ -1254,39 +1356,38 @@ fn create_surface(
     entry: &Entry,
     instance: &Instance,
     window: &SugarloafWindow,
-) -> vk::SurfaceKHR {
-    let display = window.display_handle().unwrap().as_raw();
-    let window_handle = window.window_handle().unwrap().as_raw();
+) -> Result<vk::SurfaceKHR, VulkanInitError> {
+    let display = window
+        .display_handle()
+        .map_err(|_| VulkanInitError::UnsupportedWindow)?
+        .as_raw();
+    let window_handle = window
+        .window_handle()
+        .map_err(|_| VulkanInitError::UnsupportedWindow)?
+        .as_raw();
 
     unsafe {
         match (display, window_handle) {
             (RawDisplayHandle::Xlib(d), RawWindowHandle::Xlib(w)) => {
+                let display = d.display.ok_or(VulkanInitError::UnsupportedWindow)?;
                 let loader = khr::xlib_surface::Instance::new(entry, instance);
                 let info = vk::XlibSurfaceCreateInfoKHR::default()
-                    .dpy(
-                        d.display
-                            .expect("Xlib display pointer missing")
-                            .as_ptr()
-                            .cast(),
-                    )
+                    .dpy(display.as_ptr().cast())
                     .window(w.window);
                 loader
                     .create_xlib_surface(&info, None)
-                    .expect("create_xlib_surface")
+                    .at("vkCreateXlibSurfaceKHR")
             }
             (RawDisplayHandle::Xcb(d), RawWindowHandle::Xcb(w)) => {
+                let connection =
+                    d.connection.ok_or(VulkanInitError::UnsupportedWindow)?;
                 let loader = khr::xcb_surface::Instance::new(entry, instance);
                 let info = vk::XcbSurfaceCreateInfoKHR::default()
-                    .connection(
-                        d.connection
-                            .expect("Xcb connection pointer missing")
-                            .as_ptr()
-                            .cast(),
-                    )
+                    .connection(connection.as_ptr().cast())
                     .window(w.window.get());
                 loader
                     .create_xcb_surface(&info, None)
-                    .expect("create_xcb_surface")
+                    .at("vkCreateXcbSurfaceKHR")
             }
             (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) => {
                 let loader = khr::wayland_surface::Instance::new(entry, instance);
@@ -1295,27 +1396,30 @@ fn create_surface(
                     .surface(w.surface.as_ptr().cast());
                 loader
                     .create_wayland_surface(&info, None)
-                    .expect("create_wayland_surface")
+                    .at("vkCreateWaylandSurfaceKHR")
             }
-            (d, w) => panic!(
-                "Vulkan backend: mismatched or unsupported handles: display={d:?} window={w:?}"
-            ),
+            _ => Err(VulkanInitError::UnsupportedWindow),
         }
     }
 }
 
 /// Pick a physical device + queue family. Prefer discrete GPU, require
-/// a queue family that supports both graphics and present on our surface.
+/// everything [`create_device`] enables and a queue family that supports both
+/// graphics and present on our surface. A laptop whose discrete GPU is too
+/// old still gets its capable integrated one.
 fn pick_physical_device(
     instance: &Instance,
     surface_loader: &khr::surface::Instance,
     surface: vk::SurfaceKHR,
-) -> (vk::PhysicalDevice, u32) {
+) -> Result<(vk::PhysicalDevice, u32), VulkanInitError> {
     let devices = unsafe { instance.enumerate_physical_devices() }
-        .expect("enumerate_physical_devices");
+        .at("vkEnumeratePhysicalDevices")?;
 
     let mut best: Option<(vk::PhysicalDevice, u32, i32)> = None;
     for device in devices {
+        if !supports_renderer(instance, device) {
+            continue;
+        }
         let props = unsafe { instance.get_physical_device_properties(device) };
         let qf_props =
             unsafe { instance.get_physical_device_queue_family_properties(device) };
@@ -1346,9 +1450,32 @@ fn pick_physical_device(
         }
     }
 
-    let (device, queue_family, _) =
-        best.expect("no Vulkan device with graphics + present support on this surface");
-    (device, queue_family)
+    best.map(|(device, queue_family, _)| (device, queue_family))
+        .ok_or(VulkanInitError::NoSuitableDevice)
+}
+
+/// Whether `device` has the API version, features and extension that
+/// [`create_device`] asks for.
+fn supports_renderer(instance: &Instance, device: vk::PhysicalDevice) -> bool {
+    let props = unsafe { instance.get_physical_device_properties(device) };
+    if props.api_version < vk::API_VERSION_1_3 {
+        return false;
+    }
+
+    let mut vk13 = vk::PhysicalDeviceVulkan13Features::default();
+    let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut vk13);
+    unsafe { instance.get_physical_device_features2(device, &mut features) };
+    if vk13.dynamic_rendering == vk::FALSE || vk13.synchronization2 == vk::FALSE {
+        return false;
+    }
+
+    unsafe { instance.enumerate_device_extension_properties(device) }.is_ok_and(
+        |extensions| {
+            extensions
+                .iter()
+                .any(|e| e.extension_name_as_c_str() == Ok(khr::swapchain::NAME))
+        },
+    )
 }
 
 fn physical_device_name(instance: &Instance, device: vk::PhysicalDevice) -> String {
@@ -1364,7 +1491,7 @@ fn create_device(
     instance: &Instance,
     physical_device: vk::PhysicalDevice,
     queue_family_index: u32,
-) -> Device {
+) -> Result<Device, VulkanInitError> {
     let queue_priorities = [1.0f32];
     let queue_info = vk::DeviceQueueCreateInfo::default()
         .queue_family_index(queue_family_index)
@@ -1391,8 +1518,20 @@ fn create_device(
         .push_next(&mut vk13_features);
 
     unsafe { instance.create_device(physical_device, &create_info, None) }
-        .expect("vkCreateDevice")
+        .at("vkCreateDevice")
 }
+
+/// The swapchain, its format, colour space, extent, images, their views and the
+/// chosen composite alpha.
+type SwapchainParts = (
+    vk::SwapchainKHR,
+    vk::Format,
+    vk::ColorSpaceKHR,
+    vk::Extent2D,
+    Vec<vk::Image>,
+    Vec<vk::ImageView>,
+    CompositeAlphaFlagsKHR,
+);
 
 /// Build a swapchain and its image views. `old` is passed as
 /// `old_swapchain` so the driver can recycle images during resize.
@@ -1406,38 +1545,30 @@ fn create_swapchain(
     requested_width: u32,
     requested_height: u32,
     old: vk::SwapchainKHR,
-) -> (
-    vk::SwapchainKHR,
-    vk::Format,
-    vk::ColorSpaceKHR,
-    vk::Extent2D,
-    Vec<vk::Image>,
-    Vec<vk::ImageView>,
-    CompositeAlphaFlagsKHR,
-) {
+) -> Result<SwapchainParts, VulkanInitError> {
     let caps = unsafe {
         surface_loader
             .get_physical_device_surface_capabilities(physical_device, surface)
-            .expect("get_physical_device_surface_capabilities")
+            .at("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")?
     };
     let formats = unsafe {
         surface_loader
             .get_physical_device_surface_formats(physical_device, surface)
-            .expect("get_physical_device_surface_formats")
+            .at("vkGetPhysicalDeviceSurfaceFormatsKHR")?
     };
     // Prefer BGRA8_UNORM (linear) so blending stays in gamma space — the
     // same choice Metal makes (`MTLPixelFormat::BGRA8Unorm` + DisplayP3
     // tag). Fragment shaders will emit sRGB-encoded output. If the
-    // driver doesn't offer BGRA8_UNORM, fall back to whatever it gives
-    // us — formats[0] is guaranteed present per the spec.
+    // driver doesn't offer BGRA8_UNORM, fall back to the first it lists.
     let chosen_format = formats
         .iter()
         .find(|f| {
             f.format == vk::Format::B8G8R8A8_UNORM
                 && f.color_space == vk::ColorSpaceKHR::SRGB_NONLINEAR
         })
+        .or_else(|| formats.first())
         .copied()
-        .unwrap_or(formats[0]);
+        .ok_or(VulkanInitError::NoSuitableDevice)?;
 
     // FIFO. Spec-guaranteed and vsync-throttled at present time, so the
     // renderer can't outrun the display. MAILBOX on X11 (Mesa DRI3/Present)
@@ -1484,32 +1615,46 @@ fn create_swapchain(
         .old_swapchain(old);
 
     let swapchain = unsafe { swapchain_loader.create_swapchain(&create_info, None) }
-        .expect("create_swapchain");
+        .at("vkCreateSwapchainKHR")?;
 
-    let images = unsafe { swapchain_loader.get_swapchain_images(swapchain) }
-        .expect("get_swapchain_images");
+    let images = match unsafe { swapchain_loader.get_swapchain_images(swapchain) } {
+        Ok(images) => images,
+        Err(result) => {
+            unsafe { swapchain_loader.destroy_swapchain(swapchain, None) };
+            return Err(result).at("vkGetSwapchainImagesKHR");
+        }
+    };
 
-    let views = images
-        .iter()
-        .map(|&image| {
-            let info = vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(chosen_format.format)
-                .components(vk::ComponentMapping::default())
-                .subresource_range(
-                    vk::ImageSubresourceRange::default()
-                        .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .base_mip_level(0)
-                        .level_count(1)
-                        .base_array_layer(0)
-                        .layer_count(1),
-                );
-            unsafe { device.create_image_view(&info, None) }.expect("create_image_view")
-        })
-        .collect();
+    let mut views = Vec::with_capacity(images.len());
+    for &image in &images {
+        let info = vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(vk::ImageViewType::TYPE_2D)
+            .format(chosen_format.format)
+            .components(vk::ComponentMapping::default())
+            .subresource_range(
+                vk::ImageSubresourceRange::default()
+                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .base_mip_level(0)
+                    .level_count(1)
+                    .base_array_layer(0)
+                    .layer_count(1),
+            );
+        match unsafe { device.create_image_view(&info, None) } {
+            Ok(view) => views.push(view),
+            Err(result) => {
+                unsafe {
+                    for view in views {
+                        device.destroy_image_view(view, None);
+                    }
+                    swapchain_loader.destroy_swapchain(swapchain, None);
+                }
+                return Err(result).at("vkCreateImageView");
+            }
+        }
+    }
 
-    (
+    Ok((
         swapchain,
         chosen_format.format,
         chosen_format.color_space,
@@ -1517,7 +1662,7 @@ fn create_swapchain(
         images,
         views,
         composite_alpha,
-    )
+    ))
 }
 
 fn guess_composite_alpha(
@@ -1554,8 +1699,10 @@ fn source_over_alpha_uses_premultiplied_or_a_supported_opaque_fallback() {
 fn create_frames(
     device: &Device,
     queue_family_index: u32,
-) -> [FrameSync; FRAMES_IN_FLIGHT] {
-    std::array::from_fn(|_| {
+    rollback: &mut Rollback<'_>,
+) -> Result<[FrameSync; FRAMES_IN_FLIGHT], VulkanInitError> {
+    let mut frames = Vec::with_capacity(FRAMES_IN_FLIGHT);
+    for _ in 0..FRAMES_IN_FLIGHT {
         let semaphore_info = vk::SemaphoreCreateInfo::default();
         let fence_info =
             vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
@@ -1563,34 +1710,66 @@ fn create_frames(
             .queue_family_index(queue_family_index)
             .flags(vk::CommandPoolCreateFlags::TRANSIENT);
 
-        unsafe {
-            let image_available = device
-                .create_semaphore(&semaphore_info, None)
-                .expect("create_semaphore");
-            let render_finished = device
-                .create_semaphore(&semaphore_info, None)
-                .expect("create_semaphore");
-            let in_flight = device
-                .create_fence(&fence_info, None)
-                .expect("create_fence");
-            let cmd_pool = device
-                .create_command_pool(&pool_info, None)
-                .expect("create_command_pool");
-            let alloc_info = vk::CommandBufferAllocateInfo::default()
-                .command_pool(cmd_pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(1);
-            let cmd_buffer = device
-                .allocate_command_buffers(&alloc_info)
-                .expect("allocate_command_buffers")[0];
+        let mut semaphore = || -> Result<vk::Semaphore, VulkanInitError> {
+            let semaphore = unsafe { device.create_semaphore(&semaphore_info, None) }
+                .at("vkCreateSemaphore")?;
+            let device = device.clone();
+            rollback.push(move || unsafe { device.destroy_semaphore(semaphore, None) });
+            Ok(semaphore)
+        };
+        let image_available = semaphore()?;
+        let render_finished = semaphore()?;
 
-            FrameSync {
-                image_available,
-                render_finished,
-                in_flight,
-                cmd_pool,
-                cmd_buffer,
-            }
-        }
-    })
+        let in_flight =
+            unsafe { device.create_fence(&fence_info, None) }.at("vkCreateFence")?;
+        rollback.push({
+            let device = device.clone();
+            move || unsafe { device.destroy_fence(in_flight, None) }
+        });
+        let cmd_pool = unsafe { device.create_command_pool(&pool_info, None) }
+            .at("vkCreateCommandPool")?;
+        rollback.push({
+            let device = device.clone();
+            move || unsafe { device.destroy_command_pool(cmd_pool, None) }
+        });
+        let alloc_info = vk::CommandBufferAllocateInfo::default()
+            .command_pool(cmd_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        let cmd_buffer = unsafe { device.allocate_command_buffers(&alloc_info) }
+            .at("vkAllocateCommandBuffers")?[0];
+
+        frames.push(FrameSync {
+            image_available,
+            render_finished,
+            in_flight,
+            cmd_pool,
+            cmd_buffer,
+        });
+    }
+    Ok(frames
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("one set per frame in flight")))
+}
+
+#[cfg(test)]
+#[test]
+fn failed_initialisation_destroys_newest_first_and_success_keeps_everything() {
+    let destroyed = std::cell::RefCell::new(Vec::new());
+    let record = |name| {
+        let destroyed = &destroyed;
+        move || destroyed.borrow_mut().push(name)
+    };
+    let mut failed = Rollback::default();
+    failed.push(record("instance"));
+    failed.push(record("surface"));
+    failed.push(record("device"));
+    drop(failed);
+    assert_eq!(*destroyed.borrow(), ["device", "surface", "instance"]);
+
+    destroyed.borrow_mut().clear();
+    let mut kept = Rollback::default();
+    kept.push(record("instance"));
+    kept.keep();
+    assert!(destroyed.borrow().is_empty());
 }

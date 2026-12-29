@@ -12,6 +12,7 @@ use std::{
 };
 
 use super::table_row::normalized_header;
+use super::validation::starts_like_ssh_option;
 use super::{
     validate_quick_actions, ActionScope, ActionTemplate, ArgumentToken, ExecutionMode,
     PlaceholderSensitivity, ProviderActionBinding, ProviderActionSnapshot, QuickAction,
@@ -507,6 +508,11 @@ pub struct ExpandedAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpansionError {
     WorkflowNeedsReview,
+    /// An SSH shortcut is built from a host the SSH manager prepared; see
+    /// [`expand_ssh_host`].
+    HostNeedsResolution,
+    /// [`expand_ssh_host`] was given an action that is not an SSH shortcut.
+    NotAnSshShortcut,
     Disabled,
     UnsupportedShell,
     ExactLaunchDisabled,
@@ -520,6 +526,12 @@ impl fmt::Display for ExpansionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::WorkflowNeedsReview => formatter.write_str("Review the workflow and choose Run; workflows cannot be inserted as a single command"),
+            Self::HostNeedsResolution => formatter.write_str(
+                "An SSH shortcut is built from a host saved in the SSH manager",
+            ),
+            Self::NotAnSshShortcut => {
+                formatter.write_str("Quick Action is not an SSH shortcut")
+            }
             Self::Disabled => formatter.write_str("Quick Action is disabled"),
             Self::UnsupportedShell => {
                 formatter.write_str("Quick Action does not support the active shell")
@@ -584,6 +596,9 @@ pub fn expand_for_shell(
         ActionTemplate::Workflow { .. } => {
             return Err(ExpansionError::WorkflowNeedsReview)
         }
+        ActionTemplate::SshHost { .. } => {
+            return Err(ExpansionError::HostNeedsResolution)
+        }
         ActionTemplate::RawInsertOnly {
             shell: expected,
             text,
@@ -634,6 +649,70 @@ pub fn expand_for_shell(
             tokens.join(" ")
         }
     };
+    if command.len() > MAX_EXPANDED_COMMAND_BYTES {
+        return Err(ExpansionError::CommandTooLarge);
+    }
+    Ok(ExpandedAction {
+        action_id: action.id.clone(),
+        display_name: action.display_name.clone(),
+        command,
+        risk: action.risk,
+        mode: action.execution,
+    })
+}
+
+/// The command that opens one saved SSH host, as the SSH manager prepared it.
+///
+/// Quick Actions never builds this itself and never stores it: it is asked for
+/// each time an SSH shortcut is used, so the host is described in one place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedSshHost {
+    /// The name the SSH manager gives the host. Shown, never stored.
+    pub display_name: String,
+    /// `ssh` and its arguments, ending at the destination, with no line break.
+    pub command: String,
+}
+
+/// Builds the command for an SSH shortcut: the prepared command that opens
+/// `host`, followed by the shortcut's remote command, if it has one.
+///
+/// The remote command is quoted as one word for `shell`, the shell of the
+/// terminal the command is inserted into, so a `;` or `$(...)` in it is the
+/// remote shell's to read and not the local shell's. Whatever the remote shell
+/// makes of it is the person's own text, shown in full on the review.
+pub fn expand_ssh_host(
+    action: &QuickAction,
+    shell: ShellKind,
+    host: &ResolvedSshHost,
+) -> Result<ExpandedAction, ExpansionError> {
+    if !action.enabled {
+        return Err(ExpansionError::Disabled);
+    }
+    if !action.shells.contains(&shell) {
+        return Err(ExpansionError::UnsupportedShell);
+    }
+    let ActionTemplate::SshHost { remote_command, .. } = &action.template else {
+        return Err(ExpansionError::NotAnSshShortcut);
+    };
+    if !matches!(
+        action.execution,
+        ExecutionMode::Insert | ExecutionMode::Copy
+    ) {
+        return Err(ExpansionError::ExactLaunchDisabled);
+    }
+    validate_insert_value(&host.command)?;
+    if !host.command.starts_with("ssh ") {
+        return Err(ExpansionError::UnsafeValue);
+    }
+    let mut command = host.command.clone();
+    if let Some(remote) = remote_command {
+        validate_insert_value(remote)?;
+        if starts_like_ssh_option(remote) {
+            return Err(ExpansionError::UnsafeValue);
+        }
+        command.push(' ');
+        command.push_str(&quote_argument(shell, remote)?);
+    }
     if command.len() > MAX_EXPANDED_COMMAND_BYTES {
         return Err(ExpansionError::CommandTooLarge);
     }

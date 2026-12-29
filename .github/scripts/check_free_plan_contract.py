@@ -50,7 +50,7 @@ except (OSError, ValueError, KeyError, TypeError):
     minimum = None
     errors.append('MSRV authority must be a regular bounded Cargo.toml with an exact version')
 
-compiler_workflows = ('ci.yml', 'linux-early-access.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml')
+compiler_workflows = ('ci.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml')
 for workflow_name in compiler_workflows:
     workflow_text = (wf / workflow_name).read_text(encoding='utf-8')
     selectors = re.findall(r'(?m)^[ \t]*RUSTUP_TOOLCHAIN:[^\n]*$', workflow_text)
@@ -71,7 +71,6 @@ compiler_cache_initializer = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v
 # generation itself, because a job cannot read another job's environment file.
 compiler_cache_jobs = {
     'ci.yml': ('quality', 'native-ui', 'visual-baseline'),
-    'linux-early-access.yml': ('quality',),
 }
 for workflow_name, cache_jobs in compiler_cache_jobs.items():
     cache_text = (wf / workflow_name).read_text(encoding='utf-8')
@@ -95,7 +94,6 @@ EXPECTED_WORKFLOWS = {
     'ci.yml',
     'dependency-watch.yml',
     'f5-openssh-assurance.yml',
-    'linux-early-access.yml',
     'main-policy.yml',
     'nightly.yml',
     'release-train.yml',
@@ -110,6 +108,7 @@ EXPECTED_WORKFLOWS = {
     'windows-editor-native.yml',
     'performance-trend.yml',
     'real-agent-sessions.yml',
+    'install-channels.yml',
 }
 actual_workflows = {p.name for p in wf.iterdir() if p.is_file() and p.suffix in {'.yml', '.yaml'}}
 if actual_workflows != EXPECTED_WORKFLOWS:
@@ -118,7 +117,7 @@ if actual_workflows != EXPECTED_WORKFLOWS:
         ', found ' + repr(sorted(actual_workflows))
     )
 
-for forbidden in ('codeql.yml', 'codeql.yaml', 'release-drafter.yml', 'release-drafter.yaml', 'workflow-security.yml', 'workflow-security.yaml'):
+for forbidden in ('linux-early-access.yml', 'codeql.yml', 'codeql.yaml', 'release-drafter.yml', 'release-drafter.yaml', 'workflow-security.yml', 'workflow-security.yaml'):
     if (wf / forbidden).exists():
         errors.append(f'forbidden/stale workflow exists: .github/workflows/{forbidden}')
 
@@ -177,33 +176,6 @@ if release.count('contents: write') != 1:
 
 if not re.search(r'^  publish:\n(?:.*\n){0,15}?    - reproducibility-linux$', release, re.MULTILINE):
     errors.append('release publication preparation must directly depend on reproducibility-linux')
-
-linux_early_access = (wf/'linux-early-access.yml').read_text(encoding='utf-8')
-if "      false && (github.event_name == 'workflow_dispatch' ||" not in linux_early_access:
-    errors.append('retired external Linux publisher must remain disabled')
-for fragment in (
-    'workflow_dispatch:',
-    "needs.authorize.outputs.publish == 'false'",
-    "needs.authorize.outputs.publish == 'true'",
-    'REHEARSAL-NOT-A-PUBLIC-RELEASE.txt',
-    "startsWith(github.event.pull_request.head.ref, 'release/linux/')",
-    'github.event.pull_request.head.repo.full_name == github.repository',
-    'tools/ci/public_distribution.py check-policy',
-    'tools/ci/public_distribution.py authorize-release',
-    'permission-contents: write',
-    'permission-administration: read',
-    'repositories: automexia-releases',
-    '--stage draft',
-    '--stage published',
-    'X-GitHub-Api-Version: 2026-03-10',
-    'tools/ci/public_distribution.py verify-repository',
-    'Protect main',
-    'Protect release tags',
-    'gh release verify "$tag"',
-    'gh release verify-asset "$tag" "$asset"',
-):
-    if fragment not in linux_early_access:
-        errors.append(f'Linux Early Access workflow is missing free-plan fragment: {fragment}')
 
 ci = (wf/'ci.yml').read_text(encoding='utf-8')
 expected_ci_triggers = """on:
@@ -484,6 +456,8 @@ for required, boundary in (
     ('          fetch-depth: 0\n', 'full history for the base comparison'),
     ('          persist-credentials: false\n', 'disabled credential persistence'),
     ('--format-approvals', 'exact-head approval collection'),
+    ('git show "$BASE_SHA:tools/ci/check_attribution.py"', 'the attribution check from the base commit'),
+    ('          python3 "$tool"\n', 'the attribution check run'),
     ("PROTECTED_REVIEW_MODE: ${{ vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report' }}", 'its review-mode repository variable'),
     ("PROTECTED_MIN_APPROVALS: ${{ vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2' }}", 'its approval-count repository variable'),
 ):
@@ -491,6 +465,12 @@ for required, boundary in (
         errors.append(f'ci.yml pr-policy is missing {boundary}')
 if re.search(r'(?m)^    (?:needs|continue-on-error):', pr_policy):
     errors.append('ci.yml pr-policy must run independently of other jobs and must not ignore failure')
+
+# A group named for the commit keeps a newer merge from cancelling the run that
+# retests an older one; a newer push to a pull request still replaces its run.
+if ("concurrency:\n  group: ci-${{ github.event.pull_request.number || github.sha }}\n"
+        "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n") not in ci:
+    errors.append('ci.yml must give every commit on main its own run that a newer merge cannot cancel')
 
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
@@ -858,10 +838,10 @@ if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target|env
              gate_live):
     errors.append('the train pull request gate must be hosted, read-only, secret-free and unable to ignore failures')
 
-# Main policy: ci.yml shares one concurrency group per branch, so a run of main
-# that a newer merge replaces is cancelled and its failure is never reported on
-# its own commit. This second automatic workflow runs the cheap Python policy
-# suite for every main commit in a group of its own, and compiles nothing.
+# Main policy: the full CI run of a main commit can wait a long time for hosted
+# runners. This second automatic workflow runs the cheap Python policy suite for
+# every main commit on Linux only, so a bad merge is reported early. It compiles
+# nothing.
 main_policy = (wf/'main-policy.yml').read_text(encoding='utf-8')
 main_policy_live = '\n'.join(line for line in main_policy.splitlines() if not line.lstrip().startswith('#'))
 main_policy_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', main_policy_live)

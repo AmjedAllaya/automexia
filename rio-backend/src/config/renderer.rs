@@ -138,8 +138,10 @@ impl Renderer {
         }
     }
 
-    /// Softbuffer presents opaque RGB; never request native transparency for it.
+    /// Softbuffer presents opaque RGB; never request native transparency for it,
+    /// whether it was configured or stands in for a GPU that failed to start.
     pub fn supports_window_transparency(&self) -> bool {
         !matches!(self.sugarloaf_backend(), sugarloaf::SugarloafBackend::Cpu)
+            && sugarloaf::context::gpu_fallback_reason().is_none()
     }
 }

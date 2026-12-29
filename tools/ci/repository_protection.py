@@ -34,7 +34,6 @@ EXPECTED_WORKFLOWS = {
     "ci.yml": "CI",
     "dependency-watch.yml": "Dependency watch",
     "f5-openssh-assurance.yml": "F5 controlled native OpenSSH assurance",
-    "linux-early-access.yml": "Linux Early Access release",
     "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
     "release-train.yml": "Release train",
@@ -49,6 +48,7 @@ EXPECTED_WORKFLOWS = {
     "windows-editor-native.yml": "Windows editor native checks",
     "performance-trend.yml": "Performance trend (scheduled)",
     "real-agent-sessions.yml": "Real agent sessions",
+    "install-channels.yml": "Install channels",
 }
 EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS = [
     "ci.yml",
@@ -532,7 +532,6 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
             "protected-environment reviewers",
             "dependency review",
             "code scanning result upload",
-            "ruleset enforcement",
         ],
         "public-repository feature adoption inventory drifted",
     )

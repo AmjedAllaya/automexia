@@ -13,6 +13,7 @@ pub enum PaletteAction {
     SelectPrevTab,
     SelectNextLocalTab,
     SelectPrevLocalTab,
+    SetTabColor,
     SplitRight,
     SplitDown,
     CloneSplitRight,
@@ -30,6 +31,8 @@ pub enum PaletteAction {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    /// Look for a newer release now, and offer it.
+    CheckForUpdates,
     WindowCreateNew,
     IncreaseFontSize,
     DecreaseFontSize,
@@ -57,6 +60,10 @@ pub enum PaletteAction {
     OpenConnections,
     /// SSH-only picker; discovery and review grant no execution authority.
     OpenSshPicker,
+    /// Open the Git screen for the focused pane's folder in a new tab.
+    OpenGitScreen,
+    /// Open Reviews in a new tab.
+    OpenReviews,
     /// Search typed Quick Actions. Selection enters a separate review step;
     /// this action never writes to the PTY itself.
     OpenActions,

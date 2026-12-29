@@ -9,6 +9,9 @@ use automexia_ui_model::quick_action_manager::{
     manager_bulk, manager_detail, manager_list, plan_delete, plan_enabled, ManagerCounts,
     ManagerFilter, ManagerListInput,
 };
+use automexia_ui_model::quick_actions::{
+    ssh_host_editor_controls, ssh_host_use_controls, SshHostChoice, SshHostSelection,
+};
 use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 
@@ -75,6 +78,7 @@ fn quick_action_manager(criterion: &mut Criterion) {
                 ShellKind::Bash,
                 "",
                 None,
+                None,
             ))
         });
     });
@@ -91,5 +95,30 @@ fn quick_action_manager(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, quick_action_manager);
+/// The page that picks a saved host, built for far more hosts than a person
+/// keeps, so the cost on a key press is bounded by the page, not by the library.
+fn quick_action_ssh_host_pages(criterion: &mut Criterion) {
+    let hosts: Vec<SshHostChoice> = (0..1_000)
+        .map(|index| SshHostChoice {
+            id: format!("saved-profile-{index:04x}"),
+            name: format!("host-{index}"),
+            target: format!("deploy@host-{index}.example.test:22"),
+            favorite: index % 11 == 0,
+            production: index % 13 == 0,
+        })
+        .collect();
+    criterion.bench_function("quick_action_ssh_host_editor_page_1000", |bencher| {
+        bencher.iter(|| {
+            black_box(ssh_host_editor_controls(
+                black_box(&hosts),
+                SshHostSelection::Host("saved-profile-0123"),
+            ))
+        });
+    });
+    criterion.bench_function("quick_action_ssh_host_use_page_1000", |bencher| {
+        bencher.iter(|| black_box(ssh_host_use_controls(black_box(&hosts))));
+    });
+}
+
+criterion_group!(benches, quick_action_manager, quick_action_ssh_host_pages);
 criterion_main!(benches);

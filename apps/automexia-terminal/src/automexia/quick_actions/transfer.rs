@@ -8,7 +8,7 @@ use std::{
 };
 
 use automexia_command_productivity::actions::{
-    validate_quick_actions, ActionProvenance, ActionScope, QuickAction,
+    validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate, QuickAction,
     QuickActionDocument, RiskClass, WorkingDirectoryPolicy, MAX_SOURCE_BYTES,
     QUICK_ACTION_SCHEMA_VERSION,
 };
@@ -44,6 +44,9 @@ pub struct ExportPreview {
     pub exported_actions: usize,
     pub excluded_session_or_builtin: usize,
     pub excluded_machine_paths: usize,
+    /// Shortcuts to a host saved in the SSH manager. The host is named by an
+    /// identifier only this computer's manager knows, so it is left out.
+    pub excluded_saved_hosts: usize,
     pub source_revision: u64,
     pub source_digest: String,
     pub encoded_bytes: usize,
@@ -190,6 +193,7 @@ pub fn preview_export(
     let mut actions = Vec::new();
     let mut excluded_scope = 0;
     let mut excluded_paths = 0;
+    let mut excluded_hosts = 0;
     for action in &snapshot.actions().document().actions {
         if !matches!(
             action.scope,
@@ -208,6 +212,10 @@ pub fn preview_export(
             excluded_paths += 1;
             continue;
         }
+        if !include_machine_paths && names_saved_host(action) {
+            excluded_hosts += 1;
+            continue;
+        }
         actions.push(action.clone());
     }
     let digest = action_payload_digest(&actions)?;
@@ -223,6 +231,7 @@ pub fn preview_export(
         exported_actions: document.actions.len(),
         excluded_session_or_builtin: excluded_scope,
         excluded_machine_paths: excluded_paths,
+        excluded_saved_hosts: excluded_hosts,
         source_revision: snapshot.revision(),
         source_digest: digest,
         encoded_bytes: encoded.len(),
@@ -296,10 +305,20 @@ pub fn preview_import(
             !matches!(
                 action.working_directory_policy,
                 WorkingDirectoryPolicy::Fixed { .. }
-            )
+            ) && !names_saved_host(action)
         }),
     };
     Ok((document, preview))
+}
+
+/// Whether an action points at one host saved in this computer's SSH manager.
+/// The identifier means nothing on another computer, so such a shortcut is not
+/// shared unless the person asks for machine-specific actions.
+fn names_saved_host(action: &QuickAction) -> bool {
+    matches!(
+        action.template,
+        ActionTemplate::SshHost { host: Some(_), .. }
+    )
 }
 
 pub fn apply_import(
@@ -359,7 +378,7 @@ fn validate_transfer(
             matches!(
                 action.working_directory_policy,
                 WorkingDirectoryPolicy::Fixed { .. }
-            )
+            ) || names_saved_host(action)
         })
     {
         return Err(TransferError::MachinePathDenied);
@@ -538,5 +557,49 @@ mod in_app_tests {
             resolve_transfer_path(absolute.to_str().unwrap(), None, None),
             Ok(absolute)
         );
+    }
+
+    #[test]
+    fn the_documented_agent_tasks_import_and_reach_every_shell() {
+        use automexia_command_productivity::actions::{
+            expand_for_shell, ExecutionMode, PlaceholderBindings,
+        };
+
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/agent-tasks");
+        let empty = QuickActionSnapshot::empty().expect("an empty store");
+        for (file, program, instruction_at) in [
+            ("claude-code.toml", "claude", 0),
+            ("codex.toml", "codex", 0),
+            ("antigravity.toml", "agy", 1),
+        ] {
+            let (document, preview) =
+                preview_import(&empty, &folder.join(file), false).expect(file);
+            assert_eq!(preview.imported_actions, 4, "{file}");
+            assert!(preview.portable, "{file}");
+            for action in &document.actions {
+                // An agent may change files, and only the person presses Enter.
+                assert_eq!(action.risk, RiskClass::Mutating, "{}", action.id);
+                assert_eq!(action.execution, ExecutionMode::Insert, "{}", action.id);
+                let ActionTemplate::TypedArgv {
+                    executable_id,
+                    arguments,
+                } = &action.template
+                else {
+                    panic!("{} is not typed", action.id);
+                };
+                assert_eq!(executable_id, program);
+                assert_eq!(arguments.len(), instruction_at + 1, "{}", action.id);
+                for shell in &action.shells {
+                    let line =
+                        expand_for_shell(action, *shell, &PlaceholderBindings::default())
+                            .expect(&action.id)
+                            .command;
+                    assert!(line.starts_with(program), "{line}");
+                    assert!(!line.contains('\n'), "{line}");
+                }
+                assert_eq!(action.shells.len(), 5, "{}", action.id);
+            }
+        }
     }
 }

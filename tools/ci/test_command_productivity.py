@@ -10,9 +10,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 SPEC = importlib.util.spec_from_file_location(
     "check_command_productivity", ROOT / "tools/ci/check_command_productivity.py"
 )
@@ -79,7 +80,8 @@ class CommandProductivityPolicyTests(unittest.TestCase):
         self.assertEqual(counts["cp4_provider_action_files"], 6)
         self.assertEqual(counts["cp5_suggestion_source_files"], 10)
         self.assertEqual(counts["cp4_application_files"], 1)
-        self.assertEqual(counts["cp2_persistence_files"], 14)
+        self.assertEqual(counts["ssh_host_files"], 1)
+        self.assertEqual(counts["cp2_persistence_files"], 15)
 
     def test_versioned_hostile_mutation_corpus_is_rejected(self) -> None:
         self.assertEqual(set(self.hostile), {"schema", "phase", "cases"})
@@ -455,6 +457,38 @@ class CommandProductivityPolicyTests(unittest.TestCase):
                 POLICY.CommandProductivityError, "exact reviewed boundary"
             ):
                 POLICY.validate_persistence_sources(root, files)
+    def test_ssh_host_directory_is_one_reviewed_read_only_owner(self) -> None:
+        self.assertEqual(
+            POLICY.SSH_HOST_FILES,
+            {"apps/automexia-terminal/src/automexia/quick_actions/ssh_hosts.rs"},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = self._persistence_fixture(root)
+            path = root / next(iter(POLICY.SSH_HOST_FILES))
+            path.write_text("struct HostDirectory;\n", encoding="utf-8")
+            files.append(path)
+            self.assertEqual(
+                POLICY.validate_persistence_sources(root, files),
+                POLICY.CP2_PERSISTENCE_FILES | POLICY.SSH_HOST_FILES,
+            )
+            # It reads hosts and builds text. It never starts a process, opens a
+            # connection or a file, or reaches the network.
+            for capability in (
+                "use std::process::Command;",
+                "use std::net::TcpStream;",
+                "reqwest::get(url);",
+                "tokio::spawn(task);",
+                "unsafe { invoke(); }",
+            ):
+                with self.subTest(capability=capability):
+                    path.write_text(capability + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(
+                        POLICY.CommandProductivityError,
+                        "SSH host directory-only capability boundary|unsafe code",
+                    ):
+                        POLICY.validate_persistence_sources(root, files)
+
     def test_persistence_boundary_accepts_exact_reviewed_cp31_expansion(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

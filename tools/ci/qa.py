@@ -882,13 +882,8 @@ def main() -> int:
             None,
         ),
         (
-            "public-distribution-policy",
-            [sys.executable, "tools/ci/public_distribution.py", "check-policy"],
-            None,
-        ),
-        (
-            "public-distribution-mutations",
-            [sys.executable, "tools/ci/test_public_distribution.py"],
+            "public-sbom-mutations",
+            [sys.executable, "tools/ci/test_public_sbom.py"],
             None,
         ),
         ("rustfmt", ["cargo", "fmt", "--all", "--", "--check"], None),

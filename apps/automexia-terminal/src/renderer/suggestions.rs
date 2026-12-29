@@ -9,7 +9,7 @@ use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 
 use super::ui_theme::{
-    color_u8, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_SHADOW,
+    color_u8, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_SHADOW_ALPHA,
 };
 
 const ORDER: u8 = 28;
@@ -108,7 +108,7 @@ impl SuggestionOverlay {
             surface.bounds.y + 4.0,
             surface.bounds.width,
             surface.bounds.height,
-            POPOVER_SHADOW,
+            theme.shadow(POPOVER_SHADOW_ALPHA),
             DEPTH_SHADOW,
             surface.corner_radius,
             ORDER,

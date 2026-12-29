@@ -1619,7 +1619,13 @@ unsafe fn register_window_class(class_name: &[u16]) {
     unsafe { RegisterClassExW(&class) };
 }
 
-struct ComInitialized(#[allow(dead_code)] *mut ());
+struct ComInitialized(
+    #[allow(
+        dead_code,
+        reason = "the raw pointer only keeps the guard off other threads"
+    )]
+    *mut (),
+);
 impl Drop for ComInitialized {
     fn drop(&mut self) {
         unsafe { CoUninitialize() };

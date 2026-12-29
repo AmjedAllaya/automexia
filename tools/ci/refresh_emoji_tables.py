@@ -33,8 +33,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from source_map import SourceTree
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = SourceTree.at(Path(__file__).resolve().parents[2])
 CRATE_SRC = REPO / "rio-grapheme-width" / "src"
 UCD_GENERATE_VERSION = "0.3.1"
 MAX_INPUT_BYTES = 4 * 1024 * 1024

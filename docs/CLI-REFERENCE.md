@@ -154,6 +154,71 @@ A failing `automexia workspaces` command prints one line that starts with
 stable `(code Name)` suffix that scripts can match. It never repeats the input,
 path or library content that was refused, and nothing is changed when it fails.
 
+## Git screen
+
+Served by the Git screen extension, which parses its own arguments. See the
+[Git screen guide](user-guide/git-screen.md) for its keys.
+
+| Command | Behavior |
+|---|---|
+| `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull, fetch, rebase, tidying commits, cherry-pick, stashes, blame, worktrees, submodules, Git LFS and `.gitignore`, history search, branches, conflicts, undo, and opening a pull request with `gh`. Without a terminal it prints the plain summary instead. |
+| `automexia git --plain [<FOLDER>]` | Print the branch, warnings and changed files, then exit. |
+| `automexia git --wait [<FOLDER>]` | As the first form, but if the screen cannot open, show why and wait for `Enter`. The `Ctrl+Shift+G` shortcut uses it for the tab it opens. |
+| `automexia git --all [<FOLDER>]` | List the repositories in `FOLDER` and up to four folders below it, with what is not committed, not pushed, set aside or half done, and open any of them. Nothing is changed or fetched. |
+| `automexia git --practice` | Open the screen on a made-up repository, with exercises under `?`. Your repositories and Git settings are not touched, and it is deleted when you leave. |
+
+It exits with 1 when there is no Git, no working folder or the extension is
+switched off, and with 2 for a usage mistake.
+
+## Reviews
+
+Served by the Reviews extension, which is off until you turn it on. It works
+through the GitHub CLI (`gh`) and changes only what you ask it to. See the
+[review guide](user-guide/review.md).
+
+| Command | Behavior |
+|---|---|
+| `automexia review [<FOLDER>]` | Open a keyboard screen with the GitHub pull requests, GitLab merge requests and Azure DevOps pull requests waiting for your review, yours and those you take part in, across every account `gh`, `glab` and `az` are signed in to. Search with `/` (which also looks through this folder's commits and decisions and your saved chats), read one with its checks, security alerts, discussion and changes, or commit by commit on GitHub and GitLab, comment on lines, send your review, reply to and resolve conversations, commit the changes comments suggest and record decisions as files on GitHub and GitLab, read and re-run checks, try a change in a fresh copy of your clone, and merge. `i` lists the issues and work items assigned to you, reads one and starts a branch for it. `d` lists the deployments waiting for your approval, to approve or reject. Without a terminal it prints the list instead. |
+| `automexia review --plain` | Print the list, then exit. |
+| `automexia review --wait [<FOLDER>]` | As the first form, but if the screen cannot open, show why and wait for `Enter`. The `Ctrl+Shift+R` shortcut uses it for the tab it opens. |
+
+`FOLDER`, the current one by default, is the clone whose commits and recorded
+decisions join the search, and where branches and trials are made.
+
+It exits with 1 when `gh` is missing or not signed in, or the extension is
+switched off, and with 2 for a usage mistake.
+
+## Chats
+
+Served by the Chats extension, which parses its own arguments. See the
+[Chats guide](user-guide/chats.md) for how to get an export and for the keys.
+
+| Command | Behavior |
+|---|---|
+| `automexia chat` | Open a keyboard screen of saved chats to read, search, mark and export them. Without a terminal it lists them. |
+| `automexia chat import <PATH>` | Save the chats of a ChatGPT, Claude or Gemini export: the archive, its unpacked folder or one JSON file. |
+| `automexia chat list [--search <WORDS>]` | List saved chats, the most recently changed first; with `--search`, those holding every word. |
+| `automexia chat show <CHAT> [--marked]` | Print a chat, or its marked messages, as Markdown. |
+| `automexia chat remove <CHAT> [--yes]` | Remove a saved chat. Without `--yes` it only says which one. |
+
+It exits with 1 when a file cannot be read, holds no chat export or the
+extension is switched off, and with 2 for a usage mistake.
+
+## AI app connector
+
+Served by the connector extension, which is off until you turn it on. An AI app
+starts it and talks to it over standard input and output. See the
+[connector guide](user-guide/connector.md).
+
+| Command | Behavior |
+|---|---|
+| `automexia mcp` | Started by an AI app: answer Model Context Protocol requests until the app closes the input. In a terminal it shows the setup instead. |
+| `automexia mcp setup` | Show the line that adds Automexia to Claude Code, Codex, Gemini CLI and apps set up with JSON. |
+
+It exits with 1 when its input or output fails, and with 2 for a usage mistake.
+A switched-off extension is said in the answer to each request, so that the app
+shows it.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which
@@ -165,7 +230,7 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |
 |---|---|
-| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>] [--no-alerts]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). When an approval starts to wait it also puts the count in the window title, rings the bell and asks for a desktop notification, unless `--no-alerts` is given. Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>] [--no-alerts]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny, with any words after it sent to the agent as the reason). A proposed plan shows on its card and `v` shows it whole. It warns when two agents change the same file. When an approval starts to wait it also puts the count in the window title, rings the bell and asks for a desktop notification, unless `--no-alerts` is given. Follows the rule file while it runs and appends to the audit log. |
 | `automexia agent setup [--agent <claude-code\|codex>]... [--settings-file <FILE>] [--shell <posix\|powershell>] [--rules <FILE> \| --no-rules] [--dry-run \| --yes]` | Connect the agents found on this machine in one guided step: list the hooks it would add to each agent's settings and the starter rule file it would write, ask, then apply with the same backups as `hooks install`. `--agent` connects an agent that is not found, and with one agent `--settings-file` names a file elsewhere, such as inside WSL. Without a terminal it needs `--yes` or `--dry-run`. |
 | `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
 | `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
@@ -173,6 +238,10 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 | `automexia agent audit <verify [--path <FILE>]\|path>` | Check that the audit log has not been changed, reordered or cut, or print where it lives. |
 | `automexia agent audit export [--path <FILE>] [--out <FILE> [--force]] [--format <jsonl\|csv>] [--since <TIME>] [--until <TIME>] [--agent <ID>] [--decision <D>] [--event <E>] [--pane <ID>] [--no-verify]` | Verify the log, then write its records, oldest first, as JSON lines (the log's own lines) or CSV. Times are `YYYY-MM-DD`, RFC 3339 or unix milliseconds. Filters produce a selection that cannot be verified as a chain. |
 | `automexia agent doctor [--json] [--agent <claude-code\|codex>]... [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE>] [--managed-dir <DIR>]` | Report what is and is not connected, in words, with the command that fixes each problem. Exits with an error only when something is broken. |
+| `automexia agent history [<SESSION>] [--agent <claude-code\|codex>] [--here] [--limit <N>]` | List the sessions Claude Code and Codex saved, newest first, or give the end of an id to see one: task, plan, changed files, commands, tokens and how to continue it. |
+| `automexia agent usage [--agent <claude-code\|codex>]` | Add up the tokens in the saved sessions over the last day and week, and show the limits Codex recorded. |
+| `automexia agent checkpoint list [--repo <DIR>]` | List the copies of the project saved before each prompt, newest first, with how many files changed after each. |
+| `automexia agent checkpoint <show <N>\|restore <N> [--yes]> [--repo <DIR>]` | Show what restoring a checkpoint would change, or with `--yes` restore its files after saving the current ones. Commits and staged changes are not touched, and a file with no current copy is left as it is. |
 | `automexia agent worktree add <NAME> [--repo <DIR>] [--base <REV>] [--path <DIR>] [--branch-prefix <P>] [--reuse-branch] [--json]` | Give a task its own Git worktree and branch (`<repository>.worktrees/<name>`, branch `automexia/<name>`). Needs Git. |
 | `automexia agent worktree list [--repo <DIR>] [--all] [--status] [--json]` | List the worktrees Automexia made, or all with `--all`; `--status` checks for uncommitted changes. |
 | `automexia agent worktree remove <NAME> [--repo <DIR>] [--force] [--delete-branch]` | Remove a worktree. Uncommitted work is kept unless `--force`; the main checkout is never removed. |

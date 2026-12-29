@@ -25,6 +25,11 @@ objc2-user-notifications = { version = "0.3.2", features = [
 [target.'cfg(all(not(target_os = "macos"), not(target_os = "windows")))'.dependencies]
 zbus = { version = "5", features = ["blocking"] }
 
+# The D-Bus header regression reads crafted messages over a private socket pair.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
+async-io = "2"
+zbus = { version = "5", features = ["blocking", "p2p"] }
+
 [target.'cfg(windows)'.dependencies]
 # Tracks the `windows` generation used by `accesskit_windows` and
 # `process-wrap` so the first-party Windows code shares one copy. Third

@@ -1,0 +1,31 @@
+[package]
+name = "automexia-connector"
+description = "AI app connector for Automexia: lets an AI app read reviews, draft comments and save chats over the Model Context Protocol."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+automexia-chats = { workspace = true }
+automexia-extension-api = { workspace = true }
+# For defusing control characters.
+automexia-git-screen = { workspace = true }
+automexia-review = { workspace = true }
+clap = { version = "4.6.1", features = ["derive"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "connector"
+harness = false

@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_command_productivity_cp31 as policy
+from source_map import logical
 
 
 class Cp31ContractTests(unittest.TestCase):
@@ -77,9 +78,9 @@ class Cp31ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "aliases.rs":
+            if logical(path).name == "aliases.rs":
                 source = source.replace("prepare_transition", "removed_transition")
-            if path.name == "store.rs":
+            if logical(path).name == "store.rs":
                 source = source.replace("open_existing_read_only", "removed_read_only")
             return source
 
@@ -97,7 +98,7 @@ class Cp31ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "automexia.bash":
+            if logical(path).name == "automexia.bash":
                 source = source.replace(
                     "generator=automexia-devops/0.4.0",
                     "generator=automexia-devops/unknown",
@@ -113,9 +114,9 @@ class Cp31ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "test_shell_integration.sh":
+            if logical(path).name == "test_shell_integration.sh":
                 source = source.replace("state=collision", "removed-collision")
-            if path.name == "uninstall-unix.sh":
+            if logical(path).name == "uninstall-unix.sh":
                 source = source.replace("transaction.pending", "removed-journal")
             return source
 

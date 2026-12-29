@@ -109,84 +109,54 @@ impl SettingsView {
             return surface;
         }
         if let Some(editor) = &self.color_editor {
-            let label = self
+            let name = self
                 .catalog
                 .as_ref()
                 .and_then(|catalog| catalog.get(&editor.id))
                 .map_or("Value", |entry| entry.label.as_str());
-            add(
-                10,
-                Role::TextInput,
-                label,
-                &editor.draft,
-                editor
-                    .feedback
-                    .as_deref()
-                    .unwrap_or("Enter applies; Escape cancels"),
-                self.color_geometry.input,
-                editor.focus == ColorFocus::Hex,
-                true,
-            );
-            for (id, label, focus, rect) in [
-                (
-                    11,
-                    if editor.id.as_str().starts_with("configuration.") {
-                        "Export TOML patch"
-                    } else {
-                        "Apply"
-                    },
-                    ColorFocus::Apply,
-                    self.color_geometry.apply,
-                ),
-                (12, "Cancel", ColorFocus::Cancel, self.color_geometry.cancel),
-                (
-                    13,
-                    "Reset to configuration",
-                    ColorFocus::Reset,
-                    self.color_geometry.reset,
-                ),
-            ] {
-                add(
-                    id,
-                    Role::Button,
-                    label,
-                    "",
-                    "",
-                    rect,
-                    editor.focus == focus,
-                    focus != ColorFocus::Apply || editor_value(editor).is_some(),
-                );
-            }
-            let colors = self.color_palette_colors();
-            for (index, (focus, rect)) in
-                self.color_palette_controls().into_iter().enumerate()
-            {
-                let (label, role, selected) = match focus {
-                    ColorFocus::Suggested => ("Suggested colors".to_owned(), Role::RadioButton, !editor.show_favorites),
-                    ColorFocus::Favorites => ("Favorite colors".to_owned(), Role::RadioButton, editor.show_favorites),
-                    ColorFocus::FavoriteToggle => (
-                        if editor_value(editor).is_some_and(|v| matches!(v, SettingValue::Color(c) if self.color_favorites.contains(&c))) { "Remove favorite" } else { "Save favorite" }.to_owned(), Role::Button, false),
-                    ColorFocus::Swatch(i) => {
-                        let Some(&[r,g,b,a]) = colors.get(i) else { continue; };
-                        (format!("Color #{r:02X}{g:02X}{b:02X}{a:02X}"), Role::RadioButton,
-                            swatch_selected([r, g, b, a], &colors, editor))
-                    }
-                    _ => continue,
+            if let Some(pick) = editor.pick {
+                let message = if pick.missed {
+                    "No color there. Click a character in the terminal, or press Escape."
+                } else {
+                    "Click a character in the terminal to take its color, or press Escape."
                 };
                 add(
-                    30 + index as u64,
+                    24,
+                    Role::Status,
+                    message,
+                    "",
+                    "",
+                    self.color_geometry.card,
+                    true,
+                    true,
+                );
+                return surface;
+            }
+            let controls = if editor.text_limits.is_some() {
+                let g = self.color_geometry;
+                vec![
+                    (ColorFocus::Value, g.input),
+                    (ColorFocus::Apply, g.apply),
+                    (ColorFocus::Cancel, g.cancel),
+                    (ColorFocus::Reset, g.reset),
+                ]
+            } else {
+                self.color_controls()
+            };
+            for (focus, rect) in controls {
+                let focused = editor.focus == focus;
+                let enabled = self.color_control_enabled(focus);
+                let (id, role, label, value, description) =
+                    self.color_node(editor, name, focus);
+                add(
+                    id,
                     role,
                     &label,
-                    if selected { "On" } else { "Off" },
-                    match focus {
-                        ColorFocus::Suggested => "F1: browse suggested colors. Tab and arrows wrap inside colors; Escape returns here.",
-                        ColorFocus::Favorites => "F2: browse favorite colors. Tab and arrows wrap inside colors; Escape returns here, including when empty.",
-                        ColorFocus::FavoriteToggle => "F3: save or remove the draft favorite without applying it.",
-                        _ => "Tab, Shift+Tab and arrows wrap through colors. Enter or Space chooses a draft; Escape returns to the palette button. Apply commits the color.",
-                    },
+                    &value,
+                    description,
                     rect,
-                    editor.focus == focus,
-                    focus != ColorFocus::FavoriteToggle || editor_value(editor).is_some(),
+                    focused,
+                    enabled,
                 );
             }
             return surface;
@@ -353,5 +323,154 @@ impl SettingsView {
             }
         }
         surface
+    }
+
+    /// What a screen reader hears while a color is being edited.
+    pub(super) fn color_summary(&self, editor: &ColorEditor, name: &str) -> String {
+        let state = if editor_value(editor).is_some() {
+            "Ready to apply"
+        } else if editor.original.is_none() && editor.draft.is_empty() {
+            "No color set; Apply unavailable"
+        } else {
+            "Invalid color; Apply unavailable"
+        };
+        let notation = match editor.format {
+            ValueFormat::Hex => "Hex",
+            ValueFormat::Rgb => "RGB",
+            ValueFormat::Hsl => "HSL",
+        };
+        let spoken = editor.color.map_or_else(String::new, |color| {
+            format!(" {}.", automexia_ui_model::color::color_name(color))
+        });
+        let notice = editor
+            .feedback
+            .as_deref()
+            .map_or_else(String::new, |feedback| format!(" {feedback}"));
+        let source = self
+            .color_state()
+            .map_or_else(String::new, |source| format!(" {}.", source.label()));
+        format!("Edit color. {name}. {notation} value: {}.{spoken} {state}.{source}{notice} Tab moves through the color area, sliders, notation, value, swatches and buttons. Arrows adjust, Shift+Arrows in larger steps, and Enter chooses a focused swatch or applies. S or F3 saves or removes the color. Escape cancels; Reset restores configuration.", editor.draft)
+    }
+
+    /// Identity, role, name, value and help of one editor control.
+    fn color_node(
+        &self,
+        editor: &ColorEditor,
+        name: &str,
+        focus: ColorFocus,
+    ) -> (u64, Role, String, String, &'static str) {
+        const SLIDER: &str = "Arrows adjust; Shift or the Page keys take larger steps.";
+        let color = editor.color.or(editor.last_valid_color);
+        let button = |id: u64, label: &str| {
+            (id, Role::Button, label.to_owned(), String::new(), "")
+        };
+        match focus {
+            ColorFocus::Value => (
+                10,
+                Role::TextInput,
+                name.to_owned(),
+                editor.draft.clone(),
+                "Enter applies; Escape cancels",
+            ),
+            ColorFocus::Apply => button(
+                11,
+                if editor.id.as_str().starts_with("configuration.") {
+                    "Export TOML patch"
+                } else {
+                    "Apply"
+                },
+            ),
+            ColorFocus::Cancel => button(12, "Cancel"),
+            ColorFocus::Reset => button(13, "Reset to configuration"),
+            ColorFocus::Area => (
+                14,
+                Role::Slider,
+                "Saturation and brightness".into(),
+                format!(
+                    "Saturation {:.0}%, brightness {:.0}%",
+                    editor.hsv.saturation * 100.0,
+                    editor.hsv.value * 100.0
+                ),
+                "Left and right set saturation, up and down set brightness.",
+            ),
+            ColorFocus::Hue => (
+                15,
+                Role::Slider,
+                "Hue".into(),
+                format!("{:.0} degrees", editor.hsv.hue),
+                SLIDER,
+            ),
+            ColorFocus::Opacity => (
+                16,
+                Role::Slider,
+                "Opacity".into(),
+                format!(
+                    "{:.0}%",
+                    f32::from(color.map_or(u8::MAX, |color| color[3])) * 100.0 / 255.0
+                ),
+                SLIDER,
+            ),
+            ColorFocus::Original => button(17, "Go back to the current color"),
+            ColorFocus::Save => button(
+                18,
+                if editor
+                    .color
+                    .is_some_and(|color| self.color_favorites.contains(&color))
+                {
+                    "Remove saved color"
+                } else {
+                    "Save color"
+                },
+            ),
+            ColorFocus::Copy => button(19, "Copy color"),
+            ColorFocus::Pick => (
+                23,
+                Role::Button,
+                "Pick from terminal".into(),
+                String::new(),
+                "Or press I outside the value field.",
+            ),
+            ColorFocus::Format(format) => {
+                let (id, label) = match format {
+                    ValueFormat::Hex => (20, "Hex notation"),
+                    ValueFormat::Rgb => (21, "RGB notation"),
+                    ValueFormat::Hsl => (22, "HSL notation"),
+                };
+                (
+                    id,
+                    Role::RadioButton,
+                    label.into(),
+                    if format == editor.format { "On" } else { "Off" }.into(),
+                    "Left and right choose the notation.",
+                )
+            }
+            ColorFocus::Swatch(row, index) => {
+                let (base, row_name) = match row {
+                    SwatchRow::Shades => (30, "Shade"),
+                    SwatchRow::Theme => (50, "Theme color"),
+                    SwatchRow::Saved => (70, "Saved color"),
+                    SwatchRow::Recent => (90, "Recent color"),
+                };
+                let colors = self.swatch_colors(row);
+                let color = colors.get(index).copied().unwrap_or_default();
+                let [r, g, b, a] = color;
+                (
+                    base + index as u64,
+                    Role::RadioButton,
+                    format!(
+                        "{row_name} {}: {}, #{r:02X}{g:02X}{b:02X}{a:02X}",
+                        index + 1,
+                        automexia_ui_model::color::color_name(color)
+                    ),
+                    if swatch_selected(color, &colors, editor) {
+                        "On"
+                    } else {
+                        "Off"
+                    }
+                    .into(),
+                    "Arrows move between swatches; Enter or Space chooses one; Delete removes a saved color.",
+                )
+            }
+        }
     }
 }

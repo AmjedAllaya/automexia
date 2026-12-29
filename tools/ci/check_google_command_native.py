@@ -9,8 +9,9 @@ import unittest
 from urllib.parse import quote, unquote, urlsplit
 
 import qa_process
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 BINARY = None
 SHELLS = []
 

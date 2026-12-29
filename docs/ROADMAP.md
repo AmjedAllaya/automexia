@@ -113,8 +113,8 @@ not evidence that a public package exists.
 | **Fully done (signed GitHub publication)** | Official v0.4.0 Linux Early Access publication | Run `34035788913` passed on source `6d3fcf6910155fde1f582e56be87141526e9a660`. All six packages and ten evidence files are public and immutable. Independent anonymous downloads, hashes, trusted Minisign signature, release attestation, all sixteen asset attestations and generated handoff identity passed. Website activation and offline backup remain separate responsibilities. |
 | **Not done** | Public download activation | Consume only the workflow-generated activation handoff, verify every live asset from a signed-out client, then enable the landing-page routes. |
 
-The exact current status and remaining external gates are documented in
-[Public Linux Early Access distribution](PUBLIC-RELEASE-DISTRIBUTION.md).
+This table is a record of v0.4.0. The publisher that produced it has since been
+removed; new packages come from the workflows in [Releasing](../RELEASING.md).
 
 ### Build and CI performance status
 
@@ -133,8 +133,6 @@ See [QA diagnostic privacy](TESTING.md#qa-diagnostic-privacy).
 | **Fully done (source and local contract)** | Cargo intermediates are separated from final artifacts; assurance tools are shared through an integrity-checked content-addressed cache; disposable verification and QA benchmark targets have explicit cleanup owners; cache inventory and dry-run-first GC protect current, dirty, leased, live, required, recent, linked, and unexpected paths | Obtain current native evidence on every claimed host and keep any destructive legacy/worktree cleanup an explicit reviewed action. |
 | **Fully done (CI trigger policy)** | GitHub's free hosted CI remains automatic for pushes and pull requests; the local pre-push hook is a tested non-blocking placeholder with the manual command preserved as a comment | A future automatic-local policy change must update the generator, mutation tests, contributor docs, and cache/resource budget together. |
 
-The complete design and evidence ledger is
-[CI and build performance plan](CI-BUILD-PERFORMANCE-PLAN.md).
 The cache lifecycle and cleanup guide is
 [Development cache and build storage](DEVELOPMENT-CACHE.md).
 

@@ -30,10 +30,15 @@
 //! * [`export`] verifies the audit log and streams it as JSON lines or CSV.
 //! * [`worktree`] gives each task a Git worktree, reaching Git through the
 //!   [`worktree::Git`] port.
+//! * [`checkpoint`] saves a copy of the project's files before each prompt and
+//!   puts them back on request.
+//! * [`handoff`] writes the text that hands a command's failure to an agent.
+//! * [`past`] reads the session files an agent saved, for `automexia agent
+//!   history` and `usage`.
 //!
 //! The modules above open no socket and read no environment variable. The one
 //! place they start a process is [`worktree::SystemGit`], the adapter that runs
-//! the `git` program for `automexia agent worktree`.
+//! the `git` program for `automexia agent worktree` and for checkpoints.
 //!
 //! The one layer that does look at the machine is [`integration`]. It connects
 //! the extension to the application through the hosting points of the
@@ -52,15 +57,18 @@ pub mod approval;
 pub mod audit;
 pub mod board;
 pub mod cadence;
+pub mod checkpoint;
 pub mod command;
 pub mod doctor;
 pub mod event;
 pub mod export;
+pub mod handoff;
 pub mod hook;
 pub mod host;
 pub mod installer;
 pub mod integration;
 pub mod managed;
+pub mod past;
 pub mod policy;
 pub mod protocol;
 pub mod registry;
@@ -70,6 +78,8 @@ pub mod worktree;
 
 /// Largest command or hook payload text the crate will inspect, in bytes.
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
+/// Largest proposed plan kept for its card, in bytes.
+pub const MAX_PLAN_BYTES: usize = 16 * 1024;
 /// Largest text field retained from an agent event (paths, session ids), in bytes.
 pub const MAX_FIELD_BYTES: usize = 4 * 1024;
 /// Largest serialized hook request or response, in bytes.

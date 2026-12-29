@@ -33,6 +33,8 @@ pub const KITTY_PLACEHOLDER: char = '\u{10EEEE}';
 pub struct StoredImage {
     pub data: GraphicData,
     pub transmission_time: crate::time::Instant,
+    /// Sent without `i=` or `I=`, so the client cannot refer to it again.
+    pub anonymous: bool,
 }
 
 /// Overlay placement for a kitty graphics image.
@@ -1079,6 +1081,7 @@ impl Graphics {
             StoredImage {
                 data,
                 transmission_time: now,
+                anonymous: false,
             },
         );
         self.total_bytes += new_bytes;
@@ -1101,6 +1104,35 @@ impl Graphics {
         self.kitty_image_numbers
             .get(&image_number)
             .and_then(|id| self.kitty_images.get(id))
+    }
+
+    /// Record that the stored image `image_id` was sent without an id.
+    pub fn mark_kitty_image_anonymous(&mut self, image_id: u32) {
+        if let Some(image) = self.kitty_images.get_mut(&image_id) {
+            image.anonymous = true;
+        }
+    }
+
+    /// Free the anonymous images that no placement shows any more: nothing can
+    /// refer to them again. Images the client named stay stored, as the
+    /// protocol requires. Returns whether any were freed.
+    pub fn drop_unplaced_anonymous_images(&mut self) -> bool {
+        if !self.kitty_images.values().any(|image| image.anonymous) {
+            return false;
+        }
+        let shown: std::collections::HashSet<u32> = self
+            .kitty_placements
+            .values()
+            .map(|placement| placement.image_id)
+            .chain(
+                self.kitty_virtual_placements
+                    .keys()
+                    .map(|(image, _)| *image),
+            )
+            .collect();
+        let before = self.kitty_images.len();
+        self.delete_kitty_images(|id, image| image.anonymous && !shown.contains(id));
+        self.kitty_images.len() != before
     }
 
     /// Delete kitty graphics images
