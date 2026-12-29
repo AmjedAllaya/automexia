@@ -656,11 +656,12 @@ if ($bashIntegration -notmatch '"\$PWD"' -or $bashIntegration -match 'PROMPT_DIR
 if ($zshIntegration -notmatch '"\$PWD"' -or $zshIntegration -match '%[0-9]*~') { throw 'Zsh integration does not emit the complete current path' }
 if ($bashIntegration -match '__automexia_git_segment' -or $zshIntegration -match '__automexia_git_segment') { throw 'POSIX prompts still duplicate Git context on the editable path row' }
 foreach ($source in @($bashIntegration, $zshIntegration)) {
+    # Theme palette indexes, so every built-in theme colours the path.
     foreach ($pathColor in @(
-        '98;176;255', '80;213;255', '167;139;250', '72;167;255',
-        '184;243;107', '88;113;141'
+        "root_color=`$'\e[34m'", "parent_cyan=`$'\e[36m'", "parent_violet=`$'\e[35m'",
+        "parent_blue=`$'\e[94m'", "leaf_color=`$'\e[32m'", "separator_color=`$'\e[90m'"
     )) {
-        if ($source -notmatch [regex]::Escape($pathColor)) { throw "POSIX prompt path is missing semantic color $pathColor" }
+        if (-not $source.Contains($pathColor)) { throw "POSIX prompt path is missing semantic color $pathColor" }
     }
     if ($source -notmatch 'function ls \{ __automexia_eza') { throw 'POSIX integration does not enable icon-aware ls through eza' }
     if ($source -notmatch 'function ll \{ __automexia_eza -lah --git') { throw 'POSIX integration does not enable the detailed Git-aware listing' }

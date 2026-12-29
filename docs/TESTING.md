@@ -1774,6 +1774,11 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
+`tools/ci/test_shell_integration.ps1` runs on Windows only, under both `pwsh`
+and `powershell`. Pull request CI does not run it, nor the application and
+workspace tests on Windows, so run them on a disposable Windows runner after
+changing shell integration, the installer or a Windows path.
+
 Bash, Zsh and Fish on Linux read the `os-release` identity in their own process
 (`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
 `awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
