@@ -116,7 +116,6 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `7baad0a` | Restrict Glyph Protocol registrations to U+100000..U+1003FF. It breaks clients that register at U+E000. | A compatibility decision. |
 | `260bf95`, `284f9a9`, `a3b0819`, `99143d6` | The input and wakeup latency series. Automexia already caps locked reads at 64 KiB. | Measure first with the `pty_latency` example from `7c2ee76`. |
 | `af4a330`, `d7b2d51`, `4ddaa22`, `1106bb8`, `761f5a5` | The style-table saturation redesign. Automexia saturates at 65,535 styles per grid and then uses the default style. | An ADR. |
-| `cd64f8b` | Inline IME composition. The Windows `ISC_SHOWUICOMPOSITIONWINDOW` mask fix must ship with inline preedit rendering. | An ADR and native IME evidence. |
 | `aaa6dc1` | OSC 7501 program status. | Evidence that agent CLIs emit it; adoption was not confirmed. |
 | `93983b7` | Notify when a command finishes. Automexia already receives OSC 133 C and D and can build this on its own events. | A product decision. |
 | `a04054b`, `0156493`, `04bea19`, `96698f8`, `51e234f`, `9aff5b8`, `64e441e`, `0f274e8` | The code has diverged, so each needs checking. | Port upstream's tests first and see what fails. |
@@ -129,6 +128,7 @@ Ported on 2026-12-22 from the table above, by behavior.
 |---|---|---|
 | `2f0f660`, `59203cc` (CoreText faces; `2f0f660` is by Ayman Bagabas) | A macOS font lookup keeps the face CoreText matched instead of reopening its file, which loaded the first face of a variable font or a collection. Coverage, advances and the system cascade use the same handle. | `sugarloaf` font tests, run by the macOS CI job. |
 | `49ad037` (layer gravity) | The Metal layer pins its contents to the top left, so a stale frame is not stretched after sleep and wake or a change of screen scale. | A `sugarloaf` test reads the layer's gravity back in the macOS CI job. The visual effect has not been checked on a physical Mac. |
+| `cd64f8b` (the Windows composition-window mask) | Ported on 2026-12-29 with inline composition in every typing field ([ADR 0128](docs/adr/0128-windows-inline-composition.md)). | `rio-window` Windows tests and application field tests. No run with a Japanese or Chinese input method on a Windows desktop yet. |
 
 Not applicable or already covered: the partial-UTF-8 fix `4c41e1c` (Automexia
 fixed it independently), PTY close and SIGHUP lifecycle, close-on-exec, the

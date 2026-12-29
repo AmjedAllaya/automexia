@@ -132,6 +132,8 @@ pub(crate) struct TableView {
     left: usize,
     /// The filter as it was before this edit began; Escape restores it.
     editing: Option<String>,
+    /// Filter text the input method is still composing.
+    composing: String,
     /// What the pending `Effect::Copy` writes. Reset by every key press.
     copy_kind: CopyKind,
     /// A short result of the last action, shown until the next key press.
@@ -190,6 +192,7 @@ impl TableView {
         self.format = ExportFormat::default();
         (self.first, self.left) = (0, 0);
         (self.menu, self.editing, self.pressed) = (None, None, None);
+        self.composing.clear();
         self.reshape();
     }
 
@@ -620,6 +623,24 @@ impl TableView {
         }
     }
 
+    /// Composed text for the filter being typed. It applies once committed.
+    fn compose(&mut self, ime: &rio_window::event::Ime) -> Effect {
+        use rio_window::event::Ime;
+        match ime {
+            Ime::Preedit(text, _) => {
+                self.composing = crate::ime::field_composition(text, MAX_FILTER_BYTES);
+            }
+            Ime::Commit(text) => {
+                self.composing.clear();
+                self.edit_filter(|filter| {
+                    filter.extend(text.chars().filter(|c| !c.is_control()))
+                });
+            }
+            Ime::Enabled | Ime::Disabled => {}
+        }
+        Effect::Consumed
+    }
+
     pub(crate) fn key(
         &mut self,
         key: &Key,
@@ -710,6 +731,7 @@ impl TableView {
         match character.to_ascii_lowercase().as_str() {
             "/" => {
                 self.editing = self.explorer.as_ref().map(|e| e.filter().to_owned());
+                self.composing.clear();
             }
             "?" => self.help = true,
             "q" => return Effect::Close,
@@ -1093,14 +1115,7 @@ impl TableView {
             }
             // Typing a filter accepts composed text; anywhere else IME input
             // stays in table mode and never reaches the shell.
-            WindowEvent::Ime(rio_window::event::Ime::Commit(text))
-                if self.editing.is_some() =>
-            {
-                self.edit_filter(|filter| {
-                    filter.extend(text.chars().filter(|c| !c.is_control()))
-                });
-                Effect::Consumed
-            }
+            WindowEvent::Ime(ime) if self.editing.is_some() => self.compose(ime),
             WindowEvent::MouseInput { .. }
             | WindowEvent::Ime(_)
             | WindowEvent::Touch(_)

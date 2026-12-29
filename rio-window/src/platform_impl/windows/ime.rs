@@ -2,18 +2,57 @@ use std::ffi::{c_void, OsString};
 use std::os::windows::prelude::OsStringExt;
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
 use windows_sys::Win32::UI::Input::Ime::{
     ImmAssociateContextEx, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
     ImmSetCandidateWindow, ImmSetCompositionWindow, ATTR_TARGET_CONVERTED,
     ATTR_TARGET_NOTCONVERTED, CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM,
     GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR, HIMC, IACE_CHILDREN,
-    IACE_DEFAULT,
+    IACE_DEFAULT, ISC_SHOWUICOMPOSITIONWINDOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_IMMENABLED};
 
 use crate::dpi::{Position, Size};
 use crate::platform::windows::HWND;
+
+/// `WM_IME_SETCONTEXT` lists in `lparam`, not `wparam`, the windows the system
+/// should draw for an input method. Takes the composition window off that list
+/// and leaves the candidate windows on it.
+pub(crate) fn without_composition_window(options: LPARAM) -> LPARAM {
+    options & !(ISC_SHOWUICOMPOSITIONWINDOW as LPARAM)
+}
+
+/// The byte offset in `text` of a position that Windows gives in UTF-16 units.
+fn byte_offset(text: &str, units: usize) -> usize {
+    let mut seen = 0;
+    for (offset, character) in text.char_indices() {
+        if seen >= units {
+            return offset;
+        }
+        seen += character.len_utf16();
+    }
+    text.len()
+}
+
+/// The bytes of the clause that the input method is converting. Windows gives
+/// one attribute for each UTF-16 unit.
+fn targeted_clause(text: &str, attributes: &[u8]) -> Option<(usize, usize)> {
+    let mut first = None;
+    let mut unit = 0;
+    for (offset, character) in text.char_indices() {
+        let targeted = attributes.get(unit).is_some_and(|&attribute| {
+            let attribute = u32::from(attribute);
+            attribute == ATTR_TARGET_CONVERTED || attribute == ATTR_TARGET_NOTCONVERTED
+        });
+        match (first, targeted) {
+            (None, true) => first = Some(offset),
+            (Some(first), false) => return Some((first, offset)),
+            _ => {}
+        }
+        unit += character.len_utf16();
+    }
+    first.map(|first| (first, text.len()))
+}
 
 pub struct ImeContext {
     hwnd: HWND,
@@ -33,32 +72,15 @@ impl ImeContext {
         let attrs =
             unsafe { self.get_composition_data(GCS_COMPATTR) }.unwrap_or_default();
 
-        let mut first = None;
-        let mut last = None;
-        let mut boundary_before_char = 0;
-
-        for (attr, chr) in attrs.into_iter().zip(text.chars()) {
-            let char_is_targeted = attr as u32 == ATTR_TARGET_CONVERTED
-                || attr as u32 == ATTR_TARGET_NOTCONVERTED;
-
-            if first.is_none() && char_is_targeted {
-                first = Some(boundary_before_char);
-            } else if first.is_some() && last.is_none() && !char_is_targeted {
-                last = Some(boundary_before_char);
+        let (first, last) = match targeted_clause(&text, &attrs) {
+            Some((first, last)) => (Some(first), Some(last)),
+            None => {
+                // IME haven't split words and select any clause yet, so trying to
+                // retrieve normal cursor.
+                let cursor = unsafe { self.get_composition_cursor(&text) };
+                (cursor, cursor)
             }
-
-            boundary_before_char += chr.len_utf8();
-        }
-
-        if first.is_some() && last.is_none() {
-            last = Some(text.len());
-        } else if first.is_none() {
-            // IME haven't split words and select any clause yet, so trying to retrieve normal
-            // cursor.
-            let cursor = unsafe { self.get_composition_cursor(&text) };
-            first = cursor;
-            last = cursor;
-        }
+        };
 
         Some((text, first, last))
     }
@@ -70,7 +92,7 @@ impl ImeContext {
     unsafe fn get_composition_cursor(&self, text: &str) -> Option<usize> {
         let cursor =
             unsafe { ImmGetCompositionStringW(self.himc, GCS_CURSORPOS, null_mut(), 0) };
-        (cursor >= 0).then(|| text.chars().take(cursor as _).map(|c| c.len_utf8()).sum())
+        (cursor >= 0).then(|| byte_offset(text, cursor as usize))
     }
 
     unsafe fn get_composition_string(&self, gcs_mode: u32) -> Option<String> {
@@ -166,5 +188,37 @@ impl ImeContext {
 impl Drop for ImeContext {
     fn drop(&mut self) {
         unsafe { ImmReleaseContext(self.hwnd, self.himc) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_composition_window_is_taken_off_the_list() {
+        // ISC_SHOWUIALL, which Windows sends when the window gains focus.
+        let all = 0xC000_000F_u32 as LPARAM;
+        let kept = without_composition_window(all);
+        assert_eq!(kept & ISC_SHOWUICOMPOSITIONWINDOW as LPARAM, 0);
+        assert_eq!(kept | ISC_SHOWUICOMPOSITIONWINDOW as LPARAM, all);
+        assert_eq!(without_composition_window(0), 0);
+    }
+
+    #[test]
+    fn positions_follow_utf16_units() {
+        // U+20BB7 takes two UTF-16 units and four bytes.
+        let text = "\u{20BB7}\u{91CE}a";
+        assert_eq!(byte_offset(text, 0), 0);
+        assert_eq!(byte_offset(text, 2), 4);
+        assert_eq!(byte_offset(text, 3), 7);
+        assert_eq!(byte_offset(text, 9), text.len());
+
+        let target = ATTR_TARGET_CONVERTED as u8;
+        assert_eq!(targeted_clause(text, &[0, 0, target, 0]), Some((4, 7)));
+        assert_eq!(targeted_clause(text, &[target, target, 0, 0]), Some((0, 4)));
+        assert_eq!(targeted_clause(text, &[0, 0, 0, target]), Some((7, 8)));
+        assert_eq!(targeted_clause(text, &[0; 4]), None);
+        assert_eq!(targeted_clause(text, &[]), None);
     }
 }
