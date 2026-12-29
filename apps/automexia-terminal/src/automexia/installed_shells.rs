@@ -15,7 +15,6 @@ const MAX_PATH_FOLDERS: usize = 256;
 /// WSL distributions that are offered.
 const MAX_DISTRIBUTIONS: usize = 16;
 /// The most of `/etc/shells` that is read.
-#[cfg(unix)]
 const MAX_SHELLS_FILE: u64 = 16 * 1024;
 /// Distributions that run a product and are not for a person to work in.
 const SERVICE_DISTRIBUTIONS: [&str; 4] = [
@@ -53,19 +52,24 @@ pub(crate) struct Host<'a> {
 /// Every ready profile for this computer.
 pub(crate) fn detect() -> Vec<NamedProfile> {
     let variable = |name: &str| std::env::var_os(name);
+    let platform = ProfilePlatform::current();
+    let (distributions, git_folders) = windows_records();
     profiles(&Host {
-        platform: ProfilePlatform::current(),
+        platform,
         path: std::env::var_os("PATH")
             .map(|value| std::env::split_paths(&value).collect())
             .unwrap_or_default(),
-        shells_file: shells_file(),
-        distributions: registered_distributions(),
-        git_folders: recorded_git_folders(),
+        shells_file: if platform == ProfilePlatform::Windows {
+            String::new()
+        } else {
+            shells_file()
+        },
+        distributions,
+        git_folders,
         variable: &variable,
     })
 }
 
-#[cfg(unix)]
 fn shells_file() -> String {
     use std::io::Read;
     let mut text = String::new();
@@ -75,11 +79,6 @@ fn shells_file() -> String {
         text.clear();
     }
     text
-}
-
-#[cfg(not(unix))]
-fn shells_file() -> String {
-    String::new()
 }
 
 /// Whether `path` names a program that can be started.
@@ -311,111 +310,48 @@ fn unix(host: &Host<'_>) -> Vec<NamedProfile> {
         .collect()
 }
 
+/// What Windows recorded about this user's WSL distributions, and where Git for
+/// Windows is. Reading the registry starts nothing, unlike `wsl.exe`, which
+/// offers to install WSL where it is missing.
 #[cfg(windows)]
-fn registry_text(
-    hive: windows_sys::Win32::System::Registry::HKEY,
-    key: &str,
-    name: &str,
-) -> Option<String> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_SZ};
-    let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (key, name) = (wide(key), wide(name));
-    let mut value = [0u16; 512];
-    let mut bytes = std::mem::size_of_val(&value) as u32;
-    // SAFETY: a predefined hive, NUL-terminated names and a live aligned buffer
-    // whose capacity in bytes is passed with it.
-    let result = unsafe {
-        RegGetValueW(
-            hive,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            value.as_mut_ptr().cast(),
-            &mut bytes,
-        )
+fn windows_records() -> (Vec<String>, Vec<PathBuf>) {
+    use winreg::{
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+        RegKey,
     };
-    if result != ERROR_SUCCESS {
-        return None;
-    }
-    let length = value.iter().position(|unit| *unit == 0)?;
-    String::from_utf16(&value[..length]).ok()
-}
-
-/// The distributions Windows registered for this user. Reading the registry
-/// starts nothing, unlike `wsl.exe`, which offers to install WSL where it is
-/// missing.
-#[cfg(windows)]
-fn registered_distributions() -> Vec<String> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    };
-    const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
-    let path: Vec<u16> = LXSS.encode_utf16().chain(Some(0)).collect();
-    let mut key: HKEY = std::ptr::null_mut();
-    // SAFETY: a predefined hive, a NUL-terminated name and a live out pointer.
-    let opened =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) };
-    if opened != ERROR_SUCCESS {
-        return Vec::new();
-    }
-    let mut names = Vec::new();
+    let user = RegKey::predef(HKEY_CURRENT_USER);
     // Windows keeps one subkey for each distribution.
-    for index in 0..(MAX_DISTRIBUTIONS as u32 * 4) {
-        let mut subkey = [0u16; 256];
-        let mut length = subkey.len() as u32;
-        // SAFETY: the key is open, and the buffer's capacity is passed with it.
-        let result = unsafe {
-            RegEnumKeyExW(
-                key,
-                index,
-                subkey.as_mut_ptr(),
-                &mut length,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        if result != ERROR_SUCCESS {
-            break;
-        }
-        let Ok(subkey) = String::from_utf16(&subkey[..length as usize]) else {
-            continue;
-        };
-        if let Some(name) = registry_text(
-            HKEY_CURRENT_USER,
-            &format!("{LXSS}\\{subkey}"),
-            "DistributionName",
-        ) {
-            names.push(name);
-        }
-    }
-    // SAFETY: opened above and not used again.
-    unsafe { RegCloseKey(key) };
-    names
-}
-
-#[cfg(windows)]
-fn recorded_git_folders() -> Vec<PathBuf> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
-        .into_iter()
-        .filter_map(|hive| registry_text(hive, r"SOFTWARE\GitForWindows", "InstallPath"))
+    let distributions = user
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Lxss")
+        .map(|lxss| {
+            lxss.enum_keys()
+                .take(MAX_DISTRIBUTIONS * 4)
+                .filter_map(Result::ok)
+                .filter_map(|key| {
+                    lxss.open_subkey(key)
+                        .ok()?
+                        .get_value("DistributionName")
+                        .ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let git_folders = [user, RegKey::predef(HKEY_LOCAL_MACHINE)]
+        .iter()
+        .filter_map(|hive| {
+            hive.open_subkey(r"SOFTWARE\GitForWindows")
+                .ok()?
+                .get_value::<String, _>("InstallPath")
+                .ok()
+        })
         .map(PathBuf::from)
-        .collect()
+        .collect();
+    (distributions, git_folders)
 }
 
 #[cfg(not(windows))]
-fn registered_distributions() -> Vec<String> {
-    Vec::new()
-}
-
-#[cfg(not(windows))]
-fn recorded_git_folders() -> Vec<PathBuf> {
-    Vec::new()
+fn windows_records() -> (Vec<String>, Vec<PathBuf>) {
+    (Vec::new(), Vec::new())
 }
 
 #[cfg(test)]

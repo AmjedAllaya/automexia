@@ -941,6 +941,7 @@ dependencies = [
  "url",
  "wgpu",
  "windows-sys 0.61.2",
+ "winreg",
  "winres",
  "zeroize",
 ]
