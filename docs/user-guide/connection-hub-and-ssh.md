@@ -71,7 +71,8 @@ an escape before a quote, another backslash or a space, so `User CORP\jdoe` is
 read as written. A relative `Include` is resolved against the folder of the file
 you chose, as OpenSSH resolves it against `~/.ssh`, and `~/` works when that
 folder is `.ssh`. Each included file applies to the `Host` block that includes it,
-and a `Host` or `Match` line inside it ends with the file. An include that would
+and a `Host` or `Match` line inside it ends with the file. On Windows, a path with
+`..` is followed there too, under the same limits. An include that would
 leave the folder you chose, goes through a symbolic link, or uses a variable such
 as `$HOME` or a token such as `%d` is not read and is skipped without hiding the
 other hosts; choose that file as well to include it.
