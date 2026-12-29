@@ -6693,7 +6693,7 @@ pub(crate) fn font_family_candidate(
     Ok(candidate)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 #[path = "settings_snapshot_tests.rs"]
 mod snapshot_tests;
 

@@ -10,6 +10,8 @@
 //! defaults, so these tests are compiled for Linux only. What differs with the
 //! enabled features is left out, so any set of features gives the same result.
 
+#![cfg(target_os = "linux")]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
