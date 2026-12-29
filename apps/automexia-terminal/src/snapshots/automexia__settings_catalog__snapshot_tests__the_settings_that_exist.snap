@@ -31,6 +31,7 @@ general.recovery_history [Terminal, Core, Restart] boolean default=true (availab
 configuration.session-recovery [Terminal, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
 general.copy_on_select [Input, Core, Immediate] boolean default=false (available)
 general.paste_images [Input, Core, Immediate] boolean default=true (available)
+general.right_click_menu [Input, Core, Immediate] boolean default=true (available)
 general.hide_cursor_when_typing [Input, Core, Immediate] boolean default=false (available)
 general.alt_escape [Input, Core, Immediate] boolean default=false (available)
 general.ime_position [Input, Core, Immediate] boolean default=true (available)
