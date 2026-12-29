@@ -2,15 +2,16 @@
 source: apps/automexia-terminal/src/settings_snapshot_tests.rs
 expression: "format!(\"files after one save: {names}\\nfiles after two saves: {second_names}\\n\\n{text}\")"
 ---
-files after one save: state/user-preferences-v17.lock, state/user-preferences-v18.toml
-files after two saves: state/user-preferences-v17.lock, state/user-preferences-v18.previous.toml, state/user-preferences-v18.toml
+files after one save: state/user-preferences-v17.lock, state/user-preferences-v19.toml
+files after two saves: state/user-preferences-v17.lock, state/user-preferences-v19.previous.toml, state/user-preferences-v19.toml
 
-schema-version = 18
+schema-version = 19
 font-size = 19.0
 
 [general]
 cursor-shape = "Underline"
 copy-on-select = true
+program-clipboard-write = true
 confirm-before-quit = false
 hide-cursor-when-typing = true
 selection-foreground = true

@@ -35,6 +35,8 @@ general.scrollbar <- false
   + general.scrollbar = false
 general.output_notifications <- false
   + general.output-notifications = false
+general.program_clipboard_write <- true
+  + general.program-clipboard-write = true
 general.cursor_blink <- true
   + general.cursor-blink = true
 general.cursor_interval <- 801
@@ -471,15 +473,15 @@ kubernetes.backgrounds.info <- #11223344
 kubernetes.backgrounds.debug <- #11223344
   + visual.kubernetes.debug-background = "#11223344"
 output.opacity.error <- 35
-  + visual.highlight.error-background = "#690c1959"
+  + visual.highlight.error-background = "#f0035259"
 output.opacity.warning <- 32
-  + visual.highlight.warning-background = "#60450052"
+  + visual.highlight.warning-background = "#dc9a0752"
 output.opacity.success <- 1
-  + visual.highlight.success-background = "#09572e03"
+  + visual.highlight.success-background = "#08b72503"
 output.opacity.info <- 1
-  + visual.highlight.info-background = "#00465f03"
+  + visual.highlight.info-background = "#04c2cc03"
 output.opacity.debug <- 1
-  + visual.highlight.debug-background = "#2b2d5903"
+  + visual.highlight.debug-background = "#0876db03"
 command_output.opacity.success <- 11
   + visual.command-output.success = "#2ad9471c"
 command_output.opacity.failure <- 11
@@ -487,15 +489,15 @@ command_output.opacity.failure <- 11
 command_output.opacity.neutral <- 11
   + visual.command-output.neutral = "#2d9aff1c"
 kubernetes.opacity.error <- 35
-  + visual.kubernetes.error-background = "#690c1959"
+  + visual.kubernetes.error-background = "#f0035259"
 kubernetes.opacity.warning <- 32
-  + visual.kubernetes.warning-background = "#60450052"
+  + visual.kubernetes.warning-background = "#dc9a0752"
 kubernetes.opacity.success <- 1
-  + visual.kubernetes.success-background = "#09572e03"
+  + visual.kubernetes.success-background = "#08b72503"
 kubernetes.opacity.info <- 1
-  + visual.kubernetes.info-background = "#00465f03"
+  + visual.kubernetes.info-background = "#04c2cc03"
 kubernetes.opacity.debug <- 1
-  + visual.kubernetes.debug-background = "#2b2d5903"
+  + visual.kubernetes.debug-background = "#0876db03"
 interface.footer.visible <- false
   + visual.interface.appearance.footer.visible = false
 interface.header.background <- #11223344
