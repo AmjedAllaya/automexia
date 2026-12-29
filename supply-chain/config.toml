@@ -497,10 +497,6 @@ audit-as-crates-io = true
 [policy.teletypewriter]
 audit-as-crates-io = true
 
-[policy.zbus]
-audit-as-crates-io = false
-notes = "Modified local source carries the RUSTSEC-2026-0724 backport, is pinned by test_rustsec_exceptions.py and tested through rio-notifier. This is not an audit of the registry package. Transitive registry dependencies retain normal review requirements. See third-party/zbus/UPSTREAM.md."
-
 [[exemptions.ab_glyph]]
 version = "0.2.33"
 criteria = "safe-to-deploy"
@@ -3181,6 +3177,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.yoke-derive]]
 version = "0.8.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.zbus]]
+version = "5.18.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.zbus_macros]]
