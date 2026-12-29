@@ -46,8 +46,7 @@
     "artifact attestations",
     "protected-environment reviewers",
     "dependency review",
-    "code scanning result upload",
-    "ruleset enforcement"
+    "code scanning result upload"
   ],
   "release_platforms": [
     "windows-2025 x86_64",
