@@ -843,6 +843,9 @@ where
     /// output detection truthful even when the source prompt leaves the
     /// bounded scrollback ring before OSC 133 D arrives.
     semantic_command_output_observed: bool,
+    /// Set while a WSL start has printed nothing yet. A cold start boots the
+    /// distribution first, and Windows shows nothing meanwhile.
+    wsl_start: Option<std::time::Instant>,
     /// Pane-local identity for completed commands. It is independent from
     /// physical rows so renderer pulses remain stable through reflow.
     semantic_command_result_sequence: u64,
@@ -896,6 +899,27 @@ impl<U: EventListener> Crosswords<U> {
     #[inline]
     pub fn content_stamp(&self) -> archive::ContentStamp {
         archive::ContentStamp::new(self.instance_id, self.display_generation)
+    }
+
+    /// A WSL session is starting here. Call after any saved history is back on
+    /// screen, so that only what the distribution prints ends the wait.
+    pub fn expect_wsl_start(&mut self) {
+        self.wsl_start = Some(std::time::Instant::now());
+        self.damage_cursor_line();
+    }
+
+    /// When the WSL start that has printed nothing yet began.
+    pub fn wsl_start(&self) -> Option<std::time::Instant> {
+        self.wsl_start
+    }
+
+    /// The first visible character ends the wait. Blank cells are only Windows
+    /// clearing its console.
+    #[inline]
+    fn end_wsl_start_wait(&mut self, mut printed: impl Iterator<Item = char>) {
+        if self.wsl_start.is_some() && printed.any(|c| c != ' ') {
+            self.wsl_start = None;
+        }
     }
 
     pub fn session_activity(&self) -> SessionActivity {
@@ -978,6 +1002,7 @@ impl<U: EventListener> Crosswords<U> {
             semantic_command_candidate: None,
             semantic_command_started: None,
             semantic_command_output_observed: false,
+            wsl_start: None,
             semantic_command_result_sequence: 0,
             instance_id: archive::next_instance_id(),
             display_generation: 0,
@@ -5399,6 +5424,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         #[cfg(any(windows, test))]
         self.clear_wsl_host_enter();
         self.semantic_command_output_observed = false;
+        self.wsl_start = None;
         self.pending_semantic_command_boundary = None;
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
@@ -5802,6 +5828,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.release_active_prompt_follow();
         self.shell_clear_deadline = None;
         self.shell_clear_rehome_deadline = None;
+        self.wsl_start = None;
         // OSC 133 B/C are optional in several integrations. A valid D can
         // therefore close the currently active prompt even when no explicit
         // command candidate or timer was established. Capture this bounded,
@@ -6090,6 +6117,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
+        self.end_wsl_start_wait(std::iter::once(c));
 
         // Handle zero-width characters.
         if width == 0 {
@@ -6244,6 +6272,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
+        self.end_wsl_start_wait(codepoints.iter().filter_map(|&cp| char::from_u32(cp)));
         if !codepoints.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
@@ -6357,6 +6386,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // The caller guarantees `s` is ASCII; charset mapping and insert
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
+        self.end_wsl_start_wait(s.chars());
         if !s.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();

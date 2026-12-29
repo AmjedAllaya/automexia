@@ -38,6 +38,7 @@ pub(crate) mod ui_theme;
 pub mod utils;
 #[cfg(windows)]
 pub(crate) mod wsl_setup;
+mod wsl_start;
 
 use rio_backend::crosswords::grid::row::{Row, SemanticPrompt};
 use rio_backend::crosswords::grid::Dimensions;
@@ -1825,6 +1826,7 @@ impl Renderer {
                 context.renderable_content.history_size = terminal.history_size();
                 context.renderable_content.lines_evicted = terminal.lines_evicted();
                 context.renderable_content.blinking_cursor = terminal.blinking_cursor;
+                context.renderable_content.wsl_start = terminal.wsl_start();
                 context.renderable_content.snapshot_vi_mode(terminal.mode());
                 context.renderable_content.cursor.state = terminal.viewport_cursor();
                 if terminal.graphics.kitty_graphics_dirty {
@@ -2432,6 +2434,7 @@ impl Renderer {
             &ui_theme,
             suppressed_footer_route,
         );
+        wsl_start::render(sugarloaf, context_manager, &ui_theme);
         let pane_footer = suppressed_footer_route.and_then(|route_id| {
             session_footer::surface_for_route(context_manager, route_id, scale_factor)
         });

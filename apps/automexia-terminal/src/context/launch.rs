@@ -6,7 +6,6 @@ use automexia_extension_api::{
     LaunchRequest, OperationId, SessionId,
 };
 
-#[cfg(windows)]
 pub(crate) const WSL_SETUP_INSTALL_PROFILE_ID: &str = "automexia:wsl-setup-install";
 
 /// Immutable description of how a terminal session was launched.
@@ -143,7 +142,6 @@ impl SessionLaunchDescriptor {
         matches!(self.kind, SessionKind::Wsl(_))
     }
 
-    #[cfg(windows)]
     pub(crate) fn is_wsl_setup_install(&self) -> bool {
         self.is_wsl() && self.profile_identity() == Some(WSL_SETUP_INSTALL_PROFILE_ID)
     }
