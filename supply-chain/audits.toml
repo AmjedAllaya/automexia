@@ -297,6 +297,14 @@ notes = """
 Automated source review of the exact checksummed crates.io archive, including production Rust, manifests and relevant tests/native/build inputs. This is not a human or formal cryptographic audit. Reviewed block iteration, length handling, trait contracts and fixed-length constant-time tag comparison. One-time-key and backend timing obligations remain with the chosen implementation.
 """
 
+[[audits.zbus]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "5.18.0 -> 5.19.2"
+notes = """
+Security update for RUSTSEC-2026-0724 and RUSTSEC-2026-0740, from the crates.io archives. Reviewed the changed socket reading path (bounded buffer growth, file descriptor checks, invalid and unknown messages), the handshake limits, socket shutdown and the unixexec child process changes. No added unsafe code, build script, filesystem access or new network destination. The remaining parsing and documentation changes were scanned, not read line by line. With Automexia's async-io feature set, the change of precedence between async-io and tokio does not apply.
+"""
+
 [[audits.zbus-lockstep]]
 who = "Automexia automated source review"
 criteria = "safe-to-deploy"
@@ -311,6 +319,14 @@ criteria = "safe-to-deploy"
 version = "0.5.2"
 notes = """
 Automated source review of the exact Cargo.lock-checksummed crates.io archive and manifest; extracted source bytes were also verified. This is not an independent human audit or native accessibility certification. Reviewed attribute parsing, manifest-relative XML discovery, interface validation and emitted cfg(test) comparisons. Macro expansion reads pinned source XML and returns the original Rust item plus tests. Directory/file size and parse failures are build-time concerns, not runtime provider input. No unsafe code, external command execution or network access was introduced.
+"""
+
+[[audits.zbus_macros]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "5.19.0 -> 5.19.2"
+notes = """
+The only code change carries a signal's doc comments onto the generated method, or writes a default one. Compile-time token generation; no new I/O or unsafe code.
 """
 
 [[audits.zbus_xml]]
@@ -329,6 +345,14 @@ notes = """
 Automated review of exact checksummed source/manifests and the delta from the existing 5.14.0 baseline. DBus serialization/deserialization now rejects static, nested and dynamic Maybe signatures through typed errors; optional GVariant APIs are deprecated with compatibility preserved and feature-unification wildcard failures handled explicitly. Reviewed associated regression cases. No new unsafe operation or ambient I/O in this delta. This is source review, not a general unbounded-message or native-platform certification.
 """
 
+[[audits.zvariant]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "5.15.0 -> 5.15.2"
+notes = """
+Security update for RUSTSEC-2026-0741, from the crates.io archives. Reviewed the whole code change. New shared_signature module has unsafe Send and Sync and a NonNull dereference: each pointer refers to a static signature or into an Arc that the value holds, nothing mutates it, and Signature has no interior mutability. The other changes replace panics, overflows and an unchecked OsString conversion with errors or safe conversions. No new I/O.
+"""
+
 [[audits.zvariant_derive]]
 who = "Automexia automated source review"
 criteria = "safe-to-deploy"
@@ -343,4 +367,12 @@ criteria = "safe-to-deploy"
 delta = "4.0.0 -> 4.2.0"
 notes = """
 Automated review of exact checksummed source/manifests and the delta, including dict/signature/type/value helpers moved from zvariant_derive. Reviewed default/explicit crate paths, parsed attribute validation, finite syntax traversal and recursive Maybe detection over parsed signatures. No new provider I/O, command execution or unsafe operation in the delta. Caller message and signature budgets remain required.
+"""
+
+[[audits.zvariant_utils]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "4.2.0 -> 4.2.1"
+notes = """
+The derive now returns IncorrectType for a structure with too few fields instead of panicking. Compile-time change only; no I/O or unsafe code.
 """

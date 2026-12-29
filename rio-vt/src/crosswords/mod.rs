@@ -33,6 +33,8 @@ mod alt_screen_tests;
 #[cfg(test)]
 mod device_report_tests;
 #[cfg(test)]
+mod reply_echo_tests;
+#[cfg(test)]
 mod report_queries_tests;
 #[cfg(test)]
 mod user_var_chronology_tests;
