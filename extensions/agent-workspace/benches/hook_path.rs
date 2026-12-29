@@ -151,6 +151,7 @@ impl BenchHost {
                 pane: Some(PaneId::new("bench-1").unwrap()),
                 spool_dir: Some(spool_dir),
                 on_error: ErrorMode::Defer,
+                checkpoints: false,
                 max_wait: MAX_HOOK_WAIT,
             },
         }

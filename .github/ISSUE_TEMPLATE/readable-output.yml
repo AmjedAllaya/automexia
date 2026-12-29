@@ -1,0 +1,29 @@
+name: Output that is hard to read
+description: A command whose output Automexia styles badly, or not at all.
+title: 'fix(output): '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is an easy and very useful way to help. Use made-up names, hosts
+        and paths in your sample.
+  - type: input
+    attributes:
+      label: Which command or tool printed it?
+      placeholder: terraform plan
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Sample output
+      description: A few representative lines, with private details replaced.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What should stand out?
+      placeholder: The failed line should be red, and the columns should form a table.
+    validations:
+      required: true

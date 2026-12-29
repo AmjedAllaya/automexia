@@ -7,9 +7,10 @@ import os
 from pathlib import Path
 import stat
 import sys
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 MAX_FILES = 20_000
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024

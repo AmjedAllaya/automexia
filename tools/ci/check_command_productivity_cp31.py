@@ -10,9 +10,10 @@ from typing import Any
 
 from check_command_productivity import rust_code_without_comments_and_literals
 from check_command_productivity_cp22 import Cp22Error, _rust_item
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT = ROOT / "tests/fixtures/command-productivity/cp31-contract-v1.json"
 MAX_POLICY_BYTES = 262_144
 EXPECTED_LIMITS = {

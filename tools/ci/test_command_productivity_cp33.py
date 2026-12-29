@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_command_productivity_cp33 as policy
+from source_map import logical
 
 
 class Cp33ContractTests(unittest.TestCase):
@@ -50,7 +51,7 @@ class Cp33ContractTests(unittest.TestCase):
 
         def changed(path, maximum=policy.cp31.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "private_fs.rs":
+            if logical(path).name == "private_fs.rs":
                 return source.replace("let _ = self.file.unlock();", "// let _ = self.file.unlock();", 1)
             return source
 
@@ -112,8 +113,8 @@ class Cp33ContractTests(unittest.TestCase):
                     "removed_insertion_guard",
                 ),
             }
-            if path.name in replacements:
-                source = source.replace(*replacements[path.name])
+            if logical(path).name in replacements:
+                source = source.replace(*replacements[logical(path).name])
             return source
 
         with mock.patch.object(policy, "bounded_text", side_effect=mutated):
@@ -125,12 +126,12 @@ class Cp33ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.as_posix().endswith("/src/cli.rs"):
+            if logical(path).as_posix().endswith("/src/cli.rs"):
                 source = source.replace(
                     'requires = "expected_revision"',
                     'requires = "removed_revision"',
                 )
-            if path.name == "native_import.rs":
+            if logical(path).name == "native_import.rs":
                 source = source.replace("replace_conflicts", "removed_conflict_guard")
             return source
 
@@ -143,17 +144,17 @@ class Cp33ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "quick_action_imports.rs":
+            if logical(path).name == "quick_action_imports.rs":
                 source = source.replace(
                     "duplicate_secret_control_and_oversized_inventories_fail_closed",
                     "removed_hostile_fixture_test",
                 )
-            if path.name == "quick_actions.rs":
+            if logical(path).name == "quick_actions.rs":
                 source = source.replace(
                     "quick_action_workspace_trust_verify",
                     "removed_trust_benchmark",
                 )
-            if path.name == "Cargo.toml" and path.parent.name == "fuzz":
+            if logical(path).name == "Cargo.toml" and logical(path).parent.name == "fuzz":
                 source = source.replace("quick_action_imports", "removed_import_fuzz")
             return source
 

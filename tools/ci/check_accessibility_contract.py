@@ -8,8 +8,9 @@ from pathlib import Path
 import stat
 import sys
 import tomllib
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 VENDOR = "third-party/accesskit-windows"
 MAX_FILE_BYTES = 128 * 1024
 MAX_TOTAL_BYTES = 512 * 1024

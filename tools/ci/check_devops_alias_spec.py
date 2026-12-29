@@ -11,9 +11,10 @@ from typing import Any
 
 import check_command_productivity_cp22 as cp22
 import check_command_productivity_cp31 as cp31
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = ROOT / "tests/fixtures/command-productivity/cp2-cp3-alias-spec-v1.json"
 MAX_POLICY_BYTES = 65_536
 MAX_APPLICATION_SOURCE_BYTES = 131_072

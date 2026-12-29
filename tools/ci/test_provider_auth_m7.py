@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_provider_auth_m7 as policy
+from source_map import logical
 
 
 class M7ContractTests(unittest.TestCase):
@@ -49,7 +50,7 @@ class M7ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "provider_auth.rs":
+            if logical(path).name == "provider_auth.rs":
                 source += '\nfn forbidden() { std::process::Command::new("aws"); }\n'
             return source
 
@@ -62,7 +63,7 @@ class M7ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "context.rs":
+            if logical(path).name == "context.rs":
                 prefix, suffix = source.split("#[cfg(all(test", 1)
                 source = prefix + '\nCommand::new("gcloud").spawn();\n#[cfg(all(test' + suffix
             return source
@@ -77,7 +78,7 @@ class M7ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "provider_auth_m7.rs":
+            if logical(path).name == "provider_auth_m7.rs":
                 source = source.replace(f"fn {target}(", "fn removed_isolation_test(")
             return source
 

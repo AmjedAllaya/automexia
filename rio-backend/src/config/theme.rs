@@ -1,5 +1,72 @@
-use crate::config::colors::Colors;
+use crate::config::colors::{ColorBuilder, Colors, Format};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+/// The bundled palette that completes a light theme which leaves colors out.
+const LIGHT_BASE_THEME: &str = "arctic-day";
+
+/// Colors with no fixed default: when left out they follow another color.
+const DERIVED_COLOR_KEYS: [&str; 10] = [
+    "dim-black",
+    "dim-blue",
+    "dim-cyan",
+    "dim-foreground",
+    "dim-green",
+    "dim-magenta",
+    "dim-red",
+    "dim-white",
+    "dim-yellow",
+    "light-foreground",
+];
+
+/// Whether `key` names a color of the `[colors]` table.
+pub(crate) fn is_color_key(key: &str) -> bool {
+    DERIVED_COLOR_KEYS.contains(&key)
+        || toml::Value::try_from(Colors::default())
+            .is_ok_and(|colors| colors.get(key).is_some())
+}
+
+/// Rec. 709 brightness above one half is a light canvas, the rule programs are
+/// told through `CSI ? 996 n`.
+fn is_light(red: f64, green: f64, blue: f64) -> bool {
+    0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5
+}
+
+fn light_base() -> &'static toml::Table {
+    static BASE: OnceLock<toml::Table> = OnceLock::new();
+    BASE.get_or_init(|| {
+        super::builtin_themes::find(LIGHT_BASE_THEME)
+            .and_then(|theme| theme.source.parse::<toml::Table>().ok())
+            .and_then(|mut document| match document.remove("colors") {
+                Some(toml::Value::Table(colors)) => Some(colors),
+                _ => None,
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Fill the colors a light palette leaves out from a light palette. The
+/// established defaults are dark, so on a light background they would paint
+/// white tab titles and near-white text. Dark palettes keep those defaults.
+/// A missing or unreadable background is left for the decoder to handle.
+pub(crate) fn complete_light_palette(colors: &mut toml::Value) {
+    let Some(colors) = colors.as_table_mut() else {
+        return;
+    };
+    let light = colors
+        .get("background")
+        .and_then(toml::Value::as_str)
+        .and_then(|hex| ColorBuilder::from_hex(hex.to_owned(), Format::SRGB0_1).ok())
+        .is_some_and(|color| is_light(color.red, color.green, color.blue));
+    if !light {
+        return;
+    }
+    for (key, value) in light_base() {
+        if !DERIVED_COLOR_KEYS.contains(&key.as_str()) && !colors.contains_key(key) {
+            colors.insert(key.clone(), value.clone());
+        }
+    }
+}
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct AdaptiveColors {
@@ -43,13 +110,19 @@ impl std::fmt::Display for ThemeError {
 impl std::error::Error for ThemeError {}
 
 impl Theme {
-    /// Pure counterpart of the existing named-theme loader. The established
-    /// partial-palette defaults and legacy unknown-field behavior are retained.
+    /// Pure counterpart of the existing named-theme loader. Colors a palette
+    /// leaves out take the established defaults, or a light palette's colors on
+    /// a light background. Unknown fields are ignored.
     pub fn parse(text: &str) -> Result<Self, ThemeError> {
         if text.len() as u64 > super::product::MAX_THEME_FILE_BYTES {
             return Err(ThemeError::TooLarge);
         }
-        toml::from_str(text).map_err(|_| ThemeError::InvalidData)
+        let mut document: toml::Value =
+            toml::from_str(text).map_err(|_| ThemeError::InvalidData)?;
+        if let Some(colors) = document.get_mut("colors") {
+            complete_light_palette(colors);
+        }
+        document.try_into().map_err(|_| ThemeError::InvalidData)
     }
 
     /// Gallery imports must be actual palette documents, not a configuration
@@ -59,7 +132,7 @@ impl Theme {
         if text.len() as u64 > super::product::MAX_THEME_FILE_BYTES {
             return Err(ThemeError::TooLarge);
         }
-        let value: toml::Value =
+        let mut value: toml::Value =
             toml::from_str(text).map_err(|_| ThemeError::InvalidData)?;
         let root = value.as_table().ok_or(ThemeError::InvalidData)?;
         if root.keys().any(|key| key != "colors") {
@@ -69,25 +142,11 @@ impl Theme {
             .get("colors")
             .and_then(toml::Value::as_table)
             .ok_or(ThemeError::MissingColors)?;
-        let known = toml::Value::try_from(Colors::default())
-            .map_err(|_| ThemeError::InvalidData)?;
-        const OPTIONAL: [&str; 10] = [
-            "dim-black",
-            "dim-blue",
-            "dim-cyan",
-            "dim-foreground",
-            "dim-green",
-            "dim-magenta",
-            "dim-red",
-            "dim-white",
-            "dim-yellow",
-            "light-foreground",
-        ];
-        if colors
-            .keys()
-            .any(|key| known.get(key).is_none() && !OPTIONAL.contains(&key.as_str()))
-        {
+        if colors.keys().any(|key| !is_color_key(key)) {
             return Err(ThemeError::UnknownField);
+        }
+        if let Some(colors) = value.get_mut("colors") {
+            complete_light_palette(colors);
         }
         value.try_into().map_err(|_| ThemeError::InvalidData)
     }
@@ -99,7 +158,7 @@ impl Theme {
 
     pub fn appearance(&self) -> AppearanceTheme {
         let [r, g, b, _] = self.colors.background.0;
-        if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 {
+        if is_light(r.into(), g.into(), b.into()) {
             AppearanceTheme::Light
         } else {
             AppearanceTheme::Dark

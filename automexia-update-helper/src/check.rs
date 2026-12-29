@@ -7,7 +7,7 @@ use automexia_update::discovery::{MAX_LISTING_BYTES, RELEASES_API_URL};
 use automexia_update::protocol::{CheckReport, CheckResult, Failure};
 use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{
-    newest_update, Candidate, Channel, ReleaseKey, VerifiedRelease, Version,
+    updates, Candidate, Channel, ReleaseKey, VerifiedRelease, Version,
 };
 
 use crate::stage::Proof;
@@ -100,21 +100,64 @@ pub(crate) struct Found {
     pub candidate: Candidate,
     pub release: VerifiedRelease,
     pub proof: Proof,
+    /// The other releases that are updates, newest first and not yet verified.
+    pub earlier: Vec<Candidate>,
 }
 
+/// The most releases one check reads while it looks for one signed by a key this
+/// build accepts. The list it asks for holds this many.
+const MAX_SIGNERS_TRIED: usize = 10;
+
 /// The newest release that is an update and whose signed files verify.
+///
+/// A release signed by a key this build does not accept is passed over for an
+/// earlier one, so a copy that missed a key change still reaches the release
+/// that teaches it the successor. Any other failed check stops the search.
 pub(crate) fn newest_verified(
     fetch: &dyn Fetch,
     installed: Version,
     keys: &[ReleaseKey],
 ) -> Result<Option<Found>, Problem> {
     let listing = fetch.get(RELEASES_API_URL, MAX_LISTING_BYTES)?;
-    let candidate = newest_update(&listing, installed, Channel::of(installed))
+    let newer = updates(&listing, installed, Channel::of(installed))
         .map_err(|_| Failure::BadListing)?;
-    let Some(candidate) = candidate else {
-        return Ok(None);
-    };
-    let proof = Proof {
+    for (place, &candidate) in newer.iter().take(MAX_SIGNERS_TRIED).enumerate() {
+        let proof = signed_files(fetch, candidate)?;
+        match candidate.verify(keys, proof.release()) {
+            Ok(release) => {
+                return Ok(Some(Found {
+                    candidate,
+                    release,
+                    proof,
+                    earlier: newer[place + 1..].to_vec(),
+                }))
+            }
+            Err(error) if error.is_unaccepted_signer() => {}
+            Err(_) => return Err(Failure::VerificationFailed.into()),
+        }
+    }
+    if newer.is_empty() {
+        Ok(None)
+    } else {
+        Err(Failure::VerificationFailed.into())
+    }
+}
+
+/// One release whose signed files verify, with those files.
+pub(crate) fn verified(
+    fetch: &dyn Fetch,
+    candidate: Candidate,
+    keys: &[ReleaseKey],
+) -> Result<(VerifiedRelease, Proof), Problem> {
+    let proof = signed_files(fetch, candidate)?;
+    let release = candidate
+        .verify(keys, proof.release())
+        .map_err(|_| Failure::VerificationFailed)?;
+    Ok((release, proof))
+}
+
+fn signed_files(fetch: &dyn Fetch, candidate: Candidate) -> Result<Proof, Problem> {
+    Ok(Proof {
         checksums: asset(fetch, candidate, "SHA256SUMS", MAX_CHECKSUMS_BYTES)?,
         signature: asset(fetch, candidate, "SHA256SUMS.minisig", MAX_SIGNATURE_BYTES)?,
         manifest: asset(
@@ -123,18 +166,10 @@ pub(crate) fn newest_verified(
             "release-manifest.json",
             MAX_MANIFEST_BYTES,
         )?,
-    };
-    let release = candidate
-        .verify(keys, proof.release())
-        .map_err(|_| Failure::VerificationFailed)?;
-    Ok(Some(Found {
-        candidate,
-        release,
-        proof,
-    }))
+    })
 }
 
-fn asset(
+pub(crate) fn asset(
     fetch: &dyn Fetch,
     candidate: Candidate,
     name: &str,

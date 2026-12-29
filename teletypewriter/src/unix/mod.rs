@@ -1020,9 +1020,15 @@ fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
 pub struct Child {
     pub id: Arc<libc::c_int>,
     pub pid: Arc<libc::pid_t>,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "kept with the child process and only shown through Debug"
+    )]
     ptsname: String,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "kept with the child process and only shown through Debug"
+    )]
     process: Option<std::process::Child>,
 }
 

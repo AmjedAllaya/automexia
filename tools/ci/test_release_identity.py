@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 
 import release_identity as identity
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 
 
 class ReleaseIdentityTests(unittest.TestCase):
@@ -228,8 +229,8 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertIsNotNone(re.fullmatch(pattern, "0.0.1_alpha"))
         for wrong in ("0.0.2_alpha", "0.0.1_alpha/other", "0.0.1_alpha\n"):
             self.assertIsNone(re.fullmatch(pattern, wrong))
-        legacy = yaml.safe_load((ROOT / ".github/workflows/linux-early-access.yml").read_text())
-        self.assertTrue(legacy["jobs"]["authorize"]["if"].startswith("false && ("))
+        # The retired external publisher must not come back.
+        self.assertFalse((ROOT / ".github/workflows/linux-early-access.yml").exists())
         release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
         gate = release["release-final-gate"]
         for required in ("verify-linux-final", "verify-windows-final", "verify-macos-final", "native-platform-qa"):
@@ -528,6 +529,8 @@ class ReleaseIdentityTests(unittest.TestCase):
                 if "windows" in target:
                     self.assertIn("windows_slim_errors", environment["CARGO_ENCODED_RUSTFLAGS"])
                     self.assertIn("/Brepro", environment["CARGO_ENCODED_RUSTFLAGS"])
+                    # The full-debug release link can pass the 4 GiB limit of 4 KiB PDB pages (LNK1140).
+                    self.assertIn("-Clink-arg=/PDBPAGESIZE:8192", environment["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
                     self.assertIn("-Ctarget-feature=+crt-static", environment["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
                 else:
                     self.assertNotIn("crt-static", environment["CARGO_ENCODED_RUSTFLAGS"])

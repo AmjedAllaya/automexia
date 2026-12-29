@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_connection_hub_f2 as policy
+from source_map import logical
 
 
 class F2ContractTests(unittest.TestCase):
@@ -61,7 +62,7 @@ class F2ContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    return source.replace(token, "removed_boundary") if path.name == "library.rs" else source
+                    return source.replace(token, "removed_boundary") if logical(path).name == "library.rs" else source
                 with mock.patch.object(policy, "bounded_text", side_effect=mutated):
                     with self.assertRaises(policy.F2ContractError):
                         policy.validate_sources(self.contract)
@@ -79,7 +80,7 @@ class F2ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "planner.rs":
+            if logical(path).name == "planner.rs":
                 source += '\nfn forbidden() { std::process::Command::new("ssh"); }\n'
             return source
 
@@ -101,7 +102,7 @@ class F2ContractTests(unittest.TestCase):
             with self.subTest(file_name=file_name):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    if path.name == file_name:
+                    if logical(path).name == file_name:
                         source += injection
                     return source
 
@@ -114,7 +115,7 @@ class F2ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "connection_hub.rs":
+            if logical(path).name == "connection_hub.rs":
                 source = source.replace("pty_resize_requested: false", "pty_resize_requested: true")
                 source = source.replace("background_inert: true", "background_inert: false")
             return source
@@ -129,7 +130,7 @@ class F2ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "connection_planning.rs":
+            if logical(path).name == "connection_planning.rs":
                 source = source.replace(f"fn {target}(", "fn removed_security_test(")
             return source
 
@@ -143,7 +144,7 @@ class F2ContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    if path.name == target:
+                    if logical(path).name == target:
                         source = source.replace("F2/D5.0", "phase marker removed")
                     return source
 
@@ -163,7 +164,7 @@ class F2ContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    if path.name == target:
+                    if logical(path).name == target:
                         source = source.replace("Connection Hub", "connection surface")
                     return source
 

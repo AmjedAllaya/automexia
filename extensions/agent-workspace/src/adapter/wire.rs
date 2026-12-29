@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 
 use super::AdapterError;
 use crate::agent::AgentKind;
-use crate::event::{EventKind, HookEvent, Outcome, ToolCall};
-use crate::{MAX_COMMAND_BYTES, MAX_FIELD_BYTES, MAX_MESSAGE_BYTES};
+use crate::event::{EventKind, HookEvent, Outcome, ToolCall, PLAN_TOOL};
+use crate::{MAX_COMMAND_BYTES, MAX_FIELD_BYTES, MAX_MESSAGE_BYTES, MAX_PLAN_BYTES};
 
 const MAX_PATHS: usize = 32;
 
@@ -95,22 +95,34 @@ pub(super) fn standard_tool(name: &str, input: &Value) -> ToolCall {
             }
         }
     }
+    let planning = name == PLAN_TOOL;
     ToolCall {
         name: name.to_owned(),
         command,
         paths,
+        plan: planning
+            .then(|| text(input.get("plan"), MAX_PLAN_BYTES))
+            .flatten(),
+        echo: (planning && input.is_object()).then(|| input.clone()),
     }
 }
 
 /// Encode an answer. Only the two gating events carry one.
 pub(super) fn encode(event: &HookEvent, outcome: &Outcome) -> Vec<u8> {
     let output = match (event.kind, outcome) {
-        (EventKind::PermissionRequest, Outcome::Allow) => Some(json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PermissionRequest",
-                "decision": { "behavior": "allow" }
+        (EventKind::PermissionRequest, Outcome::Allow) => {
+            let mut decision = json!({ "behavior": "allow" });
+            // A plan is only approved when its input comes back with the answer.
+            if let Some(input) = event.tool.as_ref().and_then(|t| t.echo.as_ref()) {
+                decision["updatedInput"] = input.clone();
             }
-        })),
+            Some(json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": decision
+                }
+            }))
+        }
         (EventKind::PermissionRequest, Outcome::Deny { reason }) => Some(json!({
             "hookSpecificOutput": {
                 "hookEventName": "PermissionRequest",
@@ -199,5 +211,36 @@ mod tests {
     fn reasons_are_single_line_and_never_empty() {
         assert_eq!(reason_text("no\nway\u{1b}[31m"), "noway[31m");
         assert_eq!(reason_text("\n"), "Blocked by Automexia.");
+    }
+
+    #[test]
+    fn a_plan_is_shown_and_approved_with_its_own_input() {
+        let payload = br##"{"hook_event_name":"PermissionRequest","tool_name":"ExitPlanMode","tool_input":{"plan":"# Plan\n1. Do it","planFilePath":"/p.md"}}"##;
+        let event = parse(AgentKind::ClaudeCode, payload, standard_tool).unwrap();
+        let tool = event.tool.as_ref().unwrap();
+        assert_eq!(tool.plan.as_deref(), Some("# Plan\n1. Do it"));
+        // What is echoed stays in the hook process.
+        let sent = serde_json::to_string(&event).unwrap();
+        assert!(!sent.contains("planFilePath"), "{sent}");
+
+        let answer: Value =
+            serde_json::from_slice(&encode(&event, &Outcome::Allow)).unwrap();
+        let decision = &answer["hookSpecificOutput"]["decision"];
+        assert_eq!(decision["behavior"], "allow");
+        assert_eq!(decision["updatedInput"]["plan"], "# Plan\n1. Do it");
+        assert_eq!(decision["updatedInput"]["planFilePath"], "/p.md");
+    }
+
+    #[test]
+    fn only_a_plan_is_given_its_input_back() {
+        let payload = br#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls","plan":"x"}}"#;
+        let event = parse(AgentKind::ClaudeCode, payload, standard_tool).unwrap();
+        assert_eq!(event.tool.as_ref().unwrap().plan, None);
+        let answer: Value =
+            serde_json::from_slice(&encode(&event, &Outcome::Allow)).unwrap();
+        assert_eq!(
+            answer["hookSpecificOutput"]["decision"],
+            serde_json::json!({ "behavior": "allow" })
+        );
     }
 }

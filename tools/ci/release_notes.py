@@ -37,10 +37,13 @@ NOTES_DIRECTORY = "docs/public-release/notes"
 TEMPLATE = "TEMPLATE.md"
 FORMAT_MARKER = "<!-- release-notes-format: 2 -->"
 MAX_BYTES = 64 * 1024
+# Room under that limit for the highlights to be rewritten after the draft.
+REWRITE_HEADROOM = 4 * 1024
 MAX_HIGHLIGHTS = 5
 # The Debian changelog takes the highlights as bullets, so it sets their length.
 MAX_HIGHLIGHT_CHARACTERS = 300
-DRAFT = re.compile(r"\bDRAFT\b")
+# A backticked `DRAFT` names the marker in a change description; any other one is a marker left behind.
+DRAFT = re.compile(r"(?<!`)\bDRAFT\b(?!`)")
 SECTIONS = (
     "Highlights",
     "Choose your download",
@@ -52,7 +55,8 @@ SECTIONS = (
     "Full changelog",
 )
 PLACEHOLDER = re.compile(r"\{\{[a-z_]+\}\}")
-LOCAL_PATH = re.compile(r"(?i)(?:\b[a-z]:\\|file://|(?<![\w/.-])/(?:home|users|tmp|var|root|mnt|private)/)")
+# The bare scheme names no file; a file address does only with something after it.
+LOCAL_PATH = re.compile(r"(?i)(?:\b[a-z]:\\|file://(?=[^\s`'\")\]>])|(?<![\w/.-])/(?:home|users|tmp|var|root|mnt|private)/)")
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]*)[^)]*\)")
 # Highest category first: what protects users, what breaks them, then what is new.
 HIGHLIGHT_ORDER = ("Security", "Added", "Fixed", "Changed", "Removed", "Deprecated")
@@ -231,6 +235,17 @@ def compare_text(version: str, previous: str | None) -> str:
     return f"Compare with the previous release: {REPOSITORY_URL}/compare/{release_tag(previous)}...{tag}"
 
 
+def condensed_changes(entries: list[changelog.Entry], tag: str) -> tuple[str, str]:
+    """Two shorter forms of the changes section, for a release too large to quote in full."""
+    full = f"The full text of every change is in the [changelog]({REPOSITORY_URL}/blob/{tag}/{changelog.CHANGELOG})."
+    groups = {category: [bullet for entry in entries if entry.category == category for bullet in bullets_of(entry)]
+              for category in changelog.CATEGORIES}
+    lines = [f"### {category}\n\n" + "\n".join(f"- {first_sentence(bullet)}" for bullet in bullets)
+             for category, bullets in groups.items() if bullets]
+    counts = "\n".join(f"- {category}: {len(bullets)}" for category, bullets in groups.items() if bullets)
+    return "\n\n".join([full, *lines]), full + "\n\n" + counts
+
+
 def render(root: Path, version: str, previous_tag: str | None = None) -> str:
     split_version(version)
     fragments, problems, warnings = changelog.load_fragments(root)
@@ -260,7 +275,12 @@ def render(root: Path, version: str, previous_tag: str | None = None) -> str:
     unknown = sorted(set(PLACEHOLDER.findall(template)) - {"{{" + name + "}}" for name in values})
     if unknown:
         raise NotesError([f"{TEMPLATE} uses unknown placeholders: {', '.join(unknown)}"])
-    text = PLACEHOLDER.sub(lambda match: values[match.group()[2:-2]], template)
+    # A busy week can hold more than the publisher accepts; the changelog keeps what the notes then leave out.
+    for changes in (values["changes"], *condensed_changes(result.entries, tag)):
+        values["changes"] = changes
+        text = PLACEHOLDER.sub(lambda match: values[match.group()[2:-2]], template)
+        if len(text.encode("utf-8")) <= MAX_BYTES - REWRITE_HEADROOM:
+            break
     return text if text.endswith("\n") else text + "\n"
 
 

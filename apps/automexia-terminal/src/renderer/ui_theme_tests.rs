@@ -126,6 +126,24 @@ fn only_near_black_canvases_get_the_firmer_surface_lift() {
 }
 
 #[test]
+fn overlay_shadows_soften_only_on_light_palettes() {
+    for entry in crate::automexia::theme_gallery::builtins() {
+        let theme = UiTheme::from_colors(&entry.theme.unwrap().colors);
+        let light = matches!(
+            entry.id.as_str(),
+            "builtin:arctic-day" | "builtin:catppuccin-latte"
+        );
+        let alpha = theme.modal_shadow()[3];
+        if light {
+            assert!(alpha < 0.2, "{}: {alpha}", entry.name);
+        } else {
+            assert_eq!(alpha, 0.52, "{}", entry.name);
+        }
+        assert!(theme.shadow(0.44)[3] <= 0.44, "{}", entry.name);
+    }
+}
+
+#[test]
 fn imported_palette_accents_cannot_make_menu_labels_unreadable() {
     for byte in 0u8..=255 {
         let gray = f32::from(byte) / 255.0;

@@ -46,7 +46,7 @@ fn layout(editor: &CredentialEditor, dimensions: (f32, f32, f32)) -> CredentialL
     };
     controls.push(Control {
         rect: bounded_to(close, card),
-        label: "Esc Back".into(),
+        label: "Back".into(),
         action: Action::Key(automexia_ui_model::connection_hub::HubKey::Escape),
         focus: Focus::Close,
         selected: false,
@@ -162,7 +162,7 @@ fn layout(editor: &CredentialEditor, dimensions: (f32, f32, f32)) -> CredentialL
         }
         note_y = card.y + 66.0 + editor.sources.len().min(count) as f32 * 48.0;
         for (index, (label, action, focus)) in [
-            ("N  Add", Action::Add, Focus::Add),
+            ("Add", Action::Add, Focus::Add),
             ("Edit", Action::Edit, Focus::Edit),
             ("Remove", Action::Remove, Focus::Remove),
         ]
@@ -252,10 +252,22 @@ pub(super) fn render(
         } else {
             control.label.clone()
         };
+        let shown = truncated(&label, maximum);
+        // Buttons are centered; a form field or a list row reads from the left.
+        let is_field = matches!(
+            control.focus,
+            Focus::Name | Focus::Provider | Focus::Endpoint | Focus::List
+        );
+        let x = if is_field {
+            control.rect.x + 8.0
+        } else {
+            let width = sugarloaf.text_mut().measure(&shown, &body);
+            control.rect.x + ((control.rect.width - width) * 0.5).max(8.0)
+        };
         sugarloaf.text_mut().draw(
-            control.rect.x + 8.0,
+            x,
             control.rect.y + (control.rect.height - 13.0) * 0.5,
-            &truncated(&label, maximum),
+            &shown,
             &body,
         );
     }
@@ -293,7 +305,11 @@ pub(super) fn render(
             (layout.card.width - 32.0).max(0.0),
             32.0,
         ],
-        "Tab: focus | Enter: select | Esc / Backspace / Alt+Left: back",
+        if editor.draft.is_some() || editor.confirming_remove {
+            "Tab: next | Enter: select | Esc: back"
+        } else {
+            "N: add | Enter: edit | Del: remove | Esc: back"
+        },
         10.0,
         *theme,
     );

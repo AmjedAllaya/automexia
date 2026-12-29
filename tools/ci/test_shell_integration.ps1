@@ -266,13 +266,13 @@ if ($plainStyledPath -cne $samplePath) {
     throw 'PowerShell semantic path coloring changed the literal copied path'
 }
 $expectedStyledPath =
-    "$escape[38;2;98;176;255mD:" +
-    "$escape[38;2;88;113;141m\" +
-    "$escape[38;2;80;213;255mcloud project" +
-    "$escape[38;2;88;113;141m\" +
-    "$escape[38;2;167;139;250m$([char]0x00E9)" +
-    "$escape[38;2;88;113;141m\" +
-    "$escape[38;2;184;243;107mautomexia-terminal" +
+    "$escape[34mD:" +
+    "$escape[90m\" +
+    "$escape[36mcloud project" +
+    "$escape[90m\" +
+    "$escape[35m$([char]0x00E9)" +
+    "$escape[90m\" +
+    "$escape[32mautomexia-terminal" +
     "$escape[0m"
 if ($styledPath -cne $expectedStyledPath) {
     throw 'PowerShell path roles are not root/parent/separator/current-directory ordered'
@@ -288,18 +288,18 @@ if ($formatSource -notmatch 'ReparsePoint' -or $formatSource -notmatch '0xF481')
     throw 'PowerShell filesystem view has no differentiated symlink icon'
 }
 foreach ($categoryContract in @(
-    @{ Pattern = 'secret\|secrets\|private'; Glyph = '0xF0250'; Color = '255;92;122' },
-    @{ Pattern = 'config\|configs\|configuration'; Glyph = '0xF107F'; Color = '255;176;32' },
-    @{ Pattern = 'logs\?\|logfiles'; Glyph = '0xF0C82'; Color = '242;201;76' },
-    @{ Pattern = 'apps\?\|src\|source'; Glyph = '0xF19F6'; Color = '80;213;255' },
-    @{ Pattern = 'docs\?\|documentation'; Glyph = '0xF10B7'; Color = '96;211;148' },
-    @{ Pattern = 'tests\?\|specs'; Glyph = '0xF197E'; Color = '220;120;255' },
-    @{ Pattern = 'target\|build\|dist'; Glyph = '0xF0D0B'; Color = '244;111;97' },
-    @{ Pattern = 'data\|db\|database'; Glyph = '0xF12E3'; Color = '129;140;248' }
+    @{ Pattern = 'secret\|secrets\|private'; Glyph = '0xF0250'; Color = '31' },
+    @{ Pattern = 'config\|configs\|configuration'; Glyph = '0xF107F'; Color = '33' },
+    @{ Pattern = 'logs\?\|logfiles'; Glyph = '0xF0C82'; Color = '93' },
+    @{ Pattern = 'apps\?\|src\|source'; Glyph = '0xF19F6'; Color = '36' },
+    @{ Pattern = 'docs\?\|documentation'; Glyph = '0xF10B7'; Color = '32' },
+    @{ Pattern = 'tests\?\|specs'; Glyph = '0xF197E'; Color = '35' },
+    @{ Pattern = 'target\|build\|dist'; Glyph = '0xF0D0B'; Color = '91' },
+    @{ Pattern = 'data\|db\|database'; Glyph = '0xF12E3'; Color = '34' }
 )) {
     if ($formatSource -notmatch $categoryContract.Pattern -or
         $formatSource -notmatch $categoryContract.Glyph -or
-        $formatSource -notmatch [regex]::Escape($categoryContract.Color)) {
+        $formatSource -notmatch "ansiColor = '$($categoryContract.Color)'") {
         throw "PowerShell filesystem taxonomy is missing $($categoryContract.Pattern)"
     }
 }
@@ -308,8 +308,12 @@ if ($formatSource -notmatch 'PSVersionTable\.PSVersion\.Major -ge 7') {
 }
 if ($formatSource -notmatch '\[Console\]::IsOutputRedirected' -or
     $formatSource -notmatch 'WindowSize\.Width -ge 96' -or
-    $formatSource -notmatch '38;5;\$\{legacyColor\}') {
+    $formatSource -notmatch '\$\{ansiColor\}m') {
     throw 'Windows PowerShell 5 does not use the width-safe direct-VT category palette'
+}
+# Listing colors name ANSI palette entries so they follow the active theme.
+if ($formatSource -match '38;[25];') {
+    throw 'PowerShell category colors bypass the terminal theme with fixed values'
 }
 $formatDeadline = [DateTime]::UtcNow.AddSeconds(2)
 do {
@@ -417,7 +421,7 @@ try {
         ']133;A',
         ']133;P;k=c',
         ']133;B',
-        '38;2;98;176;255m$P',
+        '[34m$P',
         'doskey ls=call',
         'doskey ll=call'
     )) {
@@ -669,14 +673,14 @@ foreach ($source in @($bashIntegration, $zshIntegration)) {
         $source -notmatch '--width="\$\{COLUMNS:-80\}"') {
         throw 'POSIX icon listing does not apply category folder badges only on interactive output'
     }
-    if ($source -notmatch 'hd=1;38;5;117') { throw 'POSIX listing headers are not visually emphasized' }
-    if ($source -notmatch 'ur=38;5;81' -or $source -notmatch 'uw=38;5;220' -or $source -notmatch 'ux=38;5;114') { throw 'POSIX permission roles are not color-separated' }
-    if ($source -notmatch 'ex=38;5;252') { throw 'WSL executable metadata is not neutralized for DrvFs listings' }
+    if ($source -notmatch 'hd=1;94') { throw 'POSIX listing headers are not visually emphasized' }
+    if ($source -notmatch 'ur=36' -or $source -notmatch 'uw=93' -or $source -notmatch 'ux=32') { throw 'POSIX permission roles are not color-separated' }
+    if ($source -notmatch 'ex=39') { throw 'WSL executable metadata is not neutralized for DrvFs listings' }
     foreach ($categoryColor in @(
-        '*secret=1;38;5;203', '*config=38;5;214', '*logs=38;5;220',
-        '*src=38;5;81', '*docs=38;5;114', '*tests=38;5;177',
-        '*target=38;5;209', '*assets=38;5;211', '*data=38;5;105',
-        '*cache=38;5;245', '*infra=38;5;39', '*packaging=38;5;214'
+        '*secret=1;31', '*config=33', '*logs=93',
+        '*src=36', '*docs=32', '*tests=35',
+        '*target=91', '*assets=95', '*data=34',
+        '*cache=90', '*infra=34', '*packaging=33'
     )) {
         if ($source -notmatch [regex]::Escape($categoryColor)) {
             throw "POSIX icon listing is missing category color $categoryColor"

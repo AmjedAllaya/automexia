@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_session_launch_d0 as policy
+from source_map import logical
 
 
 class SessionLaunchD0ContractTests(unittest.TestCase):
@@ -26,7 +27,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
             with self.subTest(filename=filename, mutation=before):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    return source.replace(before, after) if path.name == filename else source
+                    return source.replace(before, after) if logical(path).name == filename else source
                 with mock.patch.object(policy, "bounded_text", side_effect=mutated):
                     with self.assertRaises(policy.SessionLaunchD0Error):
                         policy.validate_sources(self.contract)
@@ -222,7 +223,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "launch_broker.rs":
+            if logical(path).name == "launch_broker.rs":
                 source = source.replace("pub struct PackageDigest", "removed package digest")
                 source = source.replace('target_os = "macos"', 'target_os = "removed"')
             return source
@@ -247,7 +248,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "pub mod launch_broker;",
                 "#[cfg(test)]\npub mod launch_broker;",
             )
-            if path.name == "mod.rs"
+            if logical(path).name == "mod.rs"
             else source
         )
         validate(
@@ -255,19 +256,19 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "pub mod external_tool_runner;",
                 "#[cfg(test)]\npub mod external_tool_runner;",
             )
-            if path.name == "mod.rs"
+            if logical(path).name == "mod.rs"
             else source
         )
         validate(
             lambda path, source: source
             + '\nfn widened() { let _ = std::process::Command::new("ssh").spawn(); }\n'
-            if path.name == "launch_broker.rs"
+            if logical(path).name == "launch_broker.rs"
             else source
         )
         validate(
             lambda path, source: source
             + "\nfn bypass() { create_exact_pty(); }\n"
-            if path.name == "external_tool_runner.rs"
+            if logical(path).name == "external_tool_runner.rs"
             else source
         )
 
@@ -276,7 +277,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "pub(crate) fn request_openssh_review",
                 "removed request_openssh_review",
             )
-            if path.name == "external_tool_runner.rs"
+            if logical(path).name == "external_tool_runner.rs"
             else source
         )
         validate(
@@ -284,14 +285,14 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "fetch_update(Ordering::AcqRel, Ordering::Acquire",
                 "fetch_add(Ordering::Relaxed",
             )
-            if path.name == "external_tool_runner.rs"
+            if logical(path).name == "external_tool_runner.rs"
             else source
         )
         validate(
             lambda path, source: source.replace(
                 "managed-tunnel-{}-{index}", "removed-tunnel-ownership"
             )
-            if path.name == "external_tool_runner.rs"
+            if logical(path).name == "external_tool_runner.rs"
             else source
         )
         validate(
@@ -299,14 +300,14 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "application_runner_records_maximum_opaque_tunnel_ownership_without_endpoint_data",
                 "removed-maximum-tunnel-receipt-regression",
             )
-            if path.name == "launch_broker.rs"
+            if logical(path).name == "launch_broker.rs"
             else source
         )
         validate(
             lambda path, source: source.replace(
                 "OpenSSH-10.5-2026-08-11", "removed-upstream-baseline"
             )
-            if path.name == "native_openssh_evidence.py"
+            if logical(path).name == "native_openssh_evidence.py"
             else source
         )
         validate(
@@ -314,7 +315,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "secrets.AUTOMEXIA_QA_NATIVE_OPENSSH_EVIDENCE",
                 "vars.AUTOMEXIA_QA_NATIVE_OPENSSH_EVIDENCE",
             )
-            if path.name == "f5-openssh-assurance.yml"
+            if logical(path).name == "f5-openssh-assurance.yml"
             else source
         )
         validate(
@@ -322,9 +323,9 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "pub enum ManagedPtyShutdown",
                 "removed ManagedPtyShutdown",
             )
-            if path.name == "lib.rs"
-            and path.parent.name == "src"
-            and path.parent.parent.name == "teletypewriter"
+            if logical(path).name == "lib.rs"
+            and logical(path).parent.name == "src"
+            and logical(path).parent.parent.name == "teletypewriter"
             else source
         )
         validate(
@@ -332,9 +333,9 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "error.raw_os_error() == Some(libc::EIO)",
                 "error.kind() == std::io::ErrorKind::Other",
             )
-            if path.name == "lib.rs"
-            and path.parent.name == "src"
-            and path.parent.parent.name == "teletypewriter"
+            if logical(path).name == "lib.rs"
+            and logical(path).parent.name == "src"
+            and logical(path).parent.parent.name == "teletypewriter"
             else source
         )
         validate(
@@ -342,7 +343,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "linux_pty_eio_is_classified_as_end_of_stream",
                 "removed_linux_pty_eio_regression",
             )
-            if path.name == "pty_lifecycle.rs"
+            if logical(path).name == "pty_lifecycle.rs"
             else source
         )
         validate(
@@ -350,21 +351,21 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "teletypewriter::is_pty_eof_error(&err)",
                 "false",
             )
-            if path.name == "mod.rs" and path.parent.name == "performer"
+            if logical(path).name == "mod.rs" and logical(path).parent.name == "performer"
             else source
         )
         validate(
             lambda path, source: source.replace(
                 "TerminateJobObject", "removed job termination"
             )
-            if path.name == "conpty.rs"
+            if logical(path).name == "conpty.rs"
             else source
         )
         validate(
             lambda path, source: source.replace(
                 "managed_leader_reaped", "removed reaped-leader guard"
             )
-            if path.name == "mod.rs" and path.parent.name == "unix"
+            if logical(path).name == "mod.rs" and logical(path).parent.name == "unix"
             else source
         )
 
@@ -373,7 +374,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
                 "apply_openssh_review_completion(&mut self.connection_hub, result)",
                 "removed sync completion consumption",
             )
-            if path.name == "connection_hub.rs"
+            if logical(path).name == "connection_hub.rs"
             else source
         )
 
@@ -383,7 +384,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "launch_broker.rs":
+            if logical(path).name == "launch_broker.rs":
                 source = source.replace("pub extension_id: ExtensionId,", "pub argv: String,\n    pub extension_id: ExtensionId,", 1)
             return source
 

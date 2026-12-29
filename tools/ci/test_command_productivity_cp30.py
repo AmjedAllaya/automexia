@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_command_productivity_cp30 as policy
+from source_map import logical
 
 
 class Cp30ContractTests(unittest.TestCase):
@@ -80,7 +81,7 @@ class Cp30ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "projection.rs":
+            if logical(path).name == "projection.rs":
                 source += "\nfn forbidden() { std::process::Command::new(\"sh\"); }\n"
             return source
 
@@ -93,7 +94,7 @@ class Cp30ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "projection.rs":
+            if logical(path).name == "projection.rs":
                 source = source.replace("render_cmd", "removed_cmd_serializer")
                 source = source.replace("activation_enabled: false", "activation_enabled: true")
             return source
@@ -108,7 +109,7 @@ class Cp30ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "quick_action_projection.rs":
+            if logical(path).name == "quick_action_projection.rs":
                 source = source.replace(f"fn {target}(", "fn removed_native_capture(")
             return source
 

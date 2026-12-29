@@ -10,9 +10,10 @@ import re
 import sys
 import tomllib
 from typing import Any
+from source_map import SourceTree, logical_name
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = ROOT / "tests/fixtures/command-productivity/cp0-contract-v1.json"
 THREATS_PATH = ROOT / "tests/fixtures/command-productivity/cp0-threats-v1.json"
 POLICY_DOCUMENT_MAX_BYTES = 393_216
@@ -900,7 +901,7 @@ def workspace_runtime_files(root: Path) -> list[Path]:
 
 
 def validate_shortcut_identity_source(root: Path, runtime_files: list[Path]) -> set[str]:
-    present = {path.relative_to(root).as_posix() for path in runtime_files}
+    present = {logical_name(root, path.relative_to(root)) for path in runtime_files}
     if SHORTCUT_IDENTITY_FILE not in present:
         return set()
     content = re.sub(r"//[^\n]*", "", read_lower(root / SHORTCUT_IDENTITY_FILE))
@@ -914,9 +915,9 @@ def validate_shortcut_identity_source(root: Path, runtime_files: list[Path]) -> 
 
 def validate_pure_action_sources(root: Path, runtime_files: list[Path]) -> set[str]:
     present = {
-        path.relative_to(root).as_posix()
+        logical_name(root, path.relative_to(root))
         for path in runtime_files
-        if path.relative_to(root).as_posix().startswith(
+        if logical_name(root, path.relative_to(root)).startswith(
             "automexia-command-productivity/src/actions/"
         )
     }
@@ -942,9 +943,9 @@ def validate_pure_action_sources(root: Path, runtime_files: list[Path]) -> set[s
 
 def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[str]:
     present = {
-        path.relative_to(root).as_posix()
+        logical_name(root, path.relative_to(root))
         for path in runtime_files
-        if path.relative_to(root).as_posix().startswith(
+        if logical_name(root, path.relative_to(root)).startswith(
             "apps/automexia-terminal/src/automexia/quick_actions/"
         )
     }
@@ -1030,7 +1031,7 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
 def validate_shell_pre_activation(root: Path = ROOT) -> int:
     shell_files = source_files(root, "shell-integration")
     for path in shell_files:
-        relative = path.relative_to(root).as_posix()
+        relative = logical_name(root, path.relative_to(root))
         if relative in CP1_ALLOWED_SHELL_FILES or relative in CP5_INERT_SHELL_FILES:
             continue
         shell_text = normalized_source(path)
@@ -1113,10 +1114,10 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         for hook in sorted(SHELL_PROVIDER_HOOKS):
             if hook in normalized:
                 raise CommandProductivityError(
-                    f"{path.relative_to(root).as_posix()} invokes completion/provider work on an interactive path: {hook!r}"
+                    f"{logical_name(root, path.relative_to(root))} invokes completion/provider work on an interactive path: {hook!r}"
                 )
-        if path.relative_to(root).as_posix() not in test_files:
-            validate_interactive_grid_boundary(path.relative_to(root).as_posix(), content)
+        if logical_name(root, path.relative_to(root)) not in test_files:
+            validate_interactive_grid_boundary(logical_name(root, path.relative_to(root)), content)
 
     runtime_files = workspace_runtime_files(root)
     pure_action_files = validate_pure_action_sources(root, runtime_files)
@@ -1138,9 +1139,9 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         for hook in sorted(SHELL_PROVIDER_HOOKS):
             if hook in normalized:
                 raise CommandProductivityError(
-                f"{path.relative_to(root).as_posix()} activates a completion/provider hook before CP1: {hook!r}"
+                f"{logical_name(root, path.relative_to(root))} activates a completion/provider hook before CP1: {hook!r}"
             )
-        if path.relative_to(root).as_posix() in allowed_runtime_files:
+        if logical_name(root, path.relative_to(root)) in allowed_runtime_files:
             continue
         marker = next(
             (item for item in sorted(PRODUCTIVITY_MARKERS) if item in content),
@@ -1148,7 +1149,7 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         )
         if marker is not None:
             raise CommandProductivityError(
-                f"{path.relative_to(root).as_posix()} activates command-productivity runtime code during non-runtime CP0: {marker!r}"
+                f"{logical_name(root, path.relative_to(root))} activates command-productivity runtime code during non-runtime CP0: {marker!r}"
             )
 
     shell_test = read_lower(root / "tools/ci/test_shell_integration.ps1")

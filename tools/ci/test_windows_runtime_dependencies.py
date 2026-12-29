@@ -8,9 +8,10 @@ from unittest import mock
 
 import qa_process
 import windows_runtime_dependencies as dependencies
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 
 
 def dumpbin_output(*imports):

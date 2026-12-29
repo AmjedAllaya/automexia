@@ -6,16 +6,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 import tomllib
 from typing import Any
 
 from markdown_anchors import markdown_anchors
+from source_map import SourceTree, find, logical_name, moves
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 DEFAULT_MATRIX = ROOT / "tests/assurance/feature-matrix.json"
 QUALITY_DIMENSIONS = {
     "accessibility",
@@ -61,9 +62,11 @@ def benchmark_targets(root: Path) -> set[str]:
         ]
         if base.name == "benches":
             targets.update(
-                (base / name).relative_to(root).as_posix()
+                logical_name(root, (base / name).relative_to(root))
                 for name in filenames if name.endswith(".rs")
             )
+    # A benchmark that left its directory is still required under its old name.
+    targets.update(name for name in moves(root) if PurePosixPath(name).parent.name == "benches")
     return targets
 
 
@@ -221,7 +224,7 @@ def validate_document(document: Any, root: Path = ROOT) -> dict[str, int]:
             validate_evidence(root, f"{feature_id}.quality.{dimension}", quality[dimension])
             evidence_count += len(quality[dimension].get("evidence", []))
             evidence_paths = {
-                evidence_path(root, reference).relative_to(root).as_posix()
+                logical_name(root, evidence_path(root, reference).relative_to(root))
                 for reference in quality[dimension].get("evidence", [])
             }
             if dimension == "security":
@@ -247,10 +250,7 @@ def validate_document(document: Any, root: Path = ROOT) -> dict[str, int]:
     missing_benchmarks = discovered_benchmarks - performance_evidence
     if missing_benchmarks:
         raise AssuranceError(f"benchmark targets missing from performance evidence: {sorted(missing_benchmarks)}")
-    fuzz_targets = {
-        path.relative_to(root).as_posix()
-        for path in (root / "fuzz/fuzz_targets").glob("*.rs")
-    }
+    fuzz_targets = set(find(root, "fuzz/fuzz_targets/*.rs"))
     missing_fuzz = fuzz_targets - security_evidence
     if missing_fuzz:
         raise AssuranceError(f"fuzz targets missing from security evidence: {sorted(missing_fuzz)}")

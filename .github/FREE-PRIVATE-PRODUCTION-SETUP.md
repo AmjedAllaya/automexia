@@ -76,17 +76,6 @@ AUTOMEXIA_RELEASE_REQUIRE_DISTINCT_MERGER=0
 
 This is an explicit reduction in release governance, not the default.
 
-Those two variables apply only to the multi-platform stable-release workflow.
-Linux Early Access instead uses the explicitly accepted owner-only policy in
-[ADR 0040](../docs/adr/0040-owner-authorized-linux-releases.md). Only
-`AmjedAllaya` may author, merge, trigger or rerun a publishing release PR; no
-second-person review or distinct merger is required for that lane. The exact
-merged commit must equal current `main`, and the internal source repository,
-branch, event and human identities must validate before publication is enabled.
-Manual dispatch remains an unsigned rehearsal. Source-account compromise is
-a residual risk of this deliberate solo policy; signing, native tests, scoped
-App authority, immutable releases and public-archive protection are unchanged.
-
 ## 3.1 Protected-path review variables
 
 `GOVERNANCE.md` requires two independent approvals, bound to the exact pull-request head, for protected paths such as workflows, packaging and the engine crates. The `Pull request policy` check counts them. It never counts the pull-request author or a bot.
@@ -195,76 +184,6 @@ minisign -V -P '<RW...public-key-line>' -m SHA256SUMS -x SHA256SUMS.minisig
 sha256sum -c SHA256SUMS
 ```
 
-## 6.1 Public Linux Early Access repository and GitHub App
-
-Linux Early Access publishes to the passive public repository
-`AmjedAllaya/automexia-releases`; it does not publish Linux Early Access
-assets from the source repository. That repository must remain public, keep Actions
-disabled, protect `main` with required cryptographic commit signatures, protect
-`v*` release tags, enable private vulnerability reporting, and return a
-successful authenticated response from:
-
-```text
-GET /repos/AmjedAllaya/automexia-releases/immutable-releases
-```
-
-Register a GitHub App and grant only repository **Contents: read/write** and
-**Administration: read-only**. Install it only on `automexia-releases`. In the
-source repository set:
-
-```text
-AUTOMEXIA_DISTRIBUTION_APP_CLIENT_ID          # Actions variable
-AUTOMEXIA_DISTRIBUTION_APP_PRIVATE_KEY        # Actions secret, PEM contents
-```
-
-The two private-key settings deliberately use different formats. Minisign
-requires Base64 of the **entire two-line key file**, including its comment;
-the App requires the **original multiline PEM**, including both delimiters.
-Neither accepts a filename, only the inner encoded line, or the public key.
-Upload the App PEM without an extra Base64 layer, for example on Linux:
-
-```bash
-chmod 600 automexia-release.key release-publisher.private-key.pem
-gh secret set AUTOMEXIA_DISTRIBUTION_APP_PRIVATE_KEY --repo AmjedAllaya/automexia < release-publisher.private-key.pem
-```
-
-Keep an offline encrypted backup; the presence of a GitHub secret is not backup
-evidence. Before uploading an existing key, validate its native format and
-prove it matches the configured public key or App identity. Never regenerate
-a release key merely to repair encoding. A failed signing-file load or App
-`Invalid keyData` error requires checking the respective whole-file format.
-After correction, rerun only failed jobs if no draft/tag exists and source
-`main` still equals the authorized merge; do not bypass create-once policy.
-
-The App's REST view omits bypass actors. The release verifier uses identity-bound
-GraphQL counts and complete empty nodes to prove their absence, without granting
-administration write. Missing or conflicting evidence fails closed. See
-[ADR 0037](../docs/adr/0037-public-binary-release-distribution.md).
-
-The workflow mints a one-hour installation token restricted to that one
-repository. Contents write creates the draft/tag/assets; Administration read
-only checks immutable-release configuration. The App cannot change that setting,
-and the source repository's normal `GITHUB_TOKEN` remains read-only.
-
-The repository owner enables immutable releases once with administration write.
-Do not grant that write permission to the publication App. Rotate an exposed App
-private key immediately, remove the old key from the App, and rerun only a new
-patch version; never replace a published release.
-
-The public archive uses active no-bypass rulesets in addition to legacy branch
-protection: `Protect main` requires squash-only reviewed changes with code-owner,
-last-push, stale-review, linear-history, and resolved-thread controls; `Protect
-release tags` rejects deletion, update, and non-fast-forward changes to `v*`.
-Issues, Projects, the wiki, and Actions remain disabled. Repository topics,
-description, homepage, distribution notice, security policy, and support policy
-are public metadata only.
-
-Every publication fetches the live repository, immutable-release, default-branch
-ruleset, and release-tag ruleset payloads using the pinned GitHub API. The
-repository-owned validator rejects visibility, interactive-feature, merge-mode,
-scope, bypass, approval, review, linear-history, or tag-rewrite drift before any
-tag or draft is created.
-
 ## 7. Ordinary PR CI
 
 Every PR to `main` runs the eight required checks named in
@@ -295,10 +214,16 @@ commit range to the repository's `windows-x86_64-msvc` coverage baseline. The
 split prevents a Linux report from being compared to a Windows baseline and
 prevents fork PRs from consuming Windows minutes.
 
-These stable-release-only jobs explicitly exclude `release/linux/X.Y.Z`.
-Linux Early Access uses the independent, credential-free rehearsal and guarded
-post-merge publication lane described below, so its pull requests cannot be
-captured by the incompatible `release/X.Y.Z` validator.
+These stable-release-only jobs explicitly exclude `release/linux/X.Y.Z`
+branches, which the removed external Linux publisher used.
+
+Linux CI jobs restore a content-addressed compiler cache through the reviewed,
+full-SHA-pinned Mozilla sccache setup Action at sccache v0.16.0. Release package
+jobs do not use it. Its `automexia-rust-1.96.1-v2` generation is derived from
+`RUSTUP_TOOLCHAIN` and is the rollback and invalidation boundary. The free-plan
+checker compares the workflow selectors with `rust-toolchain.toml`; update them
+together during an explicitly reviewed compiler upgrade, and do not change
+runner-global defaults.
 
 Standard GitHub-hosted runners, Windows and macOS included, are free for public
 repositories, so these jobs spend no Actions minutes. If the repository ever
@@ -358,60 +283,6 @@ After CI/reviews, merge it. `Stable release` then:
 13. signs `SHA256SUMS` with the dedicated minisign release key;
 14. creates annotated `v1.2.3` only after all gates pass;
 15. publishes the GitHub Release.
-
-### Linux Early Access only
-
-Before provisioning signing keys or a GitHub App, dispatch `Linux Early Access
-release` manually from the exact candidate ref and provide the Cargo workspace
-version as `X.Y.Z`. This credential-free rehearsal runs the native package jobs,
-assembles only the six unsigned packages plus the manifest, and retains a
-seven-day workflow artifact containing
-`REHEARSAL-NOT-A-PUBLIC-RELEASE.txt`. On this public repository any signed-in
-GitHub user can download workflow artifacts, so a rehearsal artifact must never
-hold anything that is not fit to publish. It cannot read release secrets, mint an App
-token, sign, publish, create a tag, or emit a website activation handoff.
-
-The quality job stays inside the standard free Linux runner envelope by using
-one Cargo build job, one nextest thread, development/test profiles without debug
-artifacts, a versioned Cargo registry/Git source cache keyed by `Cargo.lock`, and
-a clean boundary between all-target Clippy and all-feature tests. It also uses
-the reviewed, full-SHA-pinned Mozilla sccache setup Action at sccache v0.16.0.
-That content-addressed compiler cache is restricted to non-shipping quality
-jobs; its `automexia-rust-1.96.1-v2` generation is derived from
-`RUSTUP_TOOLCHAIN` and is the rollback and invalidation boundary. The free-plan
-checker compares all four stable workflow selectors with `rust-toolchain.toml`;
-update them together during an explicitly reviewed compiler upgrade. Do not
-change runner-global defaults. Do not add `target` to either cache or reorder/remove the
-cleanup: the policy mutation suite rejects those changes because the first real
-rehearsal exhausted the linker after retaining the lint graph.
-
-Each native x64/Arm64 package job also uses one Cargo build job and disables
-release debug data. Package jobs restore only downloaded Cargo sources; they do
-not set `RUSTC_WRAPPER`, use sccache, or restore compiled `target` objects, so
-every distributed binary remains a cold exact-source build. Quality and both
-native architectures begin after authorization in parallel. Rehearsal and
-release assembly join all three results before any artifact can be retained,
-signed, or published. nFPM v2.43.4 is downloaded as the architecture-matched
-upstream archive and checked against its pinned SHA-256 digest rather than
-compiled from source on every runner. The policy mutation suite rejects any of
-these boundaries being weakened. This follows a real corrected-quality
-rehearsal in which x64 passed but the hosted Arm64 runner shut down during
-compilation with status 143; only a new successful rehearsal counts as native
-package evidence.
-
-Use a separate internal branch named exactly `release/linux/X.Y.Z`. After an
-independent approval and distinct merger, `linux-early-access.yml` reruns the
-Linux release-quality gate, builds x64 and Arm64 packages natively, signs the
-public bundle, publishes one immutable prerelease in `automexia-releases`, and
-uses GitHub's current versioned API plus `gh release verify` and
-`gh release verify-asset` for all sixteen assets before retaining
-`website-activation.json` for 30 days. It does not publish Windows or macOS and
-does not enable the website.
-
-Review the activation handoff in the landing-page repository, set its trusted
-minisign public-key deployment variable, run its complete live-release verifier,
-review the protected preview, and only then change the Linux channel to
-available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 
 ## 9. Deep assurance
 

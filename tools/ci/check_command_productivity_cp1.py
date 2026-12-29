@@ -8,9 +8,10 @@ from pathlib import Path
 import re
 import sys
 from typing import Any
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = ROOT / "tests/fixtures/command-productivity/cp1-contract-v1.json"
 MAX_POLICY_BYTES = 65_536
 MAX_SOURCE_BYTES = 1_048_576

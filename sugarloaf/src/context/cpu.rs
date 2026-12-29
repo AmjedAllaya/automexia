@@ -46,10 +46,26 @@ pub struct CpuContext {
     pub width_px: u32,
     pub height_px: u32,
     pub surface: CpuSurface,
+    /// Present every pixel with a full alpha byte. See [`Self::new_fallback`].
+    pub(crate) opaque_alpha: bool,
     _handle: Rc<SoftbufferHandle>,
 }
 
 impl CpuContext {
+    /// For a window that was created for a GPU renderer which then failed to
+    /// start. On X11 such a window has an alpha channel, where softbuffer's
+    /// usual zero alpha byte would show the desktop through the terminal.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn new_fallback(window: SugarloafWindow) -> Self {
+        let opaque_alpha = matches!(
+            window.display,
+            RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)
+        );
+        let mut context = Self::new(window);
+        context.opaque_alpha = opaque_alpha;
+        context
+    }
+
     pub fn new(window: SugarloafWindow) -> Self {
         let size = window.size;
         let scale = window.scale;
@@ -79,6 +95,7 @@ impl CpuContext {
             width_px: width,
             height_px: height,
             surface,
+            opaque_alpha: false,
             _handle: handle,
         }
     }

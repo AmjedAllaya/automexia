@@ -566,7 +566,7 @@ fn draw_footer_with_appearance(
     }
 }
 
-fn footer_theme(mut theme: UiTheme, appearance: FooterAppearance) -> UiTheme {
+pub(crate) fn footer_theme(mut theme: UiTheme, appearance: FooterAppearance) -> UiTheme {
     use crate::renderer::ui_theme::readable_on;
     let rgba = |v: rio_backend::config::presentation::Rgba| {
         v.bytes().map(|v| f32::from(v) / 255.0)

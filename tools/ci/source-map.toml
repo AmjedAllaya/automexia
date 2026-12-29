@@ -1,0 +1,8 @@
+# Source files that have moved since the checks and contracts that name them were
+# written. The left side is the name they use; the right side is where the file is
+# now. Add the line in the pull request that moves the file. tools/ci/source_map.py
+# reads this and tools/ci/validate_repository.py checks it.
+#
+# "apps/automexia-terminal/src/old.rs" = "automexia-example/src/new.rs"
+
+[moved]

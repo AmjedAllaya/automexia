@@ -139,7 +139,7 @@ struct RawKeyFile {
 struct RawKey {
     id: Option<String>,
     public_key: String,
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "accepted from the file format and never read")]
     comment: Option<String>,
 }
 
@@ -596,6 +596,8 @@ reason = "Downloads must be reviewed."
             name: "Bash".into(),
             command: Some(command.into()),
             paths: Vec::new(),
+            plan: None,
+            echo: None,
         }
     }
 

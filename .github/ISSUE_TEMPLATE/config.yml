@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/AmjedAllaya/automexia/blob/main/docs/TROUBLESHOOTING.md
+    about: Common problems and how to fix them.
   - name: Security vulnerability
     url: https://github.com/AmjedAllaya/automexia/security/advisories/new
     about: Report vulnerabilities privately; do not open a public issue.

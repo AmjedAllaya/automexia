@@ -558,4 +558,48 @@ mod in_app_tests {
             Ok(absolute)
         );
     }
+
+    #[test]
+    fn the_documented_agent_tasks_import_and_reach_every_shell() {
+        use automexia_command_productivity::actions::{
+            expand_for_shell, ExecutionMode, PlaceholderBindings,
+        };
+
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/agent-tasks");
+        let empty = QuickActionSnapshot::empty().expect("an empty store");
+        for (file, program, instruction_at) in [
+            ("claude-code.toml", "claude", 0),
+            ("codex.toml", "codex", 0),
+            ("antigravity.toml", "agy", 1),
+        ] {
+            let (document, preview) =
+                preview_import(&empty, &folder.join(file), false).expect(file);
+            assert_eq!(preview.imported_actions, 4, "{file}");
+            assert!(preview.portable, "{file}");
+            for action in &document.actions {
+                // An agent may change files, and only the person presses Enter.
+                assert_eq!(action.risk, RiskClass::Mutating, "{}", action.id);
+                assert_eq!(action.execution, ExecutionMode::Insert, "{}", action.id);
+                let ActionTemplate::TypedArgv {
+                    executable_id,
+                    arguments,
+                } = &action.template
+                else {
+                    panic!("{} is not typed", action.id);
+                };
+                assert_eq!(executable_id, program);
+                assert_eq!(arguments.len(), instruction_at + 1, "{}", action.id);
+                for shell in &action.shells {
+                    let line =
+                        expand_for_shell(action, *shell, &PlaceholderBindings::default())
+                            .expect(&action.id)
+                            .command;
+                    assert!(line.starts_with(program), "{line}");
+                    assert!(!line.contains('\n'), "{line}");
+                }
+                assert_eq!(action.shells.len(), 5, "{}", action.id);
+            }
+        }
+    }
 }

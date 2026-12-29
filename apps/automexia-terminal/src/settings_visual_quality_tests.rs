@@ -182,6 +182,7 @@ fn settings_golden_page(page: &str, name: &str) {
                             saved: crate::automexia::theme_gallery::builtins()[0]
                                 .selection(),
                             font_colors: false,
+                            configured_names: Vec::new(),
                         });
                         view.open_theme_gallery();
                         view.theme_inventory(

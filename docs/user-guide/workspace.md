@@ -73,12 +73,12 @@ Automexia offers two different split behaviors.
 
 **Fresh split:** starts the default shell/session definition.
 
-- Windows/Linux/BSD: `Alt+Shift+R` for right, `Alt+Shift+D` for down.
+- Windows/Linux/BSD: `Alt+Shift+J` for right, `Alt+Shift+D` for down.
 - macOS: `Cmd+D` for right, `Cmd+Shift+D` for down.
 
 **Clone split:** starts an independent session using the active session's launch profile and validated working directory.
 
-- Windows/Linux/BSD: `Alt+R` for right, `Alt+D` for down.
+- Windows/Linux/BSD: `Alt+J` for right, `Alt+D` for down.
 - macOS: `Cmd+Alt+Shift+R` for right, `Cmd+Alt+Shift+D` for down.
 - All platforms: **Panes & Sessions** in the palette contains both clone actions.
   Ctrl+R/Ctrl+D remain shell-owned; previously published 0.4.0 binaries do not

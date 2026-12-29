@@ -1,10 +1,11 @@
 //! The cost of the operator tools: layering a managed policy, signing and
 //! verifying it, reading its folder, exporting an audit log, reading a list of
-//! worktrees and running the doctor.
+//! worktrees, running the doctor and saving a checkpoint.
 //!
 //! None of this runs per tool call except `evaluate_*`, which shows what a
-//! layered rule set adds to the decision a hook waits for. The rest runs when a
-//! person asks, or when a board notices that a file changed.
+//! layered rule set adds to the decision a hook waits for. A checkpoint is
+//! saved once per prompt. The rest runs when a person asks, or when a board
+//! notices that a file changed.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -13,19 +14,22 @@ use automexia_agent_workspace::agent::AgentKind;
 use automexia_agent_workspace::audit::{
     verify_log, AuditEntry, AuditLimits, AuditSink, FileAuditLog, LogReport,
 };
+use automexia_agent_workspace::checkpoint::{Place, Repository};
 use automexia_agent_workspace::doctor::{
     diagnose, AgentFacts, AuditFact, BoardFact, Facts, GitFact, RulesFact, SettingsFact,
     SpoolFact,
 };
 use automexia_agent_workspace::event::ToolCall;
 use automexia_agent_workspace::export::{export, parse_time, Filter, Format};
+use automexia_agent_workspace::hook::MAX_HOOK_WAIT;
 use automexia_agent_workspace::installer::{plan_install, CommandStyle};
 use automexia_agent_workspace::managed::{
     load, publish, sign, signing_key_from_seed, trusted_key_entry, verify, Manifest,
     TrustedKeys, POLICY_FILE, TRUSTED_KEYS_FILE,
 };
+use automexia_agent_workspace::past::{self, report, Found, Want};
 use automexia_agent_workspace::policy::{RuleSet, UserAllow};
-use automexia_agent_workspace::worktree::parse_porcelain;
+use automexia_agent_workspace::worktree::{parse_porcelain, Git, SystemGit};
 use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 
@@ -52,6 +56,8 @@ fn bash(command: &str) -> ToolCall {
         name: "Bash".into(),
         command: Some(command.into()),
         paths: Vec::new(),
+        plan: None,
+        echo: None,
     }
 }
 
@@ -246,6 +252,43 @@ fn worktrees(criterion: &mut Criterion) {
     });
 }
 
+/// What the agent waits for before it works on a prompt, when nothing changed
+/// since the last one and when one file did. Skipped where Git is missing.
+fn checkpoints(criterion: &mut Criterion) {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path().to_owned();
+    let git = SystemGit::new()
+        .with_env("GIT_CONFIG_NOSYSTEM", "1")
+        .with_env("GIT_CONFIG_GLOBAL", top.join("no-such-file"));
+    if !git.run(&top, &["init", "-q"]).is_ok_and(|run| run.success) {
+        return;
+    }
+    for index in 0..2_000 {
+        let directory = top.join(format!("src/{}", index / 100));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join(format!("{index}.rs")), "fn f() {}\n").unwrap();
+    }
+    git.run(&top, &["add", "-A"]).unwrap();
+    let save = || {
+        Repository::open(git.clone(), Place::Here(top.clone()), MAX_HOOK_WAIT)
+            .and_then(|repository| repository.save("bench: prompt"))
+            .unwrap()
+    };
+    save();
+    let mut group = criterion.benchmark_group("checkpoint_2000_files");
+    group.sample_size(10);
+    group.bench_function("unchanged", |bencher| bencher.iter(save));
+    let mut round = 0_u64;
+    group.bench_function("one_file_changed", |bencher| {
+        bencher.iter(|| {
+            round += 1;
+            std::fs::write(top.join("src/0/0.rs"), format!("// {round}\n")).unwrap();
+            save()
+        })
+    });
+    group.finish();
+}
+
 fn doctor(criterion: &mut Criterion) {
     let facts = || Facts {
         config_enabled: Some(true),
@@ -284,5 +327,63 @@ fn doctor(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, layering, signing, exporting, auditing, worktrees, doctor);
+/// A session file of `turns` turns, each a command, its result and a long line
+/// that only the whole read has to parse.
+fn session_file(turns: usize) -> (tempfile::TempDir, Found) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("session.jsonl");
+    let mut text = String::new();
+    let output = "line of output\n".repeat(200);
+    for turn in 0..turns {
+        let _ = writeln!(
+            text,
+            "{}",
+            serde_json::json!({"type": "assistant", "cwd": "/work/app",
+                "timestamp": "2026-12-23T12:00:00Z", "message": {"id": format!("m{turn}"),
+                "content": [{"type": "tool_use", "id": format!("t{turn}"), "name": "Bash",
+                             "input": {"command": "cargo test"}}],
+                "usage": {"input_tokens": 100, "output_tokens": 10}}})
+        );
+        let _ = writeln!(
+            text,
+            "{}",
+            serde_json::json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": format!("t{turn}"),
+                 "content": output}]}})
+        );
+    }
+    std::fs::write(&path, text).unwrap();
+    let found = Found {
+        path,
+        modified_ms: 0,
+        helper: false,
+    };
+    (root, found)
+}
+
+fn history(criterion: &mut Criterion) {
+    // About 3.4 MB, a long day's session.
+    let (_root, found) = session_file(1_000);
+    let read = |want| past::read(AgentKind::ClaudeCode, &found, want).unwrap();
+    let mut group = criterion.benchmark_group("past_session_1000_turns");
+    group.bench_function("whole", |bencher| bencher.iter(|| read(Want::All)));
+    group.bench_function("spending", |bencher| bencher.iter(|| read(Want::Spending)));
+    let session = read(Want::All);
+    group.bench_function("page", |bencher| {
+        bencher.iter(|| report::page(black_box(&session), 1_000, 100))
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    history,
+    layering,
+    signing,
+    exporting,
+    auditing,
+    worktrees,
+    doctor,
+    checkpoints
+);
 criterion_main!(benches);

@@ -70,7 +70,8 @@ regression. Reassess them on every accessibility or credential-store dependency
 change and remove them when both upstream consumer families support zbus 6.
 Any newly reported vulnerability remains blocking; no vulnerability advisory is
 added to the exception list. This decision does not replace or fork the mature
-accessibility, D-Bus or credential-storage implementations.
+accessibility, D-Bus or credential-storage implementations. For the later zbus
+vulnerability, see the [December backport review](2026-12-zbus-backport.md).
 
 ## Required verification
 

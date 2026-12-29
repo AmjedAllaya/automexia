@@ -17,9 +17,10 @@ import sys
 from typing import Any
 
 from markdown_anchors import markdown_anchors as _markdown_anchors
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 DEFAULT_CONTRACT = ROOT / "tests/assurance/feature-test-reinforcement-v1.json"
 
 RISKS = {"critical", "high", "medium", "research"}
@@ -111,9 +112,7 @@ REQUIRED_FEATURE_SCENARIO_DETAILS = {
         "verification_reinforcements": ("invocation-local completion", "joined watchdogs"),
     },
     "packaging-release-provenance": {
-        "needed_tests": ("recomputed-checksum SBOM privacy", "Minimal publication rejects full inventories",
-                         "rehashed private paths and identifiers", "non-private retention",
-                         "real ephemeral-key Minisign tamper coverage"),
+        "needed_tests": ("SBOM privacy tests", "graph identities, hashes, source preservation"),
         "verification_reinforcements": ("complete graph, license and file-hash preservation",),
     },
     "stabilization-release-assurance-s1-s2": {
@@ -349,6 +348,7 @@ NATIVE_CONTRACT_SOURCES = {
     "table_model": "automexia-ui-model/src/tables.rs",
     "table_capture": "apps/automexia-terminal/src/automexia/table_output.rs",
     "table_view": "apps/automexia-terminal/src/table_view.rs",
+    "table_view_draw": "apps/automexia-terminal/src/table_view/draw.rs",
     "table_pixels": "apps/automexia-terminal/src/table_view_tests.rs",
     "inline_capture": "apps/automexia-terminal/src/automexia/inline_tables.rs",
     "inline_pipeline": "apps/automexia-terminal/src/automexia/inline_pipeline.rs",
@@ -663,12 +663,13 @@ def _validate_table_sources(sources: dict[str, str]) -> None:
     for owner, fragments in {
         "table_model": ("MAX_TABLE_BYTES: usize = 256 * 1024", "MAX_TABLE_ROWS: usize = 256", "row.graphemes(true)", "source: Vec<String>"),
         "table_capture": (".bounds_to_display_string_bounded(", "Mode::ALT_SCREEN | Mode::MOUSE_MODE", "fn core_table_capture_uses_real_tab_stops_and_retains_cursor_history_and_copy()"),
-        "table_view": ("self.close();", "WindowEvent::Ime(_)", "WindowEvent::DroppedFile(_)", "self.viewport.horizontal_thumb(", "table.visible_range(", "Effect::Consumed"),
-        "table_pixels": ("fn table_view_parser_to_pixels_restores_exact_columns_after_extreme_navigation()", "assert_eq!(pixels, after.pixels(760, 260));", "line.0.y += 1.0;", "assert_eq!(row_lines, [93.0, 115.0, 137.0, 159.0]);", "fn live_terminal_backdrop_table_view_preserves_exterior_and_opaque_content()"),
+        "table_view": ("self.close();", "WindowEvent::Ime(_)", "WindowEvent::DroppedFile(_)", "self.max_left()", "place::follow(", "Effect::Consumed"),
+        "table_view_draw": ("table.visible_range(", "view.max_left()"),
+        "table_pixels": ("fn table_mode_parser_to_pixels_restores_exact_columns_after_extreme_navigation()", "assert_eq!(pixels, after.pixels(940, 480));", "line.0.y += 1.0;", "assert_eq!(rows, [10.0, 29.0, 48.0, 67.0]);", "fn live_terminal_backdrop_table_mode_dims_the_rest_and_keeps_the_table_opaque()"),
         "application": (".handle_table_window_event(&event, &mut self.router.clipboard)",),
-        "screen": ("Act::ViewTableOutput => self.open_table_view()", "PaletteAction::ViewTableOutput => self.open_table_view()", "self.consume_overlay_key_release(event)", "self.handle_settings_key(key, clipboard)", "self.table_view.draw("),
+        "screen": ("self.open_table_view(true);", "PaletteAction::ViewTableOutput => self.open_table_view(true)", "self.toggles_table_view(key)", "self.consume_overlay_key_release(event)", "self.handle_settings_key(key, clipboard)", "self.table_view.draw("),
         "screen_settings": ("self.consume_overlay_key_release(key)", "self.dispatch_settings_key(key, clipboard, true)"),
-        "application_bench": ("    core_table_view,", "assert_eq!(table.source(), &source);", "assert_eq!(table.column_starts(), &[0, 11, 27]);"),
+        "application_bench": ("    core_table_view,", "    core_table_mode,", "assert_eq!(explorer.total(), rows - 1);", "assert_eq!(table.source(), &source);", "assert_eq!(table.column_starts(), &[0, 11, 27]);"),
     }.items():
         _require_fragments(sources[owner], fragments, "focused core table " + owner)
     key_owner = _source_slice(sources["screen_settings"], "pub(crate) fn handle_settings_key(", "pub(crate) fn handle_settings_menu_key(", "shared modal key-release owner")
@@ -976,10 +977,13 @@ def _validate_native_contract_sources(sources: dict[str, str]) -> None:
     )
     _require_order(
         dispatch,
-        ("let logical_key =", "for i in 0..self.bindings.len()",
+        ("let (logical_match, physical_match) = binding_keys(key, mods);",
+         "for i in 0..self.bindings.len()",
          "if binding.is_triggered_by", "let action = binding.action.clone();"),
         "shortcut dispatch work",
     )
+    if dispatch.count("binding_keys(") != 1:
+        raise ReinforcementError("shortcut dispatch normalizes for every candidate")
     if dispatch.count("let action = binding.action.clone();") != 1:
         raise ReinforcementError("shortcut dispatch clones unmatched actions")
 

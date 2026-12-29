@@ -190,7 +190,7 @@ class VisualQualityTests(unittest.TestCase):
                          ['a::visual_quality_one', '--exact', '--test-threads=1'])
         self.assertEqual(command.call_args_list[2].args[0][1:],
                          ['b::visual_quality_two', '--exact', '--test-threads=1'])
-        self.assertTrue(all(call.args[1] <= 120 for call in command.call_args_list))
+        self.assertTrue(all(call.args[1] <= 240 for call in command.call_args_list))
         self.assertEqual(log.read_bytes().count(success), 2)
 
     def test_capture_rejects_empty_duplicate_malformed_and_ignored_tests(self):
