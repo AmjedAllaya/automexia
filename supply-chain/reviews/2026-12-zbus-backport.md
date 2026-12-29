@@ -1,5 +1,9 @@
 # December 2026 zbus security backport
 
+Removed on 2026-12-29. zbus 5.19.2 from crates.io carries the fix for
+RUSTSEC-2026-0724 and for RUSTSEC-2026-0740, so the local copy, its audit
+exception and its test are gone. The text below records the earlier decision.
+
 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) affects
 every zbus release before 6.9.0. A message with a header field or flag that zbus
 does not know is rejected, and zbus stops reading from that connection. On a
