@@ -20,10 +20,18 @@ pub enum DndState {
 #[derive(Debug)]
 pub enum DndDataParseError {
     EmptyData,
-    InvalidUtf8(#[allow(dead_code)] Utf8Error),
-    HostnameSpecified(#[allow(dead_code)] String),
-    UnexpectedProtocol(#[allow(dead_code)] String),
-    UnresolvablePath(#[allow(dead_code)] io::Error),
+    InvalidUtf8(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] Utf8Error,
+    ),
+    HostnameSpecified(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] String,
+    ),
+    UnexpectedProtocol(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] String,
+    ),
+    UnresolvablePath(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] io::Error,
+    ),
 }
 
 impl From<Utf8Error> for DndDataParseError {

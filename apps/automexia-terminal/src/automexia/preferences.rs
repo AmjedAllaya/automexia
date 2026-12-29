@@ -30,10 +30,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCHEMA_VERSION: u16 = 18;
+const SCHEMA_VERSION: u16 = 19;
 pub const MAX_COLOR_FAVORITES: usize = 16;
+pub const MAX_RECENT_COLORS: usize = 16;
 const STATE_DIRECTORY: &str = "state";
-const PRIMARY_FILE: &str = "user-preferences-v18.toml";
+const PRIMARY_FILE: &str = "user-preferences-v19.toml";
+const VERSION18_PRIMARY_FILE: &str = "user-preferences-v18.toml";
 const VERSION17_PRIMARY_FILE: &str = "user-preferences-v17.toml";
 const VERSION16_PRIMARY_FILE: &str = "user-preferences-v16.toml";
 const VERSION15_PRIMARY_FILE: &str = "user-preferences-v15.toml";
@@ -51,7 +53,8 @@ const VERSION4_PRIMARY_FILE: &str = "user-preferences-v4.toml";
 const VERSION3_PRIMARY_FILE: &str = "user-preferences-v3.toml";
 const PREDECESSOR_PRIMARY_FILE: &str = "user-preferences-v2.toml";
 const LEGACY_PRIMARY_FILE: &str = "user-preferences-v1.toml";
-const PREVIOUS_FILE: &str = "user-preferences-v18.previous.toml";
+const PREVIOUS_FILE: &str = "user-preferences-v19.previous.toml";
+const VERSION18_PREVIOUS_FILE: &str = "user-preferences-v18.previous.toml";
 const VERSION17_PREVIOUS_FILE: &str = "user-preferences-v17.previous.toml";
 const VERSION16_PREVIOUS_FILE: &str = "user-preferences-v16.previous.toml";
 const VERSION15_PREVIOUS_FILE: &str = "user-preferences-v15.previous.toml";
@@ -487,6 +490,8 @@ pub struct UserPreferences {
     pub general: super::general_preferences::GeneralPreferences,
     /// Bounded reusable swatches; never part of terminal configuration.
     pub color_favorites: Vec<[u8; 4]>,
+    /// Colors applied lately, newest first; kept apart from saved ones.
+    pub recent_colors: Vec<[u8; 4]>,
     pub theme_selection: Option<super::theme_gallery::ThemeSelection>,
     pub fonts: super::font_preferences::FontPreferences,
     pub font_size: Option<f32>,
@@ -505,15 +510,14 @@ impl UserPreferences {
         self.color_favorites.truncate(MAX_COLOR_FAVORITES);
     }
 
-    /// Keeps a typed color only while a slot is free, so it never replaces one
-    /// the user saved. Returns whether the favorites changed.
-    pub fn remember_typed_color(&mut self, color: [u8; 4]) -> bool {
-        if self.color_favorites.len() >= MAX_COLOR_FAVORITES
-            || self.color_favorites.contains(&color)
-        {
+    /// Returns whether the recent list changed.
+    pub fn remember_recent_color(&mut self, color: [u8; 4]) -> bool {
+        if self.recent_colors.first() == Some(&color) {
             return false;
         }
-        self.color_favorites.push(color);
+        self.recent_colors.retain(|item| *item != color);
+        self.recent_colors.insert(0, color);
+        self.recent_colors.truncate(MAX_RECENT_COLORS);
         true
     }
 
@@ -594,14 +598,18 @@ impl UserPreferences {
         if !self.general.is_valid() {
             return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
         }
-        if self.color_favorites.len() > MAX_COLOR_FAVORITES
-            || self
-                .color_favorites
-                .iter()
-                .enumerate()
-                .any(|(index, color)| self.color_favorites[..index].contains(color))
-        {
-            return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+        for (colors, limit) in [
+            (&self.color_favorites, MAX_COLOR_FAVORITES),
+            (&self.recent_colors, MAX_RECENT_COLORS),
+        ] {
+            if colors.len() > limit
+                || colors
+                    .iter()
+                    .enumerate()
+                    .any(|(index, color)| colors[..index].contains(color))
+            {
+                return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+            }
         }
         validate_extension_features(&self.extension_features)?;
         if self
@@ -643,6 +651,12 @@ struct StoredPreferences {
         skip_serializing_if = "Vec::is_empty"
     )]
     color_favorites: Vec<[u8; 4]>,
+    #[serde(
+        default,
+        rename = "recent-colors",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    recent_colors: Vec<[u8; 4]>,
     #[serde(
         default,
         rename = "theme-selection",
@@ -793,6 +807,7 @@ impl TryFrom<StoredPreferences> for UserPreferences {
         let preferences = Self {
             general: stored.general,
             color_favorites: stored.color_favorites,
+            recent_colors: stored.recent_colors,
             theme_selection: stored.theme_selection,
             fonts: stored.fonts,
             font_size: stored.font_size,
@@ -825,6 +840,7 @@ impl TryFrom<Version4Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -861,6 +877,7 @@ impl TryFrom<Version3Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -891,6 +908,7 @@ impl TryFrom<Version2Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -912,6 +930,7 @@ impl From<&UserPreferences> for StoredPreferences {
             schema_version: SCHEMA_VERSION,
             general: preferences.general.clone(),
             color_favorites: preferences.color_favorites.clone(),
+            recent_colors: preferences.recent_colors.clone(),
             theme_selection: preferences.theme_selection.clone(),
             fonts: preferences.fonts.clone(),
             shortcuts: preferences.shortcuts.clone(),
@@ -929,6 +948,8 @@ pub enum PreferenceSource {
     Defaults,
     Primary,
     Previous,
+    Version18,
+    Version18Previous,
     Version17,
     Version17Previous,
     Version16,
@@ -1054,8 +1075,8 @@ fn reject_interface_predecessor(value: &toml::Value) -> Result<(), PreferenceErr
 }
 
 /// Reject fields added after version 15: `general` (version 16), the table
-/// layout options (version 17) and command spacing (version 18). Every older
-/// schema shares this guard.
+/// layout options (version 17), command spacing (version 18) and recent colors
+/// (version 19). Every older schema shares this guard.
 fn reject_general_predecessor(bytes: &[u8]) -> Result<(), PreferenceError> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
@@ -1067,9 +1088,18 @@ fn reject_general_predecessor(bytes: &[u8]) -> Result<(), PreferenceError> {
     reject_table_layout_predecessor(&value)
 }
 
+/// Recent colors arrived in version 19; no older file may carry them.
+fn reject_recent_colors_predecessor(value: &toml::Value) -> Result<(), PreferenceError> {
+    if value.get("recent-colors").is_some() {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
+    Ok(())
+}
+
 /// Version 17 predates command spacing, so a v17 file that carries it is not a
 /// v17 file and must not be read as one.
 fn reject_spacing_predecessor(value: &toml::Value) -> Result<(), PreferenceError> {
+    reject_recent_colors_predecessor(value)?;
     if value
         .get("visual")
         .and_then(|visual| visual.get("spacing"))
@@ -1094,6 +1124,34 @@ fn reject_table_layout_predecessor(value: &toml::Value) -> Result<(), Preference
         return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
     }
     Ok(())
+}
+
+fn parse_version18_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    let value: toml::Value = toml::from_str(text)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    reject_recent_colors_predecessor(&value)?;
+    let mut stored: StoredPreferences = value
+        .try_into()
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    if stored.schema_version != 18 {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
+    stored.schema_version = SCHEMA_VERSION;
+    stored.try_into()
+}
+
+fn read_version18_snapshot(
+    path: &Path,
+) -> Result<Option<UserPreferences>, PreferenceError> {
+    private_fs::read_bounded_regular(path, MAX_PREFERENCE_BYTES)
+        .map_err(Into::into)
+        .and_then(|bytes| {
+            bytes
+                .map(|bytes| parse_version18_snapshot(&bytes))
+                .transpose()
+        })
 }
 
 fn parse_version17_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
@@ -1664,6 +1722,15 @@ pub fn load_from_root(root: &Path) -> LoadOutcome {
     )
     .or_else(|| {
         load_pair(
+            &state_root(root).join(VERSION18_PRIMARY_FILE),
+            &state_root(root).join(VERSION18_PREVIOUS_FILE),
+            read_version18_snapshot,
+            PreferenceSource::Version18,
+            PreferenceSource::Version18Previous,
+        )
+    })
+    .or_else(|| {
+        load_pair(
             &state_root(root).join(VERSION17_PRIMARY_FILE),
             &state_root(root).join(VERSION17_PREVIOUS_FILE),
             read_version17_snapshot,
@@ -1958,7 +2025,12 @@ type SnapshotReader = fn(&Path) -> Result<Option<UserPreferences>, PreferenceErr
 /// Only an absent current pair permits migration. The newest predecessor pair
 /// that is present must be readable, so publication never hides it.
 fn validate_predecessors(state: &Path) -> Result<(), PreferenceError> {
-    let newest_first: [(&str, &str, SnapshotReader); 13] = [
+    let newest_first: [(&str, &str, SnapshotReader); 14] = [
+        (
+            VERSION18_PRIMARY_FILE,
+            VERSION18_PREVIOUS_FILE,
+            read_version18_snapshot,
+        ),
         (
             VERSION17_PRIMARY_FILE,
             VERSION17_PREVIOUS_FILE,
@@ -3239,7 +3311,7 @@ mod table_layout_migration_tests {
     use rio_backend::config::presentation::TableOverflow;
 
     #[test]
-    fn v17_import_preserves_v16_and_stores_the_table_layout_choices() {
+    fn v16_import_preserves_the_original_and_stores_the_table_layout_choices() {
         let root = tempfile::tempdir().unwrap();
         let state = ensure_state_root(root.path()).unwrap();
         let original =
@@ -3305,7 +3377,7 @@ mod table_layout_migration_tests {
     }
 
     #[test]
-    fn an_invalid_v16_snapshot_blocks_publication_and_v17_outranks_v16() {
+    fn an_invalid_v16_snapshot_blocks_publication_and_newer_files_outrank_it() {
         let invalid = tempfile::tempdir().unwrap();
         let state = ensure_state_root(invalid.path()).unwrap();
         persist_bytes(
@@ -3331,6 +3403,45 @@ mod table_layout_migration_tests {
         };
         write_to_root(both.path(), &requested).unwrap();
         assert_eq!(load_from_root(both.path()).preferences, requested);
+    }
+}
+
+#[cfg(test)]
+mod recent_color_migration_tests {
+    use super::*;
+
+    #[test]
+    fn v19_import_preserves_v18_and_stores_recent_colors() {
+        let root = tempfile::tempdir().unwrap();
+        let state = ensure_state_root(root.path()).unwrap();
+        let original =
+            b"schema-version=18\nfont-size=18.0\n[visual.spacing]\nbetween-commands=2\n";
+        persist_bytes(&state, &state.join(VERSION18_PRIMARY_FILE), original).unwrap();
+        let loaded = load_from_root(root.path());
+        assert_eq!(loaded.source, PreferenceSource::Version18);
+        assert!(loaded.preferences.recent_colors.is_empty());
+        let mut candidate = loaded.preferences;
+        assert!(candidate.remember_recent_color([1, 2, 3, 255]));
+        write_to_root(root.path(), &candidate).unwrap();
+        let reloaded = load_from_root(root.path());
+        assert_eq!(reloaded.source, PreferenceSource::Primary);
+        assert_eq!(reloaded.preferences, candidate);
+        assert_eq!(
+            std::fs::read(state.join(VERSION18_PRIMARY_FILE)).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn older_schemas_cannot_carry_recent_colors() {
+        let with = |version: u16| {
+            format!("schema-version={version}\nrecent-colors=[[1,2,3,255]]\n")
+        };
+        assert!(parse_version18_snapshot(with(18).as_bytes()).is_err());
+        assert!(parse_version17_snapshot(with(17).as_bytes()).is_err());
+        assert!(parse_version16_snapshot(with(16).as_bytes()).is_err());
+        assert!(parse_version7_snapshot(with(7).as_bytes()).is_err());
+        assert!(parse_snapshot(with(SCHEMA_VERSION).as_bytes()).is_ok());
     }
 }
 

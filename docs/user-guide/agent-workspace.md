@@ -105,14 +105,50 @@ Approvals waiting
 ```
 
 Type `a` to approve or `d` to deny the card that is waiting. When several wait,
-add the number, for example `a 7`. Press Enter to refresh, `?` for help and `q`
-to quit. A card that nobody answers expires after the timeout in your rule file,
+add the number, for example `a 7`. Words after `d` are sent to the agent as the
+reason, such as `d 7 add a test first`. Press Enter to refresh, `?` for help and
+`q` to quit. A card that nobody answers expires after the timeout in your rule file,
 and the agent then asks in its own prompt, so an unattended board never leaves
 an agent stuck. Quitting the board with `q` hands any waiting question back to
 the agent the same way.
 
 `automexia agent status` prints the same view once, and `--json` prints it in a
 machine-readable form.
+
+### Plans
+
+When Claude Code finishes planning and asks to start, the card shows its plan,
+so you can fix the plan before any code is written:
+
+```text
+  #3  elevated risk  ·  Claude Code · pane 1f2e9a-3 · proposes a plan  (answers in 1m 53s)
+      │ 1. Wrap fetch_price in three attempts.
+      │ 2. Treat a 4xx answer as final.
+      │ … 6 more line(s): v 3 shows all
+      why: approving starts the work in this plan
+```
+
+`v` shows the whole plan and `v` goes back. `a` approves it, and
+`d 3 keep the README for later` sends it back with that note, so the agent
+revises it. The board does not redraw while you read, so your terminal's
+scrolling stays where you put it. A plan is always shown to you: an allow rule,
+even one for every tool, does not approve it, while a deny rule still blocks it.
+Values assigned to secrets and passwords in addresses are hidden.
+
+### Two agents on one file
+
+When two panes' agents change the same file, the board says which file and who,
+so you can stop one before its work overwrites the other's:
+
+```text
+! More than one agent is changing the same file:
+    /home/me/shop/src/prices.py
+      Claude Code 1f2e9a-3, Codex 1f2e9a-5
+```
+
+It follows the agents' file editing tools, from the start of each session until
+it ends. Files that a shell command changes are not seen. To keep agents apart,
+give each task [a worktree of its own](#one-worktree-per-agent-task).
 
 ### Being told when a card waits
 
@@ -126,7 +162,8 @@ You do not have to watch the board. When a card starts to wait, the board
 Automexia shows a requested notification only while its window is in the
 background, and raises at most three in five seconds (Settings > Terminal >
 Program notifications turns them off; see ADR 0111). A card is announced once.
-The notification names the agent and the tool only, never the command, a path
+For a plan it says that the agent proposes one. The notification names the agent
+and the tool only, never the command, a path
 or a directory, because it can appear on a locked screen. Start the board with
 `--no-alerts` to silence all three, or when it writes to something other than a
 terminal, in which case it already stays plain text.
@@ -260,6 +297,116 @@ warning or failure says what to run. A machine without an agent, without Git or
 with the workspace turned off gets notes, not failures. The command exits with
 an error only when something is broken, so scripts can use it, and `--json`
 prints the same report for tools.
+
+## Send a failed command to an agent
+
+A command failed in one pane and your agent works in another. Open
+**Last-command actions** (`Ctrl+Shift+F8`, or from the command palette) and
+choose **Send to agent**. Automexia pastes the command, its exit status, its
+folder and the end of its output into the agent's prompt and switches to that
+pane. Nothing is sent until you press Enter, so you can add what you want done.
+
+It goes straight to the agent when exactly one other pane of the window has an
+agent that reported itself through its hooks and is still running. Otherwise the
+text is copied, for you to paste where you want it. The command needs shell
+integration; see [Last-command actions](commands-and-shell.md#last-command-actions).
+
+## Checkpoints
+
+Before an agent works on a prompt, Automexia saves a copy of the project's files.
+If the result is not what you wanted, you can look at what changed and put the
+files back, including changes the agent made with shell commands.
+
+```text
+automexia agent checkpoint list             # newest first, with the prompt
+automexia agent checkpoint show 2           # what restoring number 2 would do
+automexia agent checkpoint restore 2 --yes  # do it
+```
+
+`restore` without `--yes` only shows the changes. Before it changes anything it
+saves what is there now, so `automexia agent checkpoint restore 1 --yes` undoes
+it. Use `--repo <DIR>` to work in another folder.
+
+It is on whenever the agent workspace is, for Claude Code and Codex in panes
+opened by Automexia, and needs no board. To turn it off, add
+`checkpoints = false` under `[agents]` and open a new pane. An agent waits for
+the copy before it starts, usually well under a second; after ten seconds it
+goes on without one.
+
+What a checkpoint holds, and what it does not:
+
+- Every file Git tracks, and every new file that is not ignored.
+- Not files your `.gitignore` excludes.
+- Not new files that look like secrets (`.env`, private keys, credential files),
+  new files over 10 MiB, or any new files when there are more than 5,000 of
+  them or they pass 100 MiB together.
+- Not the contents of submodules or of repositories inside the project.
+- Not commits or what you have staged. Restoring changes files only, so a commit
+  the agent made stays.
+- A file that has changed since, but has no copy now (it became ignored, or Git
+  was told to assume it unchanged), is left as it is and named.
+
+Checkpoints are Git commits under `refs/automexia/checkpoints/` in the
+repository, apart from your branches. Each worktree keeps its newest 50, and
+those of a removed worktree go after 14 days. Nothing sends them anywhere by
+default, but as with stashes, `git log --all` lists them
+(`git log --exclude='refs/automexia/*' --all` does not) and
+`git push --mirror` would send them. To delete them all:
+
+```text
+git for-each-ref --format="delete %(refname)" refs/automexia/ | git update-ref --stdin
+```
+
+For an agent running inside WSL, Automexia on Windows runs Git inside that
+distribution, which therefore needs Git.
+
+## Earlier sessions
+
+Claude Code and Codex each keep a file for every session. To read them, also for
+sessions that ran outside Automexia:
+
+```
+automexia agent history
+automexia agent history --here
+automexia agent history 8d3030e0
+```
+
+The list shows the newest sessions of both agents with their first prompt, and
+`--here` keeps those that worked in the current folder or below it. Give the
+end of a session's id to see its task and plan, the files it changed, the
+commands it ran and whether each worked, its last message, its tokens and the
+command that continues it.
+
+A session page shows what the session file records. Files that a command changed
+on its own, such as by a formatter, are not listed for Claude Code.
+
+## Token use and limits
+
+```
+automexia agent usage
+```
+
+This adds up the tokens in the sessions saved on this computer over the last 24
+hours and 7 days, split into tokens read for the first time, read again from the
+service's cache, and written. It is not a bill, and use on other computers or on
+the web is not included.
+
+Codex also saves the limits of your account, so the command shows how much of
+each was used when a session last reported it. Claude Code does not save them;
+type `/usage` in it.
+
+Both commands only read, at the moment you ask: nothing is copied, stored or
+sent. They work whether or not the agent workspace is on. The agents' folders
+are `~/.claude` and `~/.codex`, or those named by `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME`. A session in another system, such as inside WSL, is read by
+running the command there.
+
+## Reusing instructions, and approving from your phone
+
+Keep the instructions you give often as
+[Quick Actions](quick-actions.md#instructions-you-use-again). To answer an
+agent while you are away, see
+[Approve from your phone](phone-approvals.md).
 
 ## One worktree per agent task
 

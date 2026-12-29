@@ -15,8 +15,9 @@ import unittest
 import check_public_release_metadata
 import release_downloads
 import release_identity
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 VECTORS = ROOT / "automexia-update/tests/fixtures/release-conformance.json"
 KEYS = ROOT / "automexia-update/src/keys.rs"
 

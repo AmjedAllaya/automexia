@@ -74,7 +74,7 @@ fixtures or reports.
 
 ### terminal-protocols-grid-history
 
-Actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events; explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
+With program clipboard writes off, the default, actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events. With them on, only a non-empty text write from the active pane of the focused window reaches the clipboard, queries stay unanswered and the device report lists clipboard access. Explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
 
 Live table regressions must consume incremental parser damage before any resize.
 Cover offscreen and wrapped headers, source/style offsets, newly arriving sparse
@@ -516,7 +516,7 @@ infer table schemas or insert blank rows. A fictional controlled preview and
 geometry raster do not replace native CPU/GPU frames, theme/scale review or
 assistive-technology delivery. Missing native evidence stays external.
 
-Focused core table output is separate from these inline row bands. Reinforce
+Table mode is separate from these inline row bands. Reinforce
 its parser-created real tab stops, retained selection/cursor/copy, conservative
 recognition, byte/row/cell/column ceilings, Unicode clipping, modal input and
 key-release ownership, fractional scrolling, extreme viewport geometry and
@@ -619,8 +619,11 @@ Unicode soft-wrap/reflow, missing boundaries, concealed text, limits, expired
 history, clear/reset, alternate screens, and SSH scope changes. Palette and
 context tests require exact choice labels, searchable/back/empty/error states,
 route replacement and focus rejection, an empty prompt, and one paste message
-with no Enter. Native clipboard, desktop input and assistive-technology results
-remain external until exercised on the claimed platform.
+with no Enter. Send to agent offers only other panes with a running agent,
+removes control characters, pastes only into a program that takes bracketed
+paste, and copies instead when the choice is not single. Native clipboard,
+desktop input and assistive-technology results remain external until exercised
+on the claimed platform.
 
 Rapid tab startup must resolve the default title before any shell output,
 exhaust unavailable fields and preserve literal OSC title data. Queue native
@@ -1147,67 +1150,25 @@ The native nFPM revision is one repository-owned input for both DEB and RPM
 names; the post-download assembler must consume the exact native filenames, and
 mutation coverage must reject a missing, duplicate, zero, or split revision.
 
-Linux Early Access authorization additionally validates the pinned owner's
-author/merger/sender/original/rerun identities, a same-repository merged release
-PR, and exact current-main identity under ADR 0040. The existing
-`tools/ci/public_distribution.py` / `tools/ci/test_public_distribution.py` pair
-owns realistic event and CLI tests, 1 MiB/32-depth/32,768-node bounds, duplicate
-and malformed JSON rejection, no writes, and redacted diagnostics. Mutations
-must reject removed, duplicated, reordered or ignored authorization and forged
-contexts while preserving manual rehearsal isolation and all artifact gates.
-Only the real post-merge run supplies signed-release evidence.
-The explicitly approved public-archive solo policy requires zero approvals,
-no mandatory second reviewer, and retains PRs, resolved threads, signatures,
-linear squash history, no bypass and protected tags. Mutate every field's
-absence, value and JSON type. Public documentation uses the separate read-only
+Public documentation of the v0.4.0 archive uses the separate read-only
 `check_public_release_metadata.py` / `test_public_release_metadata.py` owner:
 check exact file inventory, logo bytes, accessible image text, local anchors,
 six pinned download URLs, trusted verification key and private-path rejection.
 Check live anonymous links and the actual GitHub-rendered page separately;
 offline tests neither activate downloads nor certify rendered pixels.
-The real classic-protection self-approval blocker is also a regression seed:
-require bounded classic review evidence as well as rulesets, reject type/value
-drift, and mutate its API fetch and CLI wiring without expanding App authority.
 
+`tools/ci/public_sbom.py` / `tools/ci/test_public_sbom.py` own the public
+inventory projection. Its SBOM privacy tests retain full dependency, license and
+file-hash preservation, cross-format input identities, virtual versus host scan
+paths, nested and encoded unsafe metadata, duplicate and dangling references,
+malformed and bounded input, atomic-write failure and untouched private inputs.
+The shared release-trust suite must accept Syft's versionless file and root
+entries without counting them as dependencies. Hosted publication remains
+separate evidence.
 
-Minimal public metadata tests must reject full inventories, unknown manifest
-fields, private identifiers and paths in documents even after rehashing,
-incorrect review-policy digests, removed notices, altered verification comments,
-and retention outside the private source repository. Preserve schema-1 first
-release compatibility without allowing a downgrade for another version. Run
-real ephemeral-key Minisign verification and tamper rejection where available;
-mocked signatures do not prove cryptographic interoperability.
-
-Private SBOM privacy tests must retain the recomputed-checksum leak regression,
-real preparation CLI, full dependency/license/file-hash preservation, cross-format
-input identities, virtual versus host scan paths, nested/encoded unsafe metadata,
-duplicate/dangling references, malformed and bounded input, atomic-write failure
-and untouched private inputs. The shared release-trust suite must accept Syft's
-versionless file/root entries without counting them as dependencies. Workflow
-mutations reject raw-output uploads, generator drift, skipped/duplicated/moved
-preparation, suppressed failure and missing scratch cleanup before claiming
-current-source verification. Hosted publication remains separate evidence.
-Read-only App governance must combine REST rules with repository/identity-bound
-GraphQL bypass evidence. Preserve the real omitted REST field and redacted
-nonempty GraphQL actor as regression seeds. Test zero/nonzero/inconsistent
-counts, missing/duplicate/substituted identities, incomplete pages, query errors,
-1 MiB/depth/node limits, strict redacted CLI failure and no writes. Mutation-test
-query removal, comments, error suppression, deadline changes, stale evidence,
-reordering and permission expansion. A native App positive control must detect
-an actual actor on an isolated disabled rule; remove that exact rule and revoke
-the diagnostic token afterward. Never modify live main/tag rules for this test.
-Draft lifecycle tests must use GitHub's observed temporary release and asset
-locators before tag creation, not a published-only fixture relabeled as draft.
-Bind the create response URL and numeric ID through lookup, complete signed
-bundle verification, the exact publication write and immutable response. Reject
-missing/changed IDs, cross-draft locators, malformed temporary URLs, stale
-published URLs, digest drift, stable/latest-channel drift, skipped or reordered
-checks, and extra writes. Verify the actual least-privilege App draft path before
-discarding a failed draft; keep final version-pinned URLs mandatory and do not
-claim publication until release and every asset attestation pass.
 `tools/ci/test_free_plan_contract.py` also removes and inverts the stable-lane
-Linux-namespace exclusion; the selector must reject that overlap before stable
-authorization rather than failing an unrelated branch grammar later.
+Linux-namespace exclusion, and rejects any return of the retired external Linux
+publisher workflow.
 
 ### contributor-automation-quality-policy
 
@@ -1634,6 +1595,18 @@ recovery and a second writer. The unit tests cover the Windows and WSL
 paths as pure functions; real Claude Code and Codex sessions, a Windows host
 serving an agent in WSL, and macOS remain external evidence.
 
+### agent-workspace-session-history
+
+`agent history` and `agent usage` read the files an agent saved. Treat every
+line, path and id in them as hostile: prove the line, file and list bounds, that
+links are not followed, that no control or reordering character reaches the
+terminal and that an id is only offered for pasting when it is plain. Read each
+shape the programs have written, count one message once however many files hold
+it, and attribute tokens to the time of the message. A change the program
+refused must not be listed. After either program changes its format, check the
+reader against files that program writes; a stand-in model service is enough and
+needs no account. Native Windows and macOS folders remain external evidence.
+
 ### agent-workspace-operator-tools
 
 The operator tools explain a silent setup (the doctor), keep parallel agents
@@ -1664,3 +1637,95 @@ release tooling order versions, name tags and name packages the same way, and
 that only a strictly newer release is an update. The library performs no I/O, so
 native Windows and macOS execution arrives with the steps that download and apply
 updates and remains external evidence until then.
+
+### git-screen
+
+The Git screen changes a person's repository, so losing work is the failure that
+matters. Treat every file name, diff, branch name and Git message as hostile:
+prove they cannot control the terminal, be read as options or widen a pathspec.
+Drive whole journeys against real repositories and compare the index, history
+and file bytes exactly after each step and after undoing it, including pushed
+commits, the first commit, conflicts, hooks that fail, a damaged journal and a
+folder that became a link out of the repository. For single lines, compare any
+choice of them with the content worked out without building a patch, and cover
+missing final line feeds, converted line endings, new and deleted files, and a
+file that changed after it was shown. History searches take typed text as a
+literal value, never as an option or a pattern, and a revert is refused for a
+commit that is not on the current branch. A switch that Git refuses leaves the
+branch and the changes as they were, and each branch change is undone to the
+same commits, upstream and unsaved content. Comparing two branches only reads:
+references, index and files stay as they were, and a file name that looks like a
+pattern selects only itself. The practice repository must reach nothing outside
+its own folder: do every exercise it offers with its keys, start it from a shell
+that names another repository and author, and check that the folder is gone
+afterwards. The list of repositories reads folders nobody chose by name, so a
+filter named in one of them must not run, links must not be followed and the
+folders, repositories and bytes read stay bounded. Pasted text and split input
+sequences must never press a key that changes anything. Opening from a shortcut
+starts a typed program only for a folder of this computer or of a reported Linux
+distribution, never for a remote pane, and a tab that cannot open the screen
+keeps its reason. A pull request is asked for only on a branch the remote has,
+with the exact arguments checked, its template read from the commit, and typed
+text kept when it is left or refused. Windows consoles, macOS
+terminals, SSH and WSL remain external evidence.
+
+### reviews
+
+The review screen shows text written by strangers and uses a person's sign-in.
+Opening it from a shortcut starts a typed program, passes a folder only when it
+is one of this computer, and takes nothing a remote shell reported.
+Treat every title, body, comment, path and patch line as hostile: prove none can
+control the terminal, and that a repository or commit name cannot change which
+address is asked. Assert the exact arguments of every request, that nothing
+but a chosen review, reply, resolution, suggested change, decision record,
+merge, branch deletion, re-run or deployment decision is written, that no GraphQL variable is read as
+a file, and that a missing, signed-out, slow, refusing or garbled answer is said
+in words and changes nothing. Prove nothing is sent or merged without the
+person's decision or after the commit moved, and that a change with no answer is
+not repeated. A suggested change is committed only when it can be shown exactly
+as written, on the commit that was read, to the file it names. A decision record
+is a new file and never replaces one, and one that cannot be read never stops a
+pull request from opening. Prove another account's token reaches only
+that run's environment and is never shown, and that each pull request is read
+with the account that listed it. Drive the keys from the list, through a search,
+to a viewed change against a made-up GitHub, at narrow and short sizes. A stack
+is bounded and ends even when requests point at each other, and a branch in a
+copy or the default branch never stacks anything. Reading the issues assigned
+to a person writes nothing to a service. A branch is made only after `y`, only
+in a clone of the issue's repository, with a name from which Git can read no
+option, and a refusal from Git leaves the clone as it was. A key on an added
+line is named by file and line and never repeated, and a security check that
+is off, refused or garbled is reported as not run, never as clean. A
+deployment is decided only after `y`, for the one environment shown, and only
+one the person may approve is offered where the service says so. A search
+reads commits, records and chats as hostile text too, follows no link out of
+the records folder, and reaches no chat while that extension is off. A real
+account, Windows
+consoles and macOS terminals remain external evidence.
+
+Trying a change runs a stranger's code. Prove with real repositories that
+nothing starts without `y`, that the copy holds the commit being read and is
+removed after success, failure and leaving, that the clone and its hooks stay
+untouched, that stopping ends what the program started, that variables which
+sign in are not passed on and that output cannot control the terminal. A commit
+name from a service must never be read as a Git option. Ending a process tree
+on Windows and macOS remains external evidence.
+
+### chats
+
+Saved chats are private and their export files are written by others, so treat
+every title and message as hostile: prove none can control the terminal or name
+a path. Prove each service's format gives exactly what was said, without tool
+calls or hidden text, packed and unpacked. Importing again must keep marks and
+never replace a newer copy with an older one. Real exports from each service,
+Windows consoles and macOS terminals remain external evidence.
+
+### connector
+
+Whatever an AI app sends, and whatever a pull request says, is hostile. Prove no
+message can stop the server or make it write more than one line in answer, that
+no tool changes anything on a service, and that a drafted comment is sent only
+with the person's review. Prove a comment goes only on a line of the change,
+that each switched-off extension reaches nothing, and that both protocol eras
+connect. Real accounts, AI apps acting on real reviews, Windows and macOS remain
+external evidence.

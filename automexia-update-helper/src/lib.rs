@@ -19,6 +19,8 @@ mod check;
 mod entry;
 mod https;
 mod installer;
+mod notes;
+mod policy;
 mod portable;
 mod stage;
 mod system_package;
@@ -29,6 +31,7 @@ pub use check::{check, Fetch, FetchError};
 pub use entry::run;
 pub use https::{user_agent, Https};
 pub use installer::{finish, open_unchangeable, run_installer, start_detached};
+pub use policy::{machine_policy, Policy};
 pub use stage::{
     installs_itself, stage, Download, Held, Installation, Proof, Stored, PROOF_FILES,
 };

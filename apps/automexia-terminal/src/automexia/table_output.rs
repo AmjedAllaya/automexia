@@ -13,6 +13,7 @@ use rio_backend::{
     },
     event::EventListener,
 };
+use std::ops::RangeInclusive;
 use unicode_width::UnicodeWidthStr;
 
 pub fn cell_width(text: &str) -> usize {
@@ -40,11 +41,146 @@ pub fn capture_plain_text<T: EventListener>(
     capture(terminal).map(|table| plain_text(&table))
 }
 
-/// Capture the selected or most recent table for the focused viewer. This runs
+/// Capture the selected or most recent table for Copy Table Output. This runs
 /// once per explicit action, so it accepts a table up to
 /// [`TableLimits::VIEWER`]; one over the limit is reported as
 /// [`TableError::Capacity`], never cut short.
 pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, TableError> {
+    if let Some((table, _)) = capture_selection(terminal)? {
+        return Ok(table);
+    }
+    let limits = TableLimits::VIEWER;
+    let mut budget = TableDetectionBudget::with_limits(limits);
+    for block in scan_blocks(terminal, &mut budget)?.into_iter().rev() {
+        match budget.detect(block.source, cell_width) {
+            // Over-limit, not cut: the whole table is not in reach, so say so.
+            Ok(_) if block.cut_at_top => return Err(TableError::Capacity),
+            Ok(table) => return Ok(table),
+            Err(DetectionError::Table(TableError::NotTable)) => (),
+            Err(DetectionError::Table(error)) => return Err(error),
+            Err(DetectionError::Budget) => break,
+        }
+    }
+    Err(TableError::NotTable)
+}
+
+/// A captured table and the grid rows its source lines occupy.
+pub struct Located {
+    pub table: Table,
+    /// First and last physical grid row of the source lines, relative to the
+    /// top of the live screen. Rows in history are negative.
+    pub rows: RangeInclusive<i32>,
+}
+
+/// What table mode can step through: the blocks one explicit scan found.
+/// Recognition runs only for the blocks actually asked for, the retained text
+/// is bounded by the scan's byte limit, and dropping it releases everything.
+#[derive(Default)]
+pub struct Scan {
+    /// Candidate blocks, oldest first. Empty for a selection, which is the
+    /// only table the user asked for.
+    blocks: Vec<Block>,
+    current: usize,
+}
+
+struct Block {
+    source: Vec<String>,
+    rows: RangeInclusive<i32>,
+    /// The block starts on the scan window's first line with history above, so
+    /// it may be the tail of a longer table.
+    cut_at_top: bool,
+}
+
+impl Block {
+    fn detect(&self) -> Result<Located, TableError> {
+        let table =
+            Table::detect_within(self.source.clone(), cell_width, TableLimits::VIEWER)?;
+        if self.cut_at_top {
+            return Err(TableError::Capacity);
+        }
+        Ok(Located {
+            table,
+            rows: self.rows.clone(),
+        })
+    }
+}
+
+impl Scan {
+    /// Whether another block could hold a table.
+    pub fn has_others(&self) -> bool {
+        self.blocks.len() > 1
+    }
+
+    /// The next table above (`older`) or below the current one, wrapping
+    /// around. `None` when the current one is the only table.
+    pub fn step(&mut self, older: bool) -> Option<Located> {
+        let count = self.blocks.len();
+        for offset in 1..count {
+            let index = if older {
+                (self.current + count - offset) % count
+            } else {
+                (self.current + offset) % count
+            };
+            if let Ok(located) = self.blocks.get(index)?.detect() {
+                self.current = index;
+                return Some(located);
+            }
+        }
+        None
+    }
+}
+
+/// The table to act on for table mode, and the others that can be stepped to.
+///
+/// The selection wins. Otherwise it is the table under `pointer_row` (a grid
+/// row, when the pointer is over the pane), else the newest table on screen,
+/// else the newest one above it.
+pub fn locate<T: EventListener>(
+    terminal: &Crosswords<T>,
+    pointer_row: Option<i32>,
+) -> Result<(Scan, Located), TableError> {
+    if let Some((table, rows)) = capture_selection(terminal)? {
+        return Ok((Scan::default(), Located { table, rows }));
+    }
+    let mut budget = TableDetectionBudget::with_limits(TableLimits::VIEWER);
+    let blocks = scan_blocks(terminal, &mut budget)?;
+    let top = -(terminal.display_offset() as i32);
+    let bottom = top + terminal.screen_lines() as i32 - 1;
+    let under_pointer = blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| pointer_row.is_some_and(|row| block.rows.contains(&row)));
+    let on_screen =
+        blocks.iter().enumerate().rev().filter(|(_, block)| {
+            *block.rows.start() <= bottom && *block.rows.end() >= top
+        });
+    let all = blocks.iter().enumerate().rev();
+    let mut failure = TableError::NotTable;
+    let mut tried = vec![false; blocks.len()];
+    let mut found = None;
+    for (index, block) in under_pointer.chain(on_screen).chain(all) {
+        if std::mem::replace(&mut tried[index], true) {
+            continue;
+        }
+        match block.detect() {
+            Ok(located) => {
+                found = Some((index, located));
+                break;
+            }
+            Err(TableError::NotTable) => (),
+            Err(error) => failure = error,
+        }
+    }
+    let Some((current, located)) = found else {
+        return Err(failure);
+    };
+    Ok((Scan { blocks, current }, located))
+}
+
+/// The selected table, when there is a selection.
+fn capture_selection<T: EventListener>(
+    terminal: &Crosswords<T>,
+) -> Result<Option<(Table, RangeInclusive<i32>)>, TableError> {
     let limits = TableLimits::VIEWER;
     if terminal
         .mode()
@@ -52,44 +188,54 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
     {
         return Err(TableError::NotTable);
     }
-    if let Some(range) = terminal
+    let Some(range) = terminal
         .selection
         .as_ref()
         .and_then(|s| s.to_range(terminal))
-    {
-        let text = if range.is_block {
-            let rows = (range.end.row.0 as i64 - range.start.row.0 as i64 + 1) as usize;
-            if rows > limits.rows()
-                || rows.saturating_mul(terminal.columns()) > limits.bytes()
-            {
-                return Err(TableError::Capacity);
+    else {
+        return Ok(None);
+    };
+    let text = if range.is_block {
+        let rows = (range.end.row.0 as i64 - range.start.row.0 as i64 + 1) as usize;
+        if rows > limits.rows()
+            || rows.saturating_mul(terminal.columns()) > limits.bytes()
+        {
+            return Err(TableError::Capacity);
+        }
+        let mut text = String::new();
+        for row in range.start.row.0..=range.end.row.0 {
+            if row != range.start.row.0 {
+                text.push('\n');
             }
-            let mut text = String::new();
-            for row in range.start.row.0..=range.end.row.0 {
-                if row != range.start.row.0 {
-                    text.push('\n');
-                }
-                let line = terminal
-                    .bounds_to_display_string_bounded(
-                        Pos::new(Line(row), range.start.col),
-                        Pos::new(Line(row), range.end.col),
-                        limits.bytes().saturating_sub(text.len()),
-                    )
-                    .map_err(|_| TableError::Capacity)?;
-                text.push_str(&line);
-            }
-            text
-        } else {
-            terminal
-                .bounds_to_display_string_bounded(range.start, range.end, limits.bytes())
-                .map_err(|_| TableError::Capacity)?
-        };
-        return Table::detect_within(
-            text.lines().map(str::to_owned).collect(),
-            cell_width,
-            limits,
-        );
-    }
+            let line = terminal
+                .bounds_to_display_string_bounded(
+                    Pos::new(Line(row), range.start.col),
+                    Pos::new(Line(row), range.end.col),
+                    limits.bytes().saturating_sub(text.len()),
+                )
+                .map_err(|_| TableError::Capacity)?;
+            text.push_str(&line);
+        }
+        text
+    } else {
+        terminal
+            .bounds_to_display_string_bounded(range.start, range.end, limits.bytes())
+            .map_err(|_| TableError::Capacity)?
+    };
+    let table = Table::detect_within(
+        text.lines().map(str::to_owned).collect(),
+        cell_width,
+        limits,
+    )?;
+    Ok(Some((table, range.start.row.0..=range.end.row.0)))
+}
+
+/// Every candidate block at or above the bottom of the viewport, oldest first.
+fn scan_blocks<T: EventListener>(
+    terminal: &Crosswords<T>,
+    budget: &mut TableDetectionBudget,
+) -> Result<Vec<Block>, TableError> {
+    let limits = TableLimits::VIEWER;
     // Scan only after an explicit user action. Bound native cells as well as
     // bytes and rows; an 8K pane must not multiply a history-sized operation.
     let columns = terminal.columns();
@@ -108,15 +254,29 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
             limits.bytes(),
         )
         .map_err(|_| TableError::Capacity)?;
+    // The first grid row of every line of `text`: a row starts a line unless
+    // the row above it soft-wraps into it.
+    let line_starts: Vec<i32> = (start.0..=end.0)
+        .filter(|row| {
+            *row == start.0
+                || !terminal.grid[Line(*row - 1)][terminal.grid.last_column()].wrapline()
+        })
+        .collect();
+    let block_rows = |first: usize, len: usize| {
+        let at = |index: usize| line_starts.get(index).copied();
+        let top = at(first).unwrap_or(end.0);
+        let bottom = at(first + len).map_or(end.0, |next| next - 1);
+        top..=bottom.max(top)
+    };
     // The scan covers a fixed number of native rows. When history continues
     // above it, a table that starts on the window's first line may have begun
     // earlier, and showing only its tail would look complete when it is not.
     let history_above = start > terminal.grid.topmost_line();
     let mut candidate: Vec<String> = Vec::new();
+    let mut candidate_first = 0usize;
     let mut candidate_at_top = false;
-    let mut candidates = Vec::new();
+    let mut blocks = Vec::new();
     let mut schema = CandidateSchema::default();
-    let mut budget = TableDetectionBudget::with_limits(limits);
     let mut single_column_ruled = false;
     let mut lines = text
         .lines()
@@ -140,7 +300,7 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
                     candidate.iter().map(String::as_str),
                     line,
                     cell_width,
-                    &mut budget,
+                    budget,
                 ) {
                     Ok(accepted) => accepted,
                     Err(DetectionError::Table(TableError::Capacity)) => {
@@ -156,11 +316,16 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
             }
             if candidate.is_empty() {
                 candidate_at_top = index == 1 && history_above;
+                candidate_first = usize::from(partial) + index - 1;
             }
             candidate.push(line.to_owned());
         } else {
             if candidate.len() >= 2 {
-                candidates.push((std::mem::take(&mut candidate), candidate_at_top));
+                blocks.push(Block {
+                    rows: block_rows(candidate_first, candidate.len()),
+                    source: std::mem::take(&mut candidate),
+                    cut_at_top: candidate_at_top,
+                });
             } else {
                 candidate.clear();
             }
@@ -168,17 +333,7 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
             single_column_ruled = false;
         }
     }
-    for (source, at_top) in candidates.into_iter().rev() {
-        match budget.detect(source, cell_width) {
-            // Over-limit, not cut: the whole table is not in reach, so say so.
-            Ok(_) if at_top => return Err(TableError::Capacity),
-            Ok(table) => return Ok(table),
-            Err(DetectionError::Table(TableError::NotTable)) => (),
-            Err(DetectionError::Table(error)) => return Err(error),
-            Err(DetectionError::Budget) => break,
-        }
-    }
-    Err(TableError::NotTable)
+    Ok(blocks)
 }
 
 #[cfg(test)]
@@ -609,5 +764,88 @@ mod tests {
         );
         terminal.selection = Some(selected);
         assert_eq!(capture(&terminal).unwrap().source(), source);
+    }
+
+    const PODS: &str =
+        "NAME    STATUS     AGE\r\napi     Running    2d\r\njob     Pending    1h\r\n";
+    const DISKS: &str =
+        "DISK    SIZE    USED\r\nsda     100G    40G\r\nsdb     200G    10G\r\n";
+
+    fn first_cell(located: &Located) -> &str {
+        located.table.source()[1].split_whitespace().next().unwrap()
+    }
+
+    #[test]
+    fn locate_prefers_the_pointer_then_the_newest_table_on_screen() {
+        let mut terminal = terminal();
+        print(
+            &mut terminal,
+            &format!("$ a\r\n{PODS}\r\n$ b\r\n{DISKS}\r\n$ "),
+        );
+        let (scan, newest) = locate(&terminal, None).unwrap();
+        assert_eq!(first_cell(&newest), "sda");
+        assert_eq!(newest.rows, 6..=8);
+        assert!(scan.has_others());
+        let (_, pointed) = locate(&terminal, Some(2)).unwrap();
+        assert_eq!(first_cell(&pointed), "api");
+        assert_eq!(pointed.rows, 1..=3);
+        // A pointer over no table falls back to the newest one.
+        let (_, fallback) = locate(&terminal, Some(4)).unwrap();
+        assert_eq!(first_cell(&fallback), "sda");
+        // Capturing changes nothing in the terminal.
+        assert!(terminal.selection.is_none());
+        assert_eq!(terminal.display_offset(), 0);
+    }
+
+    #[test]
+    fn stepping_walks_the_tables_of_one_scan_and_wraps() {
+        let mut terminal = terminal();
+        print(&mut terminal, &format!("{PODS}\r\n$ \r\n\r\n{DISKS}\r\n$ "));
+        let (mut scan, _) = locate(&terminal, None).unwrap();
+        assert_eq!(first_cell(&scan.step(true).unwrap()), "api");
+        assert_eq!(first_cell(&scan.step(true).unwrap()), "sda");
+        assert_eq!(first_cell(&scan.step(false).unwrap()), "api");
+        // One table has nowhere to go, and neither does a selection.
+        let mut one = self::terminal();
+        print(&mut one, PODS);
+        let (mut scan, _) = locate(&one, None).unwrap();
+        assert!(!scan.has_others());
+        assert!(scan.step(true).is_none() && scan.step(false).is_none());
+        let mut selection = Selection::new(
+            SelectionType::Lines,
+            Pos::new(Line(0), Column(0)),
+            Side::Left,
+        );
+        selection.update(Pos::new(Line(2), Column(10)), Side::Right);
+        terminal.selection = Some(selection);
+        let (scan, selected) = locate(&terminal, Some(8)).unwrap();
+        assert_eq!(first_cell(&selected), "api");
+        assert_eq!(selected.rows, 0..=2);
+        assert!(!scan.has_others());
+    }
+
+    #[test]
+    fn located_rows_count_soft_wrapped_lines_and_scrolled_history() {
+        let mut terminal = terminal();
+        // One line wider than the pane takes two grid rows above the table.
+        print(&mut terminal, &format!("{}\r\n{PODS}\r\n", "x".repeat(100)));
+        let (_, located) = locate(&terminal, None).unwrap();
+        assert_eq!(located.rows, 2..=4);
+        // Output that scrolls the table into history moves its rows up.
+        print(&mut terminal, &"filler\r\n".repeat(30));
+        let (_, scrolled) = locate(&terminal, None).unwrap();
+        assert!(*scrolled.rows.end() < 0, "{:?}", scrolled.rows);
+        let rows = scrolled.rows.clone();
+        assert_eq!(rows.end() - rows.start(), 2);
+    }
+
+    #[test]
+    fn locate_reports_why_there_is_nothing_to_open() {
+        let mut terminal = terminal();
+        print(&mut terminal, "just a sentence\r\n$ ");
+        assert_eq!(locate(&terminal, None).err(), Some(TableError::NotTable));
+        // A full-screen program owns its screen; its text is not scanned.
+        print(&mut terminal, &format!("\x1b[?1049h{PODS}"));
+        assert_eq!(locate(&terminal, Some(1)).err(), Some(TableError::NotTable));
     }
 }

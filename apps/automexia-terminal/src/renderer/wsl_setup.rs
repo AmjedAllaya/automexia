@@ -1,7 +1,7 @@
 //! Layout, painting, and accessibility for the terminal's WSL setup dialog.
 
 use super::responsive::{elide_end, Viewport};
-use super::ui_theme::{color_u8, UiTheme, CARD_RADIUS, CONTROL_RADIUS, MODAL_SHADOW};
+use super::ui_theme::{color_u8, UiTheme, CARD_RADIUS, CONTROL_RADIUS};
 pub(crate) use rio_backend::event::WslSetupChoice as Choice;
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 
@@ -101,6 +101,19 @@ impl Rect {
             self.width * scale,
             self.height * scale,
         ]
+    }
+
+    /// A dialog card with a hairline edge. The card shares the terminal's
+    /// background, so without one only the shadow separates them.
+    fn paint_card(self, sugarloaf: &mut Sugarloaf, theme: UiTheme, radius: f32) {
+        self.paint(sugarloaf, theme.border, radius);
+        Self {
+            x: self.x + 1.0,
+            y: self.y + 1.0,
+            width: (self.width - 2.0).max(0.0),
+            height: (self.height - 2.0).max(0.0),
+        }
+        .paint(sugarloaf, theme.background, (radius - 1.0).max(0.0));
     }
 
     fn paint(self, sugarloaf: &mut Sugarloaf, color: [f32; 4], radius: f32) {
@@ -279,8 +292,8 @@ impl Layout {
             y: (self.card.y + 7.0).min(self.viewport.height - self.card.height),
             ..self.card
         }
-        .paint(sugarloaf, MODAL_SHADOW, CARD_RADIUS);
-        self.card.paint(sugarloaf, theme.background, CARD_RADIUS);
+        .paint(sugarloaf, theme.modal_shadow(), CARD_RADIUS);
+        self.card.paint_card(sugarloaf, theme, CARD_RADIUS);
 
         let left = self.card.x + self.inset;
         let top = self.card.y + self.inset;

@@ -78,9 +78,6 @@ native evidence named below remain authoritative for its exit criteria.
   parking, restore, undo/redo, and clear are implemented; split, local-tab, and
   native-window lifecycle evidence remains external.
 
-Detailed source, test, and outstanding-evidence ownership is maintained in
-[the implementation ledger](GHOSTTY-COMPATIBILITY-IMPLEMENTATION.md).
-
 ## Verification
 
 Tests cover profile identity, parsing, precedence, unbind, collisions,

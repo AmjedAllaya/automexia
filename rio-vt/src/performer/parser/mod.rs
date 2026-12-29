@@ -192,8 +192,25 @@ impl Parser {
     /// Advance the parser state.
     ///
     /// Requires a [`Perform`] implementation to handle the triggered actions.
+    /// Consumes all of `bytes`, whatever [`Perform::terminated`] reports.
     #[inline]
     pub fn advance<P: Perform>(&mut self, performer: &mut P, bytes: &[u8]) {
+        let mut consumed = 0;
+        while consumed != bytes.len() {
+            consumed += self.advance_until_terminated(performer, &bytes[consumed..]);
+        }
+    }
+
+    /// Advance the parser until `bytes` runs out or [`Perform::terminated`]
+    /// reports that the performer wants to stop, and return how many bytes
+    /// were consumed. The caller keeps the rest, for example to hold it back
+    /// during a synchronized update. A non-empty input always makes progress.
+    #[inline]
+    pub fn advance_until_terminated<P: Perform>(
+        &mut self,
+        performer: &mut P,
+        bytes: &[u8],
+    ) -> usize {
         let mut i = 0;
 
         // Handle partial codepoints from previous calls to `advance`.
@@ -229,7 +246,12 @@ impl Parser {
                     i += 1;
                 }
             }
+            if performer.terminated() {
+                break;
+            }
         }
+
+        i
     }
 
     /// Consume a run of bytes while in `CsiParam`, accumulating digit
@@ -1475,6 +1497,14 @@ enum State {
 /// The methods correspond to actions described in
 /// <http://vt100.net/emu/dec_ansi_parser>.
 pub trait Perform {
+    /// Whether [`Parser::advance_until_terminated`] should stop here.
+    ///
+    /// Asked after every parser step, so it must stay cheap.
+    #[inline]
+    fn terminated(&self) -> bool {
+        false
+    }
+
     /// Draw a character to the screen and update states.
     fn print(&mut self, _c: char) {}
 

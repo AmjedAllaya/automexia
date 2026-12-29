@@ -10,8 +10,9 @@ import sys
 from typing import Any
 
 from native_openssh_evidence import validate_repository_contract as validate_native_evidence
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT = ROOT / "tests/fixtures/session-launch/d0-d3-contract-v8.json"
 HISTORICAL_CONTRACTS = [
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v1.json", "0d2120bd9aef13b3d75053d595356c9b844107bc9ddc98db60f01f0c779bd9d8", "schema-1"),

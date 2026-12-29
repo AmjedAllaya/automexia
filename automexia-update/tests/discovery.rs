@@ -3,8 +3,8 @@
 
 use automexia_update::discovery::{MAX_LISTING_BYTES, SIGNED_FILES};
 use automexia_update::{
-    newest_update, Candidate, Channel, ListingError, SignedRelease, VerifyError, Version,
-    RELEASE_KEYS,
+    newest_update, updates, Candidate, Channel, ListingError, SignedRelease, VerifyError,
+    Version, RELEASE_KEYS,
 };
 use proptest::prelude::*;
 use serde_json::{json, Value};
@@ -44,6 +44,25 @@ fn the_newest_release_wins_whatever_the_order() {
     );
     assert_eq!(newest(&releases, "0.0.8-alpha"), None);
     assert_eq!(newest(&releases, "0.1.0-alpha"), None);
+}
+
+#[test]
+fn every_newer_release_is_listed_once_newest_first() {
+    let releases = [
+        release("v0.0.6-alpha"),
+        release("v0.0.8-alpha"),
+        release("v0.0.5-alpha"),
+        release("v0.0.7-alpha"),
+        release("v0.0.8-alpha"),
+    ];
+    let listing = serde_json::to_vec(&releases).unwrap();
+    let installed = version("0.0.5-alpha");
+    let newer: Vec<String> = updates(&listing, installed, Channel::of(installed))
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.version().to_string())
+        .collect();
+    assert_eq!(newer, ["0.0.8-alpha", "0.0.7-alpha", "0.0.6-alpha"]);
 }
 
 #[test]

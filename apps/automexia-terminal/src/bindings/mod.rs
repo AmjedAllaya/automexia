@@ -159,12 +159,8 @@ impl<T: Eq> Binding<T> {
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum BindingKey {
-    #[allow(dead_code)]
     Scancode(PhysicalKey),
-    Keycode {
-        key: Key,
-        location: KeyLocation,
-    },
+    Keycode { key: Key, location: KeyLocation },
 }
 
 pub type KeyBinding = Binding<BindingKey>;
@@ -213,7 +209,6 @@ impl BindingMode {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-#[allow(unused)]
 pub enum Program {
     Just(String),
     WithArgs { program: String, args: Vec<String> },
@@ -297,6 +292,7 @@ impl From<String> for Action {
             "openthemegallery" => Some(Action::OpenThemeGallery),
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
+            "checkforupdates" => Some(Action::CheckForUpdates),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -331,11 +327,14 @@ impl From<String> for Action {
             "opencommandpalette" => Some(Action::OpenCommandPalette),
             "openconnectionhub" => Some(Action::OpenConnectionHub),
             "opensshpicker" => Some(Action::OpenSshPicker),
+            "opengitscreen" => Some(Action::OpenGitScreen),
+            "openreviews" => Some(Action::OpenReviews),
             "openactioncenter" => Some(Action::OpenActionCenter),
             "openextensionmarketplace" => Some(Action::OpenExtensionMarketplace),
             "openfontbrowser" => Some(Action::OpenFontBrowser),
             "previewselectedimage" => Some(Action::PreviewSelectedImage),
             "viewtableoutput" => Some(Action::ViewTableOutput),
+            "settabcolor" => Some(Action::SetTabColor),
             "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
             "none" => Some(Action::None),
@@ -430,7 +429,10 @@ pub enum Action {
     Copy,
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     /// Store current selection into selection buffer.
     CopySelection,
 
@@ -471,15 +473,12 @@ pub enum Action {
     ClearScreen,
 
     /// Hide the Automexia window.
-    #[allow(dead_code)]
     Hide,
 
     /// Hide all windows other than Automexia on macOS.
-    #[allow(dead_code)]
     HideOtherApplications,
 
     /// Minimize the Automexia window.
-    #[allow(dead_code)]
     Minimize,
 
     /// Quit Automexia.
@@ -489,11 +488,13 @@ pub enum Action {
     ClearLogNotice,
 
     /// Spawn a new instance of Automexia.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     SpawnNewInstance,
 
     /// Create a new Automexia window.
-    #[allow(dead_code)]
     WindowCreateNew,
 
     /// Close only the current Automexia window.
@@ -510,6 +511,7 @@ pub enum Action {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    CheckForUpdates,
 
     /// Create a new Automexia tab.
     TabCreateNew,
@@ -544,16 +546,21 @@ pub enum Action {
     TabCloseUnfocused,
 
     /// Toggle fullscreen.
-    #[allow(dead_code)]
     ToggleFullscreen,
 
     /// Toggle maximized.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleMaximized,
 
     /// Toggle simple fullscreen on macOS.
     #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "no binding or configuration name produces this action"
+    )]
     ToggleSimpleFullscreen,
 
     /// Clear active selection.
@@ -585,6 +592,10 @@ pub enum Action {
     /// Open the application-owned, read-only Connection Hub.
     OpenConnectionHub,
     OpenSshPicker,
+    /// Open the Git screen for the focused pane's folder in a new tab.
+    OpenGitScreen,
+    /// Open Reviews, the pull requests waiting for you, in a new tab.
+    OpenReviews,
 
     /// Open the application-owned action search and review surface.
     OpenActionCenter,
@@ -663,6 +674,9 @@ pub enum Action {
     /// Preview the selected or pointer-targeted local raster image.
     PreviewSelectedImage,
     ViewTableOutput,
+
+    /// Open the current tab's color and title menu.
+    SetTabColor,
     /// Copy the selected or most recent table as its original plain text,
     /// without opening the viewer.
     CopyTableOutput,
@@ -821,7 +835,6 @@ fn key_bindings_with_platform(
     let mut bindings = bindings!(
         KeyBinding;
         Key::Named(Copy);  Action::Copy;
-        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         Key::Named(F8), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::LastCommandActions;
         Key::Named(F9), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::CopyTableOutput;
         Key::Named(Copy),  +BindingMode::VI; Action::ClearSelection;
@@ -950,6 +963,13 @@ fn key_bindings_with_platform(
         config.navigation.has_navigation_key_bindings(),
         config.navigation.use_split,
         config.keyboard.clone(),
+    ));
+
+    // The older table mode chord, listed after the platform's own so that
+    // menus advertise the newer one.
+    bindings.extend(bindings!(
+        KeyBinding;
+        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
     ));
 
     // Add hint bindings
@@ -1321,6 +1341,8 @@ fn discovery_key_bindings(primary: ModifiersState) -> Vec<KeyBinding> {
         Key::Named(F2), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenTerminalAppearance;
         Key::Named(F3), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenThemeGallery;
         Key::Named(F5), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenProfiles;
+        Key::Named(F6), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::CheckForUpdates;
+        Key::Named(F11), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::SetTabColor;
         Key::Named(F12), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::RestorePreviousSession;
     )
 }
@@ -1333,6 +1355,7 @@ fn automexia_macos_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "k", ModifiersState::SUPER | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "0", ModifiersState::SUPER; Action::ResetFontSize;
         "=", ModifiersState::SUPER; Action::IncreaseFontSize;
@@ -1355,6 +1378,8 @@ fn automexia_macos_key_bindings(
         "s", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1449,6 +1474,7 @@ fn automexia_windows_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "q", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::Quit;
         "k", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "b", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::VI; Action::SearchBackward;
@@ -1467,6 +1493,8 @@ fn automexia_windows_key_bindings(
         "s", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1555,6 +1583,7 @@ fn automexia_unix_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "q", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::Quit;
         "k", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "b", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::VI; Action::SearchBackward;
@@ -1573,6 +1602,8 @@ fn automexia_unix_key_bindings(
         "s", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
+        "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1662,6 +1693,9 @@ pub fn platform_key_bindings(
 ) -> Vec<KeyBinding> {
     automexia_macos_key_bindings(use_navigation_key_bindings, use_splits, config_keyboard)
 }
+
+#[cfg(test)]
+mod snapshot_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2315,6 +2349,8 @@ mod tests {
             ("OpenCustomizations", Action::OpenCustomizations),
             ("OpenConnectionHub", Action::OpenConnectionHub),
             ("OpenSshPicker", Action::OpenSshPicker),
+            ("OpenGitScreen", Action::OpenGitScreen),
+            ("OpenReviews", Action::OpenReviews),
             ("OpenActionCenter", Action::OpenActionCenter),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
@@ -2371,6 +2407,37 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn table_mode_has_one_shortcut_per_platform_that_programs_keep_in_full_screen() {
+        use automexia_keybindings::PlatformFamily;
+        for (platform, mods) in [
+            (PlatformFamily::Macos, ModifiersState::SUPER),
+            (PlatformFamily::Windows, ModifiersState::CONTROL),
+            (PlatformFamily::LinuxBsd, ModifiersState::CONTROL),
+        ] {
+            let bindings = default_key_bindings_for_platform(
+                &rio_backend::config::Config::default(),
+                platform,
+            );
+            let pressed = BindingKey::Keycode {
+                key: Key::Character("x".into()),
+                location: KeyLocation::Standard,
+            };
+            let matching: Vec<_> = bindings
+                .iter()
+                .filter(|binding| {
+                    binding.trigger == pressed
+                        && binding.mods == mods | ModifiersState::SHIFT
+                })
+                .collect();
+            assert_eq!(matching.len(), 1, "{platform:?}");
+            assert_eq!(matching[0].action, Action::ViewTableOutput);
+            assert!(matching[0].notmode.contains(
+                BindingMode::ALT_SCREEN | BindingMode::VI | BindingMode::SEARCH
+            ));
         }
     }
 
@@ -2944,6 +3011,8 @@ mod tests {
                 (F2, Action::OpenTerminalAppearance),
                 (F3, Action::OpenThemeGallery),
                 (F5, Action::OpenProfiles),
+                (F6, Action::CheckForUpdates),
+                (F11, Action::SetTabColor),
                 (F12, Action::RestorePreviousSession),
             ] {
                 let trigger = BindingKey::Keycode {
@@ -3097,6 +3166,8 @@ mod tests {
         for (key, action) in [
             ("h", Action::OpenConnectionHub),
             ("j", Action::OpenSshPicker),
+            ("g", Action::OpenGitScreen),
+            ("r", Action::OpenReviews),
             ("o", Action::OpenActionCenter),
             ("m", Action::OpenExtensionMarketplace),
             ("l", Action::OpenFontBrowser),

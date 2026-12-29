@@ -1,8 +1,8 @@
 //! Lazy bounded profile persistence and launch preparation. The event thread performs no file reads.
-use super::{private_fs, theme_gallery};
+use super::private_fs;
 use automexia_extension_runtime::{BoundedWorker, RefreshSubmission};
 use rio_backend::{
-    config::{profiles::*, theme::Theme, Config},
+    config::{profiles::*, theme_loader, Config},
     event::{EventProxy, RioEvent, RioEventType, WindowId},
 };
 use std::{
@@ -330,27 +330,10 @@ fn perform(
                 }
             }
             if let Some(name) = &profile.theme {
-                let theme = if let Some(theme) = theme_gallery::builtins()
-                    .into_iter()
-                    .find(|t| t.id.strip_prefix("builtin:") == Some(name.as_str()))
-                    .and_then(|t| t.theme)
-                {
-                    theme
-                } else {
-                    let directory = root.join("themes");
-                    private_fs::inspect_directory(&directory)
-                        .map_err(|_| ProfileIoError::Theme)?;
-                    let bytes = private_fs::read_bounded_untrusted_regular(
-                        &directory.join(format!("{name}.toml")),
-                        64 * 1024,
-                    )
-                    .map_err(|_| ProfileIoError::Theme)?
-                    .ok_or(ProfileIoError::Theme)?;
-                    Theme::parse_for_gallery(
-                        std::str::from_utf8(&bytes).map_err(|_| ProfileIoError::Theme)?,
-                    )
-                    .map_err(|_| ProfileIoError::Theme)?
-                };
+                // The same lookup as `theme` in config.toml, so an edited copy
+                // of a built-in theme applies to profiles too.
+                let theme = theme_loader::load(&root.join("themes"), name)
+                    .map_err(|_| ProfileIoError::Theme)?;
                 config.colors = theme.colors;
                 config.adaptive_colors = None;
                 config.theme = name.clone();
@@ -396,6 +379,38 @@ mod tests {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+    #[test]
+    fn profile_themes_follow_the_same_lookup_as_the_configuration() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("themes")).unwrap();
+        // An edited copy of a built-in theme, with a key from a newer version.
+        std::fs::write(
+            root.path().join("themes/solar-dusk.toml"),
+            "[colors]\nred = '#123456'\nsparkle = '#ffffff'\n",
+        )
+        .unwrap();
+        let resolve = |theme: &str| {
+            let mut profile = NamedProfile::new("work".into(), "Work".into());
+            profile.theme = Some(theme.into());
+            perform(
+                root.path(),
+                ProfileOperation::Resolve {
+                    profile,
+                    base: Box::default(),
+                    cwd: None,
+                },
+                &AtomicBool::new(false),
+            )
+        };
+        let ProfileOutcome::Resolved(config) = resolve("solar-dusk").unwrap() else {
+            panic!("expected resolved profile")
+        };
+        assert_eq!(
+            config.colors.red,
+            rio_backend::config::colors::hex_to_color_arr("#123456")
+        );
+        assert!(matches!(resolve("missing"), Err(ProfileIoError::Theme)));
     }
     #[test]
     fn resolve_builtin_theme_without_local_files_and_reject_missing_cwd() {

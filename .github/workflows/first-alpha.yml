@@ -180,7 +180,7 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools libasound2-dev libfontconfig1-dev
         libxkbcommon-dev libwayland-dev libx11-xcb-dev shellcheck zsh fish fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
     - name: Install pinned release quality tools
-      uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+      uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e
       with:
         tool: cargo-nextest@0.9.137,cargo-audit@0.22.0,cargo-deny@0.20.2
     - name: Formatting
@@ -265,6 +265,20 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
     - run: rustup target add ${{ matrix.target }}
+    - name: Add swap for the release link
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The fat-LTO link of the release binaries outgrows a 16 GB runner, which then
+        # stops without an error. Preinstalled SDKs no build uses make room on the disk.
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+        sudo fallocate -l 8G /swapfile.release
+        sudo chmod 600 /swapfile.release
+        sudo mkswap /swapfile.release > /dev/null
+        sudo swapon /swapfile.release
+        free -h
+        df -h /
     - name: Build native release artifact
       shell: bash
       run: python tools/ci/reproducible_build.py --build-once --target "${{ matrix.target }}"
@@ -336,7 +350,9 @@ jobs:
         name: ${{ matrix.artifact }}
         path: dist
         if-no-files-found: error
-    timeout-minutes: 90
+    # The fat link-time build took up to 89 minutes on Apple Silicon; this only
+    # retires a hung job.
+    timeout-minutes: 150
     permissions:
       contents: read
   reproducibility-desktop:
@@ -458,6 +474,19 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         rustup target add "${{ matrix.target }}" --toolchain "$RUSTUP_TOOLCHAIN"
         python tools/ci/rust_toolchain.py verify --kind development
+    - name: Add swap for the release link
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The fat-LTO link of the release binaries outgrows a 16 GB runner, which then
+        # stops without an error. Preinstalled SDKs no build uses make room on the disk.
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+        sudo fallocate -l 8G /swapfile.release
+        sudo chmod 600 /swapfile.release
+        sudo mkswap /swapfile.release > /dev/null
+        sudo swapon /swapfile.release
+        free -h
+        df -h /
     - name: Verify two independent cold source builds
       shell: bash
       run: |

@@ -11,7 +11,10 @@ use crate::keyboard::ModifiersState;
 use event::ButtonsState;
 use web_sys::PointerEvent;
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "web back end, which no build of this workspace compiles"
+)]
 pub(super) struct PointerHandler {
     on_cursor_leave: Option<EventListenerHandle<dyn FnMut(PointerEvent)>>,
     on_cursor_enter: Option<EventListenerHandle<dyn FnMut(PointerEvent)>>,

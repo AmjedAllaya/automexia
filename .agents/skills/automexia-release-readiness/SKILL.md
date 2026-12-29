@@ -16,7 +16,6 @@ Do not read the entire release documentation set up front. First identify the re
 - `../../../RELEASING.md`
 - `../../../SECURITY.md`
 - `../../../docs/RELEASE-TRUST.md`
-- `../../../docs/PUBLIC-RELEASE-DISTRIBUTION.md`
 - `../../../docs/CI-ASSURANCE.md`
 - `../../../docs/READINESS-AUDIT.md`
 - `../../../docs/ACCESSIBILITY.md`
@@ -50,6 +49,16 @@ Build, package, install, and verification entrypoints must come from the candida
 Use `$automexia-isolated-validation` to separate builder images from clean customer images. Test the exact final package bytes without repository files, developer tools, inherited shell modules/profiles, custom fonts, or prior application settings supplying missing dependencies. Record intentional OS defaults and package prerequisites rather than calling every hosted runner a clean customer system.
 
 Exercise both first installation and supported upgrade/restart/uninstall paths with fictional data. Verify useful behavior and persistence, not just a process exit code or version string. Missing native evidence remains missing even when an archive extracts or a cross-build succeeds.
+
+## Weekly train mode
+
+A weekly alpha follows `../../../docs/RELEASE-TRAIN.md`; read its status lines and
+only the checklist for the day. The week's issue holds the go/no-go report: treat
+`not run` and `unknown` as not passed, and never turn a row green by editing a
+check. Read-only commands (`release_train.py`, `release_metrics.py`, a `--dry-run`
+report) are inspection. Dispatching the train or the release build, merging the
+release pull request and publishing are separate external actions that each need
+authorization.
 
 ## Readiness sequence
 

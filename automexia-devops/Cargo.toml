@@ -12,7 +12,7 @@ repository.workspace = true
 [dependencies]
 automexia-text = { workspace = true }
 automexia-extension-api = { workspace = true }
-dirs = "7.0.0"
+dirs = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 serde-saphyr = { workspace = true }
@@ -21,7 +21,7 @@ serde-saphyr = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 proptest = { workspace = true }

@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from source_map import SourceTree
 
 
 MODULE_PATH = Path(__file__).with_name("s1_assurance.py")
@@ -443,7 +444,7 @@ class S1AssuranceTests(unittest.TestCase):
         self.assertEqual(result["status"], "pass")
 
     def test_source_contract_has_visual_fixture_and_separate_low_resource_phase(self) -> None:
-        root = MODULE_PATH.parents[2]
+        root = SourceTree.at(MODULE_PATH.parents[2])
         cargo = (root / "apps/automexia-terminal/Cargo.toml").read_text(encoding="utf-8")
         runtime = (root / "apps/automexia-terminal/src/automexia/runtime.rs").read_text(encoding="utf-8")
         footer = (root / "apps/automexia-terminal/src/renderer/session_footer.rs").read_text(encoding="utf-8")

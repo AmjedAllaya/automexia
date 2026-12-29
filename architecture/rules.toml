@@ -75,6 +75,10 @@ members = [
     "automexia-devops-openshift",
     "automexia-devops-ssh",
     "automexia-devops-teleport",
+    "automexia-git-screen",
+    "automexia-review",
+    "automexia-chats",
+    "automexia-connector",
 ]
 
 [areas.embedding]
@@ -122,6 +126,12 @@ from = "rio-vt"
 to = "automexia-terminal-protocol"
 until = "P7.3"
 reason = "The VT state carries the product's terminal protocol types."
+
+# Crates that Cargo.lock holds in more than one version. The number may not grow.
+# Lower it when the count drops.
+
+[lockfile]
+duplicated_crates = 60
 
 # Occurrences of the product name (any case) in engine source after comments are
 # removed, test files excluded. A crate may not exceed its number; a crate that is

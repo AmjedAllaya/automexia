@@ -1,5 +1,14 @@
 # Forest Operator - Automexia built-in palette
 # Copy this theme to customize it.
+# Polish pass (OKLCH; same hues and character as before):
+# - Accent spacing: blue and magenta sit at slightly different lightness and the
+#   bright set moved to match, so the closest accent pair is about 1.7 times as
+#   far apart for readers with deuteranopia and over three times as far for
+#   protanopia. Every ink still reads at 5.6:1 or better on the canvas.
+# - Selection (green), search matches (olive gold) and the focused match (bright
+#   yellow) are three different surfaces; search matches used to share the
+#   selection's color. Text on them reads at 8.2:1 or better.
+# - Split lines reach 1.3:1 against the canvas, so panes stay visible.
 [colors]
 background = "#061b16"
 foreground = "#ddf2e6"
@@ -10,9 +19,9 @@ tabs = "#96b6a6"
 tabs-active = "#ddf2e6"
 selection-background = "#184e38"
 selection-foreground = "#ddf2e6"
-split = "#0b251d"
+split = "#18332d"
 split-active = "#69e5b3"
-search-match-background = "#184e38"
+search-match-background = "#4a4200"
 search-match-foreground = "#ddf2e6"
 search-focused-match-background = "#e3d574"
 search-focused-match-foreground = "#061b16"
@@ -20,17 +29,17 @@ hint-background = "#70e0d1"
 hint-foreground = "#061b16"
 black = "#153b2c"
 red = "#f98891"
-green = "#68e7a2"
+green = "#65e99c"
 yellow = "#e3d574"
-blue = "#91bbf5"
-magenta = "#ceadf1"
+blue = "#8cbdfc"
+magenta = "#cfa8e1"
 cyan = "#70e0d1"
 white = "#c7ddd1"
 light-black = "#779985"
 light-red = "#ffb0b6"
-light-green = "#a0f2c0"
+light-green = "#84f8c4"
 light-yellow = "#f1e5a0"
-light-blue = "#bad4fc"
-light-magenta = "#e3ccfa"
-light-cyan = "#a8f0e5"
+light-blue = "#adc5f1"
+light-magenta = "#e7cefe"
+light-cyan = "#b2f3f1"
 light-white = "#f2fff6"

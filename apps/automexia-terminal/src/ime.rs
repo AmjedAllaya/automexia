@@ -72,7 +72,7 @@ impl Ime {
     }
 
     #[inline]
-    #[allow(unused)]
+    #[allow(unused, reason = "only unit tests read this")]
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }

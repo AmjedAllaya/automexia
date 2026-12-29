@@ -8,9 +8,10 @@ import json
 from pathlib import Path
 import sys
 from typing import Any
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = Path(
     "tests/fixtures/command-productivity/cp50-research-contract-v1.json"
 )

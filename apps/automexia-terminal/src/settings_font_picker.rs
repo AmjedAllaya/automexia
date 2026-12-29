@@ -465,7 +465,7 @@ impl SettingsView {
     pub(super) fn paint_font_picker(&mut self, canvas: &mut impl Canvas, theme: UiTheme) {
         let g = self.geometry;
         let f = self.font.max(10.0);
-        rounded_surface(canvas, g.card, theme.surface, g.viewport);
+        card_surface(canvas, g.card, theme, g.viewport);
         let title = Rect {
             x: g.card.x + 12.0,
             y: g.card.y + 10.0,

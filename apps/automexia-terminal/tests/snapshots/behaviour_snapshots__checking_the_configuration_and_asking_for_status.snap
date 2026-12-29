@@ -1,0 +1,80 @@
+---
+source: apps/automexia-terminal/tests/behaviour_snapshots.rs
+expression: session.transcript
+---
+$ automexia config check
+exit Some(0)
+Checking <root>/config/config.toml
+There is no configuration file, so Automexia starts with its defaults.
+
+$ automexia config check
+exit Some(0)
+Checking <root>/config/config.toml
+warning: `no-such-setting` is not a setting this version reads
+Result: Automexia loads this file, with 1 warning.
+
+$ automexia config check --strict
+exit Some(1)
+Checking <root>/config/config.toml
+warning: `no-such-setting` is not a setting this version reads
+Result: Automexia loads this file, with 1 warning.
+
+$ automexia config check
+exit Some(1)
+Checking <root>/config/config.toml
+error: TOML parse error at line 1, column 11
+  |
+1 | cursor = [
+  |           ^
+unclosed array, expected `]`
+Result: Automexia would not load this file.
+
+$ automexia agent status --json
+exit Some(0)
+{
+  "enabled": false,
+  "board_running": false,
+  "board_pid": null,
+  "state": null
+}
+
+$ automexia ssh-integration status
+exit Some(0)
+{
+  "candidate_hook_capabilities": [
+    "prompt-boundaries",
+    "cwd",
+    "command-status"
+  ],
+  "enhanced_execution_enabled": false,
+  "evidence": "declared-preview-not-observed",
+  "explicit_wrapper_available": true,
+  "explicit_wrapper_command": "+ssh --shell <shell> -- <ssh-arguments>",
+  "explicit_wrapper_shells": [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "pwsh"
+  ],
+  "implemented_runtime_capabilities": [
+    "scoped-remote-display",
+    "prompt-boundaries",
+    "cwd",
+    "command-status"
+  ],
+  "native_broker_enabled": false,
+  "protocol": 1,
+  "reason": "this planning command never executes SSH; use the explicit +ssh command",
+  "remote_automexia_prompt": "native shell prompt with separate Automexia context row",
+  "remote_command_status": "negotiated by the explicit wrapper's shell adapter",
+  "remote_cwd_transport": "scoped display-only metadata; never a local filesystem path",
+  "schema": 1,
+  "supported_bootstrap_candidate": "POSIX account shell, Bash >=5.1, non-login interactive, explicit temporary-file permission"
+}
+
+$ automexia +ssh-cache
+exit Some(0)
+No remembered destinations.
+
+files in the profile:

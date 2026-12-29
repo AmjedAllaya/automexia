@@ -15,7 +15,7 @@ use automexia_connectivity::connections::{
 use automexia_extension_api::SessionId;
 use automexia_ui_model::connection_hub::{
     project_direct_openssh_preparation, project_direct_openssh_review,
-    project_direct_openssh_tunnel_lifecycle, HubLayout, Viewport,
+    project_direct_openssh_tunnel_lifecycle, HubLayout, Viewport, DIRECT_ROUTE_SUMMARY,
 };
 
 fn digest(byte: char) -> String {
@@ -110,6 +110,21 @@ fn fixture() -> automexia_connectivity::connections::DirectOpenSshReview {
 }
 
 #[test]
+fn the_connection_name_is_shown_but_never_printed_or_serialized() {
+    // For a host from the ssh config the name is its private alias.
+    let mut profile = fixture_profile();
+    profile.display_name = "private-name-canary".into();
+    let prepared = prepare_direct_openssh(&profile).unwrap();
+    let view =
+        project_direct_openssh_preparation(&prepared, Viewport::new(900.0, 700.0, 1.0));
+    assert_eq!(view.title, "private-name-canary");
+    assert!(!format!("{view:?}").contains("private-name-canary"));
+    assert!(!serde_json::to_string(&view)
+        .unwrap()
+        .contains("private-name-canary"));
+}
+
+#[test]
 fn pending_preparation_is_redacted_gated_actionable_and_responsive() {
     let prepared = prepare_direct_openssh(&fixture_profile()).unwrap();
     for (viewport, expected_layout) in [
@@ -125,6 +140,10 @@ fn pending_preparation_is_redacted_gated_actionable_and_responsive() {
         }));
         assert!(view.sections.iter().any(|section| {
             section.id == "host-trust" && section.summary.contains("changed keys blocked")
+        }));
+        assert_eq!(view.title, prepared.profile().display_name);
+        assert!(view.sections.iter().any(|section| {
+            section.id == "transport" && section.summary == DIRECT_ROUTE_SUMMARY
         }));
         assert!(view.sections.iter().any(|section| {
             section.id == "argv"

@@ -12,9 +12,10 @@ import unittest
 from unittest.mock import patch
 
 import check_command_productivity_cp22 as CP22
+from source_map import SourceTree, logical
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 SPEC = importlib.util.spec_from_file_location(
     "check_devops_alias_spec",
     ROOT / "tools/ci/check_devops_alias_spec.py",
@@ -39,7 +40,7 @@ class AliasSpecificationTests(unittest.TestCase):
 
         def changed(path, maximum=POLICY.cp31.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "private_fs.rs":
+            if logical(path).name == "private_fs.rs":
                 return source.replace("let _ = self.file.unlock();", "// let _ = self.file.unlock();", 1)
             return source
 

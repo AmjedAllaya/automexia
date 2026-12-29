@@ -12,17 +12,19 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use automexia_update::notes::parse_kept;
 use automexia_update::protocol::CheckResult;
-use automexia_update::Version;
-use automexia_update_helper::{installs_itself, Installation};
+use automexia_update::{ReleaseNotes, Version};
+use automexia_update_helper::{machine_policy, Installation};
 use rio_backend::config::Config;
 use serde::{Deserialize, Serialize};
 
 use super::preferences::UserPreferences;
 use super::private_fs;
-use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
+use super::update_check::{self, Answer, Way, HELPER, RELEASES_PAGE};
 use super::update_install;
 use super::update_staging::{self, ThisCopy};
+use super::whats_new::{self, NoteLine};
 
 /// How often the terminal asks whether anything is due. Most ticks do nothing.
 pub const TICK: Duration = Duration::from_secs(60);
@@ -40,7 +42,7 @@ const DAY: u64 = 24 * HOUR;
 /// Automatic checks stay behind the preview switch, like installing, until the
 /// whole update path has passed on every platform.
 pub fn switched_on() -> bool {
-    update_install::switched_on()
+    machine_policy().check && update_install::switched_on()
 }
 
 /// Whether the person has said whether to check, in their configuration file or
@@ -78,14 +80,14 @@ pub fn check_if_due(cancelled: impl Fn() -> bool) -> Option<Notice> {
         let answer = update_check::ask(&helper, update_check::DEADLINE, &cancelled);
         (!cancelled()).then_some(answer)
     })?;
-    Some(notice(found, installs_itself(&copy)))
+    Some(notice(found, way(&copy)))
 }
 
 /// The release to offer to install: one the last check found, that this copy
 /// can install, and that the person has not just put off.
 pub fn offer() -> Option<String> {
     let copy = ThisCopy::current();
-    if !installs_itself(&copy) {
+    if way(&copy) != Way::Install {
         return None;
     }
     let folder = copy.staging_folder().ok()?;
@@ -99,6 +101,117 @@ pub fn postpone() {
         return;
     };
     record_outcome(&folder, false, now);
+}
+
+/// What a check that the person asked for came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Looked {
+    /// A release that this copy can install.
+    Offer(String),
+    /// This copy is up to date, and it kept what changed to get here.
+    UpToDate(Vec<NoteLine>),
+    /// Anything else, as `amx update check` says it.
+    Said(String),
+}
+
+/// What changed to get to this version, once: empty when an update brought
+/// nothing the person has not already seen.
+pub fn unseen_notes() -> Vec<NoteLine> {
+    let Some((folder, running)) = this_run() else {
+        return Vec::new();
+    };
+    let seen = state(&folder)
+        .notes_shown
+        .and_then(|seen| Version::parse(&seen).ok());
+    whats_new::lines(&whats_new::crossed(kept_notes(), running, seen))
+}
+
+/// The person has been shown what changed up to this version.
+pub fn notes_seen() {
+    let Some((folder, running)) = this_run() else {
+        return;
+    };
+    let mut state = state(&folder);
+    state.notes_shown = Some(running.to_string());
+    // Losing this only means they are shown once more.
+    let _ = write(&folder, &folder.join(STATE_FILE), &state);
+}
+
+fn this_run() -> Option<(PathBuf, Version)> {
+    let folder = ThisCopy::current().staging_folder().ok()?;
+    let running = Version::parse(env!("CARGO_PKG_VERSION")).ok()?;
+    Some((folder, running))
+}
+
+/// Notes that cannot be read are no notes.
+fn kept_notes() -> Vec<ReleaseNotes> {
+    ThisCopy::current()
+        .kept_notes()
+        .ok()
+        .flatten()
+        .and_then(|bytes| parse_kept(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Check now, whether or not a check is due. A release that was put off is
+/// offered again, because the person asked.
+pub fn check_now(cancelled: impl Fn() -> bool) -> Looked {
+    let copy = ThisCopy::current();
+    let running = env!("CARGO_PKG_VERSION");
+    let answer = match helper() {
+        Some(helper) => update_check::ask(&helper, update_check::DEADLINE, cancelled),
+        None => Answer::Missing,
+    };
+    if let (Ok(folder), Some(now)) = (copy.staging_folder(), now()) {
+        let mut state = state(&folder);
+        state.record(&answer, running, now);
+        state.remind_after = 0;
+        // Losing this only means the next automatic check comes sooner.
+        let _ = write(&folder, &folder.join(STATE_FILE), &state);
+    }
+    let found = looked(&answer, running, way(&copy));
+    match (&answer, Version::parse(running)) {
+        (Answer::Report(report), Ok(version))
+            if report.installed == running && report.result == CheckResult::Current =>
+        {
+            up_to_date(found, version, kept_notes())
+        }
+        _ => found,
+    }
+}
+
+/// Puts what changed under the answer that nothing is newer.
+fn up_to_date(said: Looked, running: Version, kept: Vec<ReleaseNotes>) -> Looked {
+    let notes = whats_new::lines(&whats_new::crossed(kept, running, None));
+    if notes.is_empty() {
+        return said;
+    }
+    let mut lines = vec![NoteLine::heading(format!(
+        "Automexia {running} is up to date"
+    ))];
+    lines.extend(notes);
+    Looked::UpToDate(lines)
+}
+
+fn looked(answer: &Answer, running: &str, way: Way) -> Looked {
+    if let Answer::Report(report) = answer {
+        if let CheckResult::Available { version, .. } = &report.result {
+            if way == Way::Install && report.installed == running {
+                if let Ok(version) = Version::parse(version) {
+                    return Looked::Offer(version.to_string());
+                }
+            }
+        }
+    }
+    let mut said = Vec::new();
+    // The install is offered on a card, never as a command to type.
+    let way = match way {
+        Way::Install => Way::Download,
+        other => other,
+    };
+    let _ = update_check::report(answer, running, way, &mut said);
+    let said = String::from_utf8_lossy(&said);
+    Looked::Said(said.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// What came of installing.
@@ -157,15 +270,24 @@ fn state(folder: &Path) -> State {
     State::read(bytes.as_deref())
 }
 
-fn notice(version: Version, installable: bool) -> Notice {
+/// Installing from inside is switched on wherever this module runs.
+fn way(copy: &ThisCopy) -> Way {
+    update_check::way(copy, machine_policy(), true)
+}
+
+fn notice(version: Version, way: Way) -> Notice {
     Notice {
         title: format!("Automexia {version} is available"),
-        body: if installable {
-            "Automexia offers to install it when you next start it. Or run: amx \
-             update install"
-                .to_owned()
-        } else {
-            format!("Download it from {RELEASES_PAGE}")
+        body: match way {
+            Way::Install => {
+                "Automexia offers to install it when you next start it. Or run: \
+                 amx update install"
+                    .to_owned()
+            }
+            Way::Download => format!("Download it from {RELEASES_PAGE}"),
+            Way::Administrator => {
+                "Your administrator manages updates on this machine.".to_owned()
+            }
         },
     }
 }
@@ -187,6 +309,9 @@ struct State {
     /// Seconds since 1970 before which it is not offered.
     #[serde(default)]
     remind_after: u64,
+    /// The version up to which the person was shown what changed.
+    #[serde(default)]
+    notes_shown: Option<String>,
 }
 
 impl State {
@@ -477,11 +602,13 @@ mod tests {
     #[test]
     fn the_notice_says_how_to_get_the_release() {
         let version = Version::parse("0.0.7-alpha").unwrap();
-        let said = notice(version, true);
+        let said = notice(version, Way::Install);
         assert_eq!(said.title, "Automexia 0.0.7-alpha is available");
         assert!(said.body.contains("amx update install"), "{}", said.body);
-        let said = notice(version, false);
+        let said = notice(version, Way::Download);
         assert!(said.body.contains(RELEASES_PAGE), "{}", said.body);
+        let said = notice(version, Way::Administrator);
+        assert!(said.body.contains("administrator"), "{}", said.body);
     }
 
     #[test]
@@ -498,6 +625,60 @@ mod tests {
             preferences.general.check_updates = Some(choice);
             assert!(choice_made(&silent, &preferences));
         }
+    }
+
+    #[test]
+    fn a_check_asked_for_offers_or_says_what_it_found() {
+        let found = newer("0.0.7-alpha");
+        assert_eq!(
+            looked(&found, RUNNING, Way::Install),
+            Looked::Offer("0.0.7-alpha".to_owned())
+        );
+        for (answer, way, expected) in [
+            (found.clone(), Way::Download, "releases/tag/v0.0.7-alpha"),
+            (found, Way::Administrator, "Your administrator manages"),
+            (
+                answered(CheckResult::Current),
+                Way::Install,
+                "is up to date",
+            ),
+            (failed(None), Way::Install, "Could not check for updates"),
+            (
+                Answer::Missing,
+                Way::Install,
+                "does not include the update helper",
+            ),
+        ] {
+            let Looked::Said(said) = looked(&answer, RUNNING, way) else {
+                panic!("{answer:?} offered");
+            };
+            assert!(said.contains(expected), "{said}");
+            assert!(!said.contains('\n'), "{said}");
+        }
+    }
+
+    #[test]
+    fn what_changed_is_shown_under_the_answer_that_nothing_is_newer() {
+        let said = Looked::Said("Automexia is up to date.".to_owned());
+        let running = Version::parse(RUNNING).unwrap();
+        assert_eq!(up_to_date(said.clone(), running, Vec::new()), said);
+        let kept = parse_kept(
+            br#"{"schema":1,"releases":[{"version":"0.0.6-alpha","security":false,
+                "summary":"Quicker.","changes":[]}]}"#,
+        )
+        .unwrap();
+        let Looked::UpToDate(lines) = up_to_date(said, running, kept) else {
+            panic!("the kept notes were dropped");
+        };
+        let lines: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(
+            lines,
+            [
+                "Automexia 0.0.6-alpha is up to date",
+                "Automexia 0.0.6-alpha",
+                "Quicker.",
+            ]
+        );
     }
 
     #[test]

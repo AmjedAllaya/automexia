@@ -523,7 +523,6 @@ impl<T> Grid<T> {
 
     /// This is used only for initializing after loading ref-tests.
     #[inline]
-    #[allow(unused)]
     pub fn initialize_all(&mut self)
     where
         T: GridSquare + Clone + Default,
@@ -538,7 +537,6 @@ impl<T> Grid<T> {
 
     /// This is used only for truncating before saving ref-tests.
     #[inline]
-    #[allow(unused)]
     pub fn truncate(&mut self) {
         self.raw.truncate();
     }
@@ -559,7 +557,6 @@ impl<T> Grid<T> {
     /// This is slightly more optimized than calling `Grid::iter_from` in combination with
     /// `Iterator::take_while`.
     #[inline]
-    #[allow(unused)]
     pub fn display_iter(&self) -> GridIterator<'_, T> {
         let last_column = self.last_column();
         let start = Pos::new(Line(-(self.display_offset() as i32) - 1), last_column);
@@ -934,13 +931,11 @@ pub struct GridIterator<'a, T> {
 
 impl<'a, T> GridIterator<'a, T> {
     /// Current iterator position.
-    #[allow(unused)]
     pub fn pos(&self) -> Pos {
         self.current
     }
 
     /// Cell at the current iterator position.
-    #[allow(unused)]
     pub fn square(&self) -> &'a T {
         &self.grid[self.current]
     }

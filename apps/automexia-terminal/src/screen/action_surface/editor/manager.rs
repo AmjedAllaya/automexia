@@ -268,6 +268,15 @@ impl Screen<'_> {
         true
     }
 
+    /// Opens the page of the action under review, to change or delete it.
+    pub(in crate::screen) fn manage_reviewed_action(&mut self, id: &str) {
+        self.leave_action_detail();
+        let manager = &mut self.action_surface.manager;
+        manager.reset();
+        manager.view = Some(View::Detail(id.to_owned()));
+        self.show_manager();
+    }
+
     /// Opens the manager on its list, as it is opened from the action center.
     pub(super) fn open_manager(&mut self) {
         let manager = &mut self.action_surface.manager;

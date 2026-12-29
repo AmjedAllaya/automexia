@@ -32,20 +32,35 @@ versions by itself, so it contacts no update server and changes none of its own
 files unless you run one of the commands below. The first release that ships the
 updater is delivery step 11.
 
+## The update path with published releases
+
+Status: Implemented in source
+
+CI updates the previous published release to the newest one, and back, on
+Windows, macOS and Linux runners whenever the updater changes. It uses the
+published signed files and packages, the pinned release key and each system's
+own unpacking: the portable ZIP, the portable archive and the disk image. The
+Windows installer and the DEB and RPM packages are tested with test packages
+instead. To run it on your own system, with Rust and Python installed:
+
+```sh
+python3 tools/ci/published_update.py
+```
+
 ## Delivery steps
 
 | Step | Delivers | Status |
 |---|---|---|
 | 1 | The decision record, this guide and the threat model | Available |
 | 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection | Available |
-| 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
+| 3 | Release notes in a signed `update-info.json` file | Implemented in source for alpha releases |
 | 4 | The update helper and `amx update check`, without applying anything | Available |
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
 | 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
-| 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install; the page and "What's new" are missing |
+| 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install and "What's new"; the page and indicator are missing |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
-| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
+| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Implemented in source: the policy file and the [key drill](RELEASE-TRUST.md#release-signing-key-drill); the rest is not implemented |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
 
 ## Checking for updates
@@ -100,6 +115,16 @@ installs it while you keep working, and then says what to do next, usually to
 restart. "Later", `L`, `Escape` and `Enter` put it off for a day. Nothing is
 installed unless you choose "Update now". This needs automatic checks to be on.
 
+"Update Automexia" in the command palette checks at once and offers what it
+finds, whether or not automatic checks are on. When there is nothing to offer, it
+says why. Its key is `Ctrl+Shift+F6` (`Cmd+Shift+F6` on macOS), the
+`CheckForUpdates` action.
+
+The first time a new version starts after an update, "What's new" lists the
+signed notes of every release the update crossed, newest first. Arrows scroll,
+typing searches, and `Enter` or `Escape` closes it. It is shown once. To read it
+again, choose "Update Automexia" while nothing newer is published.
+
 ## Installing an update
 
 Status: Implemented in source
@@ -110,6 +135,11 @@ platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 `amx update install` downloads the newest release, verifies it, and replaces the
 files of this installation. Windows that are already open keep running the old
 version until you restart them.
+
+With the download it keeps the signed notes of the new release and of the ones
+between yours and it, five at most, in `updates/whats-new.json` in the
+configuration folder, so the new version can say what changed. A release without
+readable notes is left out, and that never stops the update.
 
 On an installation from the Windows installer, the helper gives the verified
 package to Windows Installer. Windows shows its progress and asks you to approve
@@ -165,7 +195,32 @@ Automatic checks are off unless you turn them on, by answering the question or
 with the setting described in
 [Checking automatically](#checking-automatically). With checks off, the product
 makes no update requests of its own; `amx update check` still asks when you run
-it. A policy file for managed machines arrives in step 10.
+it.
+
+### For managed machines
+
+An administrator can turn updates off for everyone on a machine. The policy wins
+over each person's setting and covers the commands too. On Linux and BSD it is
+`/etc/automexia/update-policy.toml`, and on macOS
+`/Library/Application Support/Automexia/update-policy.toml`:
+
+```toml
+# No new version is installed from inside Automexia; people are still told.
+install = false
+# No request for updates is made at all. This also stops installing.
+check = false
+```
+
+Set only the line you need; a missing line allows. On Windows, set DWORD values
+`UpdateCheck` or `UpdateInstall` to `0` under
+`HKLM\SOFTWARE\Policies\Automexia`, for example with Group Policy. A policy that
+cannot be read or understood turns updates off.
+
+With `install = false`, a newer version is announced with a note that an
+administrator manages updates, and `amx update install` and `rollback` refuse.
+With `check = false`, the question, the setting, the command and every request
+are gone. The policy limits Automexia's own updater. It does not stop a person
+from installing a release by other means.
 
 ## Rolling back
 

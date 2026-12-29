@@ -9,8 +9,9 @@ import sys
 import qa_process
 from check_inline_pipeline import NativeTestStage, native_test_artifact
 from check_ssh_library import available_windows_powershells, compiled_executable, native_windows_host, test_count
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 MAX_OUTPUT = 4 * 1024 * 1024
 
 

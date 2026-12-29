@@ -23,22 +23,21 @@ the action is mode-sensitive.
 Search, Vi and alternate-screen modes, and can be customized in the palette.
 The existing configuration-editor shortcut remains unchanged.
 
-**Ctrl+Shift+F7** opens the [focused table view](user-guide/table-output.md)
-with the Automexia profile on all platforms, including macOS. The configurable
-action is `ViewTableOutput`; Escape returns to the terminal. The command is
-also available under the command palette's Tools category. Inside the view the
-arrow keys move a row and cell cursor (**Shift+arrows** pan), **/** filters,
-**S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell, rows or
-a column, **I** inserts at the prompt without Enter, **Enter** lists the Quick
-Actions you wrote for the row under the cursor, and **F** (**Shift+F**
-backwards) chooses whether Copy writes plain text, TSV, CSV, Markdown or JSON.
-These keys belong to the open view only.
+**Ctrl+Shift+X** (**Cmd+Shift+X** on macOS) enters [table
+mode](user-guide/table-output.md#table-mode) on the table where it is in the
+pane, and leaves it; **Ctrl+Shift+F7** does the same. The configurable action is
+`ViewTableOutput`, also **Table Mode** under the command palette's Tools
+category. It does not apply in full-screen programs, vi mode or search. Inside
+it the arrows or **H J K L** move a cell cursor, **Enter** lists actions, **/**
+filters, **S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell,
+rows or a column, **I** inserts at the prompt without Enter, **Tab** steps to
+another table, **?** lists every key and **Esc** leaves. These keys belong to
+table mode only.
 
 **Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
 the clipboard as the terminal's original plain text, without opening the view.
 The configurable action is `CopyTableOutput`; it is also under **Tools** as
-**Copy Table Output**. If nothing can be copied, the table view opens and
-says why.
+**Copy Table Output**. If nothing can be copied, table mode opens and says why.
 
 ### Windows, tabs, and panes
 
@@ -205,8 +204,8 @@ forwarded to the shell. Search and Vi mode retain their own input ownership.
 ## Command palette
 
 **Last-command actions** is under **Search & History** and global palette search.
-Arrow keys choose Copy command, Copy output, Select output, Reinsert command, or
-Jump to start; Enter activates only that choice. Reinsertion leaves execution to
+Arrow keys choose Copy command, Copy output, Select output, Reinsert command,
+Jump to start, or Send to agent; Enter activates only that choice. Reinsertion leaves execution to
 a separate Enter in the shell. `Ctrl+Shift+F8` opens the submenu directly in
 the Automexia binding profile; its configurable action is `LastCommandActions`.
 Use the palette's shortcut editor to change it. See the
@@ -320,10 +319,13 @@ for platform rationale, retained controls and native verification limits.
 | Terminal Appearance | `Ctrl+Shift+F2` | `Cmd+Shift+F2` |
 | Theme Gallery | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 | Profiles | `Ctrl+Shift+F5` | `Cmd+Shift+F5` |
+| Check for updates | `Ctrl+Shift+F6` | `Cmd+Shift+F6` |
+| Set Tab Color | `Ctrl+Shift+F11` | `Cmd+Shift+F11` |
 | Restore Previous Session | `Ctrl+Shift+F12` | `Cmd+Shift+F12` |
 
 These use the existing menu actions and apply outside Search, Vi and
-alternate-screen applications. Recovery retains its availability and capacity
+alternate-screen applications. **Set Tab Color** opens the current tab's menu;
+its binding action is `SetTabColor`. Recovery retains its availability and capacity
 checks. Some keyboards require Fn to send function keys. To change a shortcut,
 select its command in the palette and press F2; Reset inherits the configured
 binding. Explicit user mappings and strict compatibility profiles keep priority.
@@ -437,7 +439,7 @@ ResetFontSize, IncreaseFontSize, DecreaseFontSize,
 CreateWindow, CloseWindow, ReloadConfig, ToggleQuake,
 ScrollToPrevPrompt, ScrollToNextPrompt,
 CreateTab, CreateLocalTab, MoveCurrentTabToPrev, MoveCurrentTabToNext,
-CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles,
+CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates,
 SelectPrevTab, SelectNextTab, SelectPrevLocalTab, SelectNextLocalTab,
 SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,
@@ -520,3 +522,19 @@ custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
 its existing shell behavior. Selection opens a review, not a network connection;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).
+
+## Git screen command
+
+The classic profile adds `Ctrl+Shift+G` (Windows/Linux/BSD) or `Cmd+Shift+G`
+(macOS) for **Git screen**, also in the command palette. `OpenGitScreen` is a
+configurable action. It is inactive in alternate-screen, search and Vi modes. It
+starts the screen in a new tab and writes nothing to the current pane; see the
+[Git screen guide](user-guide/git-screen.md).
+
+## Reviews command
+
+The classic profile adds `Ctrl+Shift+R` (Windows/Linux/BSD) or `Cmd+Shift+R`
+(macOS) for **Reviews**, also in the command palette. `OpenReviews` is a
+configurable action. It is inactive in alternate-screen, search and Vi modes. It
+starts the screen in a new tab and writes nothing to the current pane; see the
+[review guide](user-guide/review.md).

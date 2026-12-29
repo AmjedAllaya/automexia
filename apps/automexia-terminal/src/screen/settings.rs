@@ -6,16 +6,19 @@ use rio_window::event::WindowEvent;
 impl Screen<'_> {
     /// The tab menu delegates to the same descriptor-driven editor as settings.
     pub(crate) fn open_requested_tab_color(&mut self) {
-        use automexia_ui_model::settings::{
-            Section, SettingDescriptor, SettingId, SettingKind, SettingValue,
-        };
-        let Some(index) = self
+        if let Some(index) = self
             .renderer
             .island
             .as_mut()
             .and_then(|island| island.take_color_request())
-        else {
-            return;
+        {
+            self.open_tab_color_editor(index);
+        }
+    }
+
+    pub(super) fn open_tab_color_editor(&mut self, index: usize) {
+        use automexia_ui_model::settings::{
+            Section, SettingDescriptor, SettingId, SettingKind, SettingValue,
         };
         let Some(target) = self.context_manager.tab_color_target(index) else {
             return;
@@ -187,6 +190,11 @@ impl Screen<'_> {
             self.modifiers.state(),
             f64::from(self.sugarloaf.scale_factor()),
         );
+        self.copy_settings_color(clipboard);
+        if let Some((x, y)) = self.settings_view.take_color_pick() {
+            let scale = self.sugarloaf.scale_factor();
+            self.request_color_pick(x * scale, y * scale);
+        }
         if result.closed {
             if self.settings_view.take_back_to_menu() {
                 self.renderer.command_palette.resume_menu_parent();
@@ -226,6 +234,25 @@ impl Screen<'_> {
         })
     }
 
+    /// Reads the clicked terminal cell from the next frame, or says at once
+    /// that there is none there.
+    fn request_color_pick(&mut self, x: f32, y: f32) {
+        self.pending_cell_pick = self.context_manager.current_grid().cell_at(x, y);
+        if self.pending_cell_pick.is_none() {
+            self.settings_view.finish_color_pick(None);
+        }
+        self.mark_dirty();
+    }
+
+    /// Completes the color picker's copy button.
+    fn copy_settings_color(&mut self, clipboard: &mut Clipboard) {
+        if let Some(text) = self.settings_view.take_color_copy() {
+            if clipboard.try_set(ClipboardType::Clipboard, text).is_err() {
+                self.settings_view.set_status("Copy failed. Try again.");
+            }
+        }
+    }
+
     fn dispatch_settings_key(
         &mut self,
         key: &rio_window::event::KeyEvent,
@@ -262,6 +289,7 @@ impl Screen<'_> {
         if !consumed {
             return false;
         }
+        self.copy_settings_color(clipboard);
         if record_release {
             self.remember_settings_key(key);
         }
@@ -348,6 +376,15 @@ impl Screen<'_> {
         self.profile_base_config = config.clone();
         self.profile_theme_route = None;
         self.apply_profile_preferences(config, font_changed, prepared);
+    }
+
+    /// Show the colors of `config` in this window and leave alone what shells,
+    /// the keyboard and extensions follow. The color editor calls this once per
+    /// frame while a color is dragged, so it reads no files.
+    pub(crate) fn preview_appearance(&mut self, config: &rio_backend::config::Config) {
+        self.profile_base_config = config.clone();
+        self.profile_theme_route = None;
+        self.apply_profile_preferences(config, false, None);
     }
 
     fn apply_profile_preferences(
@@ -688,7 +725,13 @@ fn route_settings_key(
             }
         } else if copy_or_cut {
             let cut = matches!(logical_key, Key::Character(value) if value.eq_ignore_ascii_case("x"));
-            if let Some(text) = view.clipboard_selection() {
+            // Only cut needs a selection; the color picker can copy its color.
+            let selected = if cut {
+                view.clipboard_selection()
+            } else {
+                view.clipboard_copy()
+            };
+            if let Some(text) = selected {
                 if clipboard(SettingsClipboard::Write(text)).is_ok() {
                     view.set_status("");
                     if cut {
