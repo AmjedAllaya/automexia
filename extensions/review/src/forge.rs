@@ -4,6 +4,7 @@ use std::fmt;
 use std::io;
 
 use crate::commits::Commit;
+use crate::deployments::Deployment;
 use crate::fix::Change;
 use crate::inbox::Item;
 use crate::issues::{Discussion, Issue};
@@ -260,6 +261,34 @@ pub trait Forge: Send + Sync {
     fn discussion(&self, issue: &Issue) -> Result<Discussion, Error> {
         let _ = issue;
         Err(Error::Unreadable("the issue"))
+    }
+
+    /// The repositories the service has asked the person to approve a
+    /// deployment in, when it says.
+    fn asked_to_deploy(&self) -> Result<Vec<String>, Error> {
+        Ok(Vec::new())
+    }
+
+    /// What `deployments` is asked about for a pull request's repository.
+    fn scope_of(&self, repository: &str) -> String {
+        repository.to_owned()
+    }
+
+    /// Deployments of one repository that wait for this person's approval,
+    /// without their account.
+    fn deployments(&self, repository: &str) -> Result<Vec<Deployment>, Error> {
+        let _ = repository;
+        Err(Error::Unreadable("the deployments"))
+    }
+
+    /// Approve or reject one that waits.
+    fn decide_deployment(
+        &self,
+        deployment: &Deployment,
+        approve: bool,
+    ) -> Result<(), Error> {
+        let _ = (deployment, approve);
+        Err(Error::Unreadable("the deployment"))
     }
 
     /// Show an issue in the web browser.

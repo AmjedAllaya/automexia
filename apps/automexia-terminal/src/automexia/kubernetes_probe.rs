@@ -4,7 +4,10 @@
 //! therefore closed in production until a replacement ADR, security review,
 //! and protected-path approvals authorize an exact adapter. It owns no I/O.
 
-#![allow(dead_code)] // The live adapter and consent UI are deliberately gated.
+#![allow(
+    dead_code,
+    reason = "the live adapter and consent UI are deliberately gated"
+)]
 
 use std::collections::BTreeMap;
 use std::fmt;

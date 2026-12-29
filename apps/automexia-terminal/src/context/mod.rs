@@ -443,7 +443,6 @@ pub struct ContextManager<T: EventListener> {
     /// The pane last reported as focused (DECSET 1004); `None` while the
     /// window is unfocused. A new window counts as focused until told not.
     focused_route: Option<usize>,
-    #[allow(unused)]
     capacity: usize,
     event_proxy: T,
     window_id: WindowId,

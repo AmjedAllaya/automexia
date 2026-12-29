@@ -1,5 +1,5 @@
 //! Inert native ABI oracle: never starts a process or creates a pseudoconsole.
-#![allow(non_snake_case, dead_code, unused_variables)]
+#![allow(non_snake_case, dead_code, unused_variables, reason = "loader test library that is compiled on its own")]
 
 #[repr(C)]
 pub struct Coord {

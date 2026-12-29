@@ -80,7 +80,7 @@ impl Selector {
         Ok(Selector { id, kq })
     }
 
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn id(&self) -> usize {
         self.id
     }

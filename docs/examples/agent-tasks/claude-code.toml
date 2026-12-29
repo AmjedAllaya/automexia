@@ -1,0 +1,148 @@
+# Instructions you use again, for Claude Code. Import them in Quick Actions under
+# Import and export. Each one is put on your prompt for you to read, change
+# and send with Enter. Nothing runs by itself.
+# Claude Code takes the instruction as its first message.
+schema_version = 1
+source_revision = 4
+source_digest = "32a5b18d5e9550baa9f57777939f4f780f7073bd1a62c4bee1a570d4001611a4"
+conflict_policy = "reject"
+
+[[actions]]
+id = "task.claude.review-changes"
+display_name = "Claude Code: review my changes"
+description = "Read the changes not committed yet and say what is wrong with them."
+tags = [
+    "task",
+    "claude",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "claude"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Review the changes that are not committed yet. List bugs, risks and missing tests, the most serious first. Do not change any file."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.claude.explain-project"
+display_name = "Claude Code: explain this project"
+description = "Get your bearings in a folder you do not know."
+tags = [
+    "task",
+    "claude",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "claude"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Explain what this project does, how it is laid out and how to build and test it. Do not change any file."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.claude.fix-tests"
+display_name = "Claude Code: fix the failing tests"
+description = "Find why tests fail and fix the cause."
+tags = [
+    "task",
+    "claude",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "claude"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Run the tests, find why any of them fail and fix the cause. Do not weaken or skip a test. Say what you changed."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"
+
+[[actions]]
+id = "task.claude.write-tests"
+display_name = "Claude Code: test my changes"
+description = "Add tests for what is not committed yet."
+tags = [
+    "task",
+    "claude",
+]
+scope = "global-user"
+shells = [
+    "bash",
+    "zsh",
+    "fish",
+    "powershell",
+    "cmd",
+]
+placeholders = []
+risk = "mutating"
+execution = "insert"
+enabled = true
+
+[actions.template]
+kind = "typed-argv"
+executable_id = "claude"
+
+[[actions.template.arguments]]
+kind = "literal"
+value = "Write tests for the changes that are not committed yet, then run them. Say what they do not cover."
+
+[actions.working_directory_policy]
+kind = "inherit"
+
+[actions.provenance]
+kind = "user"

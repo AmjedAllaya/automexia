@@ -14,7 +14,6 @@
 //
 // ucd-generate 0.3.1 is available on crates.io.
 
-#[allow(unused)]
 pub const BY_NAME: &'static [(&'static str, &'static ::ucd_trie::TrieSet)] =
     &[("Emoji_Presentation", EMOJI_PRESENTATION)];
 

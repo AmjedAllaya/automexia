@@ -1097,7 +1097,7 @@ fn decode_payload_base64(payload: &[u8]) -> Option<Vec<u8>> {
 /// protocol error message strings so the caller can
 /// surface them in a response.
 #[derive(Debug)]
-#[allow(dead_code)] // UnsupportedFormat is feature-gated
+#[allow(dead_code, reason = "no build constructs UnsupportedFormat")]
 enum GraphicError {
     DimensionsTooLarge,
     DimensionsRequired,

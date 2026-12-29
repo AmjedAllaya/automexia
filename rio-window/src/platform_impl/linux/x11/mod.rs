@@ -202,10 +202,7 @@ pub(crate) struct EventLoopState {
 pub(crate) enum RefreshState {
     /// Window is unmapped or `VisibilityFullyObscured` — timer is
     /// torn down so we don't burn CPU on invisible windows.
-    Hidden {
-        #[allow(dead_code)]
-        rate: Duration,
-    },
+    Hidden { rate: Duration },
     /// Timer registered with calloop, firing at `rate`.
     PeriodicRefresh {
         rate: Duration,
@@ -1127,7 +1124,7 @@ impl<'a> Deref for DeviceInfo<'a> {
 pub struct DeviceId(xinput::DeviceId);
 
 impl DeviceId {
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub const unsafe fn dummy() -> Self {
         DeviceId(0)
     }

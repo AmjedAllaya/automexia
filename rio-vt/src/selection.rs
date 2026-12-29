@@ -66,7 +66,6 @@ pub struct SelectionRange {
 }
 
 impl SelectionRange {
-    #[allow(unused)]
     pub fn new(start: Pos, end: Pos, is_block: bool) -> Self {
         assert!(start <= end);
         Self {
@@ -79,7 +78,6 @@ impl SelectionRange {
 
 impl SelectionRange {
     /// Check if a point lies within the selection.
-    #[allow(unused)]
     pub fn contains(&self, point: Pos) -> bool {
         self.start.row <= point.row
             && self.end.row >= point.row
@@ -90,7 +88,6 @@ impl SelectionRange {
     }
 
     /// Check if the square at a point is part of the selection.
-    #[allow(unused)]
     pub fn contains_square(
         &self,
         indexed: &Indexed<&Square>,

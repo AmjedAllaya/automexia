@@ -73,8 +73,8 @@ pub enum RioErrorType {
     /// its path come from terminal output and are never included.
     FileLinkNotOpened(&'static str),
 
-    /// The Git screen did not open. Fixed public text: no folder, shell report
-    /// or program path is included.
+    /// The Git screen or Reviews did not open. Fixed public text: no folder,
+    /// shell report or program path is included.
     GitScreenNotOpened(&'static str),
 
     // reports that are ignored by RioErrorType

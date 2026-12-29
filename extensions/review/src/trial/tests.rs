@@ -333,10 +333,45 @@ fn an_azure_devops_address_names_its_project() {
         ("https://acme@dev.azure.com/acme/_git/Shop", "shop"),
         ("https://acme.visualstudio.com/_git/Shop", "shop"),
     ] {
-        assert_eq!(
-            azure_project(address).as_deref(),
-            Some(project),
-            "{address}"
-        );
+        let named = azure_project(address).map(|name| name.to_lowercase());
+        assert_eq!(named.as_deref(), Some(project), "{address}");
     }
+}
+
+#[test]
+fn a_remote_is_read_as_a_repository_of_the_account_it_is_on() {
+    let github = |address| on_host(address, Kind::GitHub, "github.com");
+    assert_eq!(
+        github("https://github.com/Acme/Web.git").as_deref(),
+        Some("Acme/Web")
+    );
+    assert_eq!(
+        github("git@github.com:acme/web.git").as_deref(),
+        Some("acme/web")
+    );
+    assert_eq!(
+        github("ssh://git@GitHub.com:22/acme/web").as_deref(),
+        Some("acme/web")
+    );
+    // Another server, or a folder on this computer, is not that account's.
+    assert_eq!(github("https://github.example/acme/web"), None);
+    assert_eq!(github("/srv/git/acme/web.git"), None);
+    assert_eq!(github(r"C:\git\acme\web"), None);
+
+    let gitlab = on_host(
+        "git@gitlab.com:group/sub/app.git",
+        Kind::GitLab,
+        "gitlab.com",
+    );
+    assert_eq!(gitlab.as_deref(), Some("group/sub/app"));
+
+    let azure = |address| on_host(address, Kind::AzureDevOps, "dev.azure.com/acme");
+    for address in [
+        "https://acme@dev.azure.com/acme/Web%20Shop/_git/api",
+        "git@ssh.dev.azure.com:v3/acme/Web%20Shop/api",
+        "https://acme.visualstudio.com/Web%20Shop/_git/api",
+    ] {
+        assert_eq!(azure(address).as_deref(), Some("Web Shop"), "{address}");
+    }
+    assert_eq!(azure("https://dev.azure.com/other/Shop/_git/api"), None);
 }

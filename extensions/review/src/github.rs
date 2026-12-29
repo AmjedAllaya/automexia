@@ -5,6 +5,7 @@ use std::thread;
 use serde::Deserialize;
 
 use crate::commits::{self, Commit};
+use crate::deployments::Deployment;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind};
 use crate::gh::Host;
@@ -15,7 +16,7 @@ use crate::issues::{Discussion, Issue};
 use crate::merge::{self, Gate, Merged, Method};
 use crate::pull::{self, ChangedFile, PullRequest};
 use crate::submit::{self, Review};
-use crate::{checks, github_issues, threads};
+use crate::{checks, github_deployments, github_issues, threads};
 
 /// What the inbox asks of each account.
 const GROUPS: [(Group, &str); 3] = [
@@ -233,6 +234,22 @@ impl Forge for GitHub {
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         self.0.browse(repository, number)
+    }
+
+    fn asked_to_deploy(&self) -> Result<Vec<String>, Error> {
+        github_deployments::asked(self.0.as_ref())
+    }
+
+    fn deployments(&self, repository: &str) -> Result<Vec<Deployment>, Error> {
+        github_deployments::waiting(self.0.as_ref(), repository)
+    }
+
+    fn decide_deployment(
+        &self,
+        deployment: &Deployment,
+        approve: bool,
+    ) -> Result<(), Error> {
+        github_deployments::decide(self.0.as_ref(), deployment, approve)
     }
 
     fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {

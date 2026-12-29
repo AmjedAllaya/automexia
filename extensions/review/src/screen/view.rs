@@ -11,6 +11,8 @@ use crate::reading;
 use super::actions;
 use super::compose;
 use super::content::{self, Under};
+use super::deploys;
+use super::found;
 use super::model::{Mode, Model, Notice, Target};
 use super::steps;
 use super::trying;
@@ -35,7 +37,7 @@ const HELP: [(&str, &str); 18] = [
     ("esc", "Go back"),
     ("] [", "Reading: the next or the previous file"),
     ("space", "Reading: mark the file viewed and go on"),
-    ("i b", "List: your issues; start a branch for one"),
+    ("i d", "List: your issues; deployments to approve"),
     ("o R", "Open it in the web browser; ask again"),
     ("q", "Leave"),
 ];
@@ -132,7 +134,8 @@ fn inbox(model: &Model, columns: usize, rows: usize, now: u64) -> Vec<Line> {
             "More are on the web: only 50 of each are listed.",
         ));
     }
-    if model.inbox.items.is_empty() && model.notice.is_none() {
+    let nothing_here = model.beside.hits.is_empty();
+    if model.inbox.items.is_empty() && nothing_here && model.notice.is_none() {
         let nothing = match model.query {
             Some(_) => "Nothing matched.",
             None => "No open pull request concerns you.",
@@ -151,6 +154,11 @@ fn inbox(model: &Model, columns: usize, rows: usize, now: u64) -> Vec<Line> {
             lines.push(line(Style::Dim, hint));
         }
     }
+    let (beside, hit) = found::list(model, columns);
+    if let Some(hit) = hit {
+        chosen = lines.len() + hit;
+    }
+    lines.extend(beside);
     // One line above keeps the group's title in view at the top, and the
     // first pull request keeps what went wrong above it.
     let skip = if model.selected == 0 {
@@ -222,6 +230,14 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
             line(Style::Plain, format!("{open} open, assigned to you"))
         }
         (Mode::Issue, _) => line(Style::Dim, "Assigned to you"),
+        (Mode::Found, _) => {
+            let title = model.beside.open.as_ref().map(|(hit, _)| hit.title.clone());
+            line(Style::Plain, title.unwrap_or_default())
+        }
+        (Mode::Deployments, _) => {
+            let waiting = model.deploys.waiting.deployments.len();
+            line(Style::Plain, format!("{waiting} waiting for your approval"))
+        }
         (Mode::Commit, _) => model.steps.as_ref().map_or_else(Line::new, steps::heading),
         (Mode::Reading, Some(pull)) => {
             let Some(file) = pull.files.get(model.file) else {
@@ -290,7 +306,9 @@ fn hints(model: &Model) -> &'static str {
         Mode::Inbox if model.query.is_some() => {
             "enter open   / search   esc back   o web   ? keys   q quit"
         }
-        Mode::Inbox => "enter open  / search  i issues  o web  R refresh  ? keys  q quit",
+        Mode::Inbox => "enter open  / search  i issues  d deploys  o web  ? keys  q quit",
+        Mode::Deployments => "a approve   x reject   R refresh   esc back   ? keys",
+        Mode::Found => "j k scroll   esc back   ? keys",
         Mode::Issues => "enter read   b branch   o web   R refresh   esc back   ? keys",
         Mode::Issue => "b branch   j k scroll   o web   R again   esc back   ? keys",
         Mode::Brief => {
@@ -327,6 +345,8 @@ fn mode_body(model: &mut Model, columns: usize, rows: usize, now: u64) -> Vec<Li
         Mode::Inbox => inbox(model, columns, rows, now),
         Mode::Issues => work::list(&model.work, columns, rows, now),
         Mode::Issue => work::read(&mut model.work, columns, rows),
+        Mode::Deployments => deploys::list(&model.deploys, columns, rows, now),
+        Mode::Found => found::read(&mut model.beside, columns, rows),
         Mode::Commits => model
             .steps
             .as_ref()
@@ -379,6 +399,8 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
             line(Style::Title, reference.unwrap_or_default())
         }
         (Mode::Issues, _) => line(Style::Title, "Reviews · issues"),
+        (Mode::Deployments, _) => line(Style::Title, "Reviews · deployments"),
+        (Mode::Found, _) => line(Style::Title, "Reviews · search"),
         (mode, Some(pull)) if mode != Mode::Inbox && mode != Mode::Help => line(
             Style::Title,
             format!("{} {}{}", pull.repository, pull.kind.mark(), pull.number),
