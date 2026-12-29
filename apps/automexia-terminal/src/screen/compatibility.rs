@@ -287,6 +287,7 @@ impl Screen<'_> {
             let all_surface_routes = (binding.scope == BindingScope::AllSurfaces)
                 .then(|| self.context_manager.route_ids());
             let mut chain = ActionOutcome::performed(false, ActionDamage::default());
+            self.limit_paste_for_binding(binding.policy.performable);
             for action in &binding.actions {
                 let outcome = if let Some(route_ids) = &all_surface_routes {
                     self.execute_all_surface_compatibility_action(action, route_ids)
@@ -306,6 +307,7 @@ impl Screen<'_> {
                     break;
                 }
             }
+            self.limit_paste_for_binding(false);
 
             if chain.status == ActionStatus::Unavailable && binding.policy.performable {
                 continue;
