@@ -9,7 +9,7 @@ pub fn padding_top_from_config(
     navigation: &Navigation,
     header: rio_backend::config::presentation::HeaderAppearance,
     padding_y_top: f32,
-    #[allow(unused)] macos_use_unified_titlebar: bool,
+    #[allow(unused, reason = "only macOS uses this")] macos_use_unified_titlebar: bool,
     window_width: f32,
     window_height: f32,
     scale_factor: f32,

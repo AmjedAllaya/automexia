@@ -652,6 +652,49 @@ mod exact_spawn_tests {
 
     use super::*;
 
+    /// How long a program may take to start and fill the output ring. This is
+    /// setup for the close tests, not something they assert: PowerShell has
+    /// needed more than ten seconds to start on a loaded machine. Their close
+    /// budgets begin after this wait.
+    const SATURATION_ALLOWANCE: Duration = Duration::from_secs(60);
+
+    /// Waits for the ring to fill. Returns whether it did, what it held, and
+    /// how long that took, so a failure tells a silent program from a slow one.
+    fn wait_for_saturation(pty: &Pty) -> (bool, usize, Duration) {
+        let started = Instant::now();
+        while !pty.conout.is_saturated() && started.elapsed() < SATURATION_ALLOWANCE {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let buffered = pty.conout.buffered_bytes();
+        (pty.conout.is_saturated(), buffered, started.elapsed())
+    }
+
+    /// The wait must outlast a program that is slow to write. This one stays
+    /// silent for longer than the ten seconds that once failed a close test.
+    #[test]
+    fn native_conpty_saturation_wait_covers_a_slow_program() {
+        let command = "Start-Sleep -Seconds 11; \
+                       while ($true) { [Console]::Out.Write(('x' * 4096)) }";
+        let pty = create_pty(
+            Some("powershell.exe"),
+            vec![
+                "-NoLogo".into(),
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                command.into(),
+            ],
+            &None,
+            None,
+            80,
+            24,
+        )
+        .expect("slow fixture starts");
+        let (saturated, buffered, waited) = wait_for_saturation(&pty);
+        assert!(saturated, "{buffered} bytes after {waited:?}");
+        assert!(waited >= Duration::from_secs(10), "{waited:?}");
+    }
+
     #[test]
     fn native_conpty_saturated_shutdown_and_drop_release_exact_processes() {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -686,11 +729,7 @@ mod exact_spawn_tests {
             assert!(!process.is_null(), "fixture synchronization handle");
             // SAFETY: OpenProcess transferred one owned non-null handle.
             let process = unsafe { OwnedHandle::from_raw_handle(process) };
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !pty.conout.is_saturated() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let saturated = pty.conout.is_saturated();
+            let (saturated, buffered, waited) = wait_for_saturation(&pty);
             let started = Instant::now();
             if explicit_shutdown {
                 assert_ne!(
@@ -715,7 +754,10 @@ mod exact_spawn_tests {
                 },
                 WAIT_OBJECT_0
             );
-            assert!(saturated, "real ConPTY output filled its consumer ring");
+            assert!(
+                saturated,
+                "real ConPTY output filled its consumer ring: {buffered} bytes after {waited:?}"
+            );
             assert!(started.elapsed() < Duration::from_secs(10));
             eprintln!("native saturated ConPTY close (explicit={explicit_shutdown}): {} microseconds; exact process exited", started.elapsed().as_micros());
         }
@@ -762,11 +804,11 @@ mod exact_spawn_tests {
             // SAFETY: OpenProcess transferred one owned non-null handle.
             let process = unsafe { OwnedHandle::from_raw_handle(process) };
             if label == "flooding" {
-                let deadline = Instant::now() + Duration::from_secs(20);
-                while !pty.conout.is_saturated() && Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                assert!(pty.conout.is_saturated(), "output filled its consumer ring");
+                let (saturated, buffered, waited) = wait_for_saturation(&pty);
+                assert!(
+                    saturated,
+                    "output filled its consumer ring: {buffered} bytes after {waited:?}"
+                );
             }
 
             // Queue far more input than the ring and the native pipe hold, or

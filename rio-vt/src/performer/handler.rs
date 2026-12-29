@@ -729,22 +729,27 @@ impl Processor {
     where
         H: Handler,
     {
-        if self.state.sync_state.timeout.pending_timeout() {
-            // Cap synchronized-update latency for embedders that do not
-            // drive the timeout externally: once the deadline has passed,
-            // flush the buffered update before processing new bytes. Event
-            // loops that poll `sync_timeout()` (like Rio's machine) flush at
-            // the deadline itself and never reach this branch.
-            if self.state.sync_state.timeout.expired() {
-                self.stop_sync(handler);
-                let mut performer = Performer::new(&mut self.state, handler);
-                self.parser.advance(&mut performer, bytes);
+        // Cap synchronized-update latency for embedders that do not drive the
+        // timeout externally: once the deadline has passed, flush the buffered
+        // update before processing new bytes. Event loops that poll
+        // `sync_timeout()` (like Rio's machine) flush at the deadline itself
+        // and never reach this branch.
+        if self.state.sync_state.timeout.expired() {
+            self.stop_sync(handler);
+        }
+
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let consumed = if self.state.sync_state.timeout.pending_timeout() {
+                self.advance_sync(handler, rest)
             } else {
-                self.advance_sync(handler, bytes);
-            }
-        } else {
-            let mut performer = Performer::new(&mut self.state, handler);
-            self.parser.advance(&mut performer, bytes);
+                // Stops right after a begin marker, so that the rest of this
+                // read is held back instead of reaching the screen early.
+                let mut performer = Performer::new(&mut self.state, handler);
+                performer.stop_at_sync_begin = true;
+                self.parser.advance_until_terminated(&mut performer, rest)
+            };
+            rest = &rest[consumed..];
         }
         handler.finish_pty_batch();
     }
@@ -810,9 +815,12 @@ impl Processor {
         self.state.sync_state.buffer.len()
     }
 
-    /// Process a new byte during a synchronized update.
+    /// Hold bytes that arrive during a synchronized update.
+    ///
+    /// Returns how many bytes were taken: all of them, or none when they do not
+    /// fit, in which case the update has ended and the caller parses them.
     #[cold]
-    fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8])
+    fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
     where
         H: Handler,
     {
@@ -827,13 +835,11 @@ impl Processor {
         {
             // Terminate the synchronized update.
             self.stop_sync_internal(handler, None);
-
-            // Just parse the bytes normally.
-            let mut performer = Performer::new(&mut self.state, handler);
-            self.parser.advance(&mut performer, bytes);
+            0
         } else {
             self.state.sync_state.buffer.extend(bytes);
             self.advance_sync_csi(handler, bytes.len());
+            bytes.len()
         }
     }
 
@@ -883,6 +889,10 @@ impl Processor {
 struct Performer<'a, H: Handler> {
     state: &'a mut ProcessorState,
     handler: &'a mut H,
+    /// Set for live PTY input, where a begin marker must stop the parser. A
+    /// replay of held bytes runs through any markers inside it.
+    stop_at_sync_begin: bool,
+    terminated: bool,
 }
 
 impl<'a, H: Handler + 'a> Performer<'a, H> {
@@ -892,7 +902,12 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
         state: &'b mut ProcessorState,
         handler: &'b mut H,
     ) -> Performer<'b, H> {
-        Performer { state, handler }
+        Performer {
+            state,
+            handler,
+            stop_at_sync_begin: false,
+            terminated: false,
+        }
     }
 
     /// Process the accumulated APC buffer.
@@ -1119,6 +1134,11 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
 }
 
 impl<U: Handler> Perform for Performer<'_, U> {
+    #[inline]
+    fn terminated(&self) -> bool {
+        self.terminated
+    }
+
     fn print(&mut self, c: char) {
         self.handler.input(c);
         self.state.preceding_char = Some(c);
@@ -1195,6 +1215,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
                         self.handler
                             .set_private_mode(NamedPrivateMode::SyncUpdate.into());
+                        self.terminated = self.stop_at_sync_begin;
                     }
                     2 => {
                         self.state.sync_state.timeout.clear_timeout();
@@ -1566,6 +1587,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .sync_state
                             .timeout
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
+                        self.terminated = self.stop_at_sync_begin;
                     }
 
                     handler.set_private_mode(PrivateMode::new(param))
@@ -3158,6 +3180,83 @@ mod tests {
         assert_eq!(processor.state.sync_state.buffer.capacity(), 0);
         assert_eq!(processor.sync_bytes_count(), 0);
         assert_eq!(handler.printed.len(), MAX_RETAINED_SYNC_BUFFER_CAPACITY + 1);
+    }
+
+    /// Output that precedes a begin marker in the same read belongs on screen.
+    /// Everything after the marker is held until the update ends.
+    #[test]
+    fn sync_update_holds_bytes_that_follow_the_marker_in_the_same_read() {
+        let markers: [(&[u8], &[u8]); 3] = [
+            (&BSU_CSI, &ESU_CSI),
+            (&BSU_DCS, &ESU_DCS),
+            (b"\x1b[?25;2026h", &ESU_CSI),
+        ];
+        for (begin, end) in markers {
+            let mut handler = SyncHandler::default();
+            let mut processor = Processor::default();
+
+            processor.advance(
+                &mut handler,
+                &[b"before".as_slice(), begin, b"held"].concat(),
+            );
+            assert_eq!(handler.printed, "before", "{begin:?}");
+            assert!(processor.sync_timeout().sync_timeout().is_some());
+
+            processor.advance(&mut handler, end);
+            assert_eq!(handler.printed, "beforeheld", "{begin:?}");
+            assert!(processor.sync_timeout().sync_timeout().is_none());
+            assert_eq!(processor.sync_bytes_count(), 0);
+        }
+    }
+
+    /// What is held must not depend on where the PTY reads happen to split.
+    #[test]
+    fn sync_update_holds_the_same_bytes_at_every_read_boundary() {
+        let stream: &[u8] = b"ab\x1b[?2026hXY\x1b[?2026lcd";
+        let update_ends_at = stream.len() - b"cd".len();
+        for split in 0..=stream.len() {
+            let mut handler = SyncHandler::default();
+            let mut processor = Processor::default();
+
+            processor.advance(&mut handler, &stream[..split]);
+            if split < update_ends_at {
+                assert!(
+                    !handler.printed.contains(['X', 'Y']),
+                    "split at {split} showed {:?} before the update ended",
+                    handler.printed
+                );
+            }
+            processor.advance(&mut handler, &stream[split..]);
+            assert_eq!(handler.printed, "abXYcd", "split at {split}");
+        }
+    }
+
+    #[test]
+    fn sync_update_holds_an_unfinished_frame_that_follows_a_finished_one() {
+        let mut handler = SyncHandler::default();
+        let mut processor = Processor::default();
+
+        processor.advance(&mut handler, b"a\x1b[?2026hb\x1b[?2026lc\x1b[?2026hd");
+        assert_eq!(handler.printed, "abc");
+
+        processor.advance(&mut handler, b"\x1b[?2026l");
+        assert_eq!(handler.printed, "abcd");
+        assert!(processor.sync_timeout().sync_timeout().is_none());
+    }
+
+    /// A read that cannot be held ends the update and loses nothing.
+    #[test]
+    fn sync_update_larger_than_its_buffer_is_shown_in_full() {
+        let mut handler = SyncHandler::default();
+        let mut processor = Processor::default();
+        let mut read = b"a\x1b[?2026h".to_vec();
+        read.resize(read.len() + SYNC_BUFFER_SIZE, b'x');
+
+        processor.advance(&mut handler, &read);
+
+        assert_eq!(handler.printed.len(), 1 + SYNC_BUFFER_SIZE);
+        assert_eq!(processor.sync_bytes_count(), 0);
+        assert!(processor.sync_timeout().sync_timeout().is_none());
     }
 
     #[test]

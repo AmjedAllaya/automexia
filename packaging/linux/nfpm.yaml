@@ -138,6 +138,14 @@ overrides:
       - libfreetype6
       - libgcc-s1
       - libstdc++6
+      # Loaded when the window opens, so package tools cannot discover them.
+      - libvulkan1
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
   rpm:
     depends:
       - fontconfig
@@ -145,6 +153,13 @@ overrides:
       - glibc
       - "libgcc_s.so.1()(64bit)"
       - "libstdc++.so.6()(64bit)"
+      - "libvulkan.so.1()(64bit)"
+      - "libwayland-client.so.0()(64bit)"
+      - "libX11.so.6()(64bit)"
+      - "libX11-xcb.so.1()(64bit)"
+      - "libXi.so.6()(64bit)"
+      - "libxkbcommon.so.0()(64bit)"
+      - "libxkbcommon-x11.so.0()(64bit)"
 rpm:
   compression: xz
 deb:

@@ -142,12 +142,17 @@ class ScriptTests(unittest.TestCase):
 class TrialMoveTests(Fixture):
     """Move real, referenced sources and change nothing but the map."""
 
-    def copy_repository(self) -> None:
-        listed = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=ROOT, check=True, capture_output=True, timeout=120,
-        ).stdout.decode("utf-8")
-        for name in filter(None, listed.split("\0")):
+    def copy_repository(self) -> list[str]:
+        """Copy the checkout and return the names that git does not track in it."""
+        def listed(*selection: str) -> list[str]:
+            output = subprocess.run(
+                ["git", "ls-files", "-z", *selection],
+                cwd=ROOT, check=True, capture_output=True, timeout=120,
+            ).stdout.decode("utf-8")
+            return [name for name in output.split("\0") if name]
+
+        untracked = listed("--others", "--exclude-standard")
+        for name in listed("--cached") + untracked:
             source = ROOT / name
             # The screenshot references are large and no structural check reads them.
             if name.startswith("tests/fixtures/visual-baselines/images/") or not source.is_file():
@@ -155,6 +160,7 @@ class TrialMoveTests(Fixture):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
+        return untracked
 
     def validate_copy(self) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -163,7 +169,7 @@ class TrialMoveTests(Fixture):
         )
 
     def test_repository_checks_follow_five_moved_files(self) -> None:
-        self.copy_repository()
+        untracked = self.copy_repository()
         map_path = self.root / source_map.MAP_RELATIVE
         entries = tomllib.loads(map_path.read_text(encoding="utf-8")).get("moved", {})
         for name in TRIAL_MOVES:
@@ -174,6 +180,14 @@ class TrialMoveTests(Fixture):
             entries[name] = moved.relative_to(self.root).as_posix()
         for command in (["git", "init", "--quiet"], ["git", "add", "--all"]):
             subprocess.run(command, cwd=self.root, check=True, capture_output=True, timeout=120)
+        if untracked:
+            # A download or a build leftover stays untracked, as in the checkout.
+            subprocess.run(
+                ["git", "rm", "--cached", "--quiet", "--ignore-unmatch",
+                 "--pathspec-from-file=-", "--pathspec-file-nul"],
+                input="\0".join(f":(literal){name}" for name in untracked).encode("utf-8"),
+                cwd=self.root, check=True, capture_output=True, timeout=120,
+            )
 
         unrecorded = self.validate_copy()
         self.assertNotEqual(unrecorded.returncode, 0, "the moved files are not checked at all")

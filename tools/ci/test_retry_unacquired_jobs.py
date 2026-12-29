@@ -32,7 +32,10 @@ RUN = {
     "run_attempt": 1,
     "event": "pull_request",
     "head_repository": {"full_name": REPOSITORY},
+    "head_branch": "feature/example",
+    "head_sha": "a" * 40,
 }
+NEWER_SHA = "b" * 40
 
 
 def job(name: str, conclusion: str, *, steps: int = 12, runner_id: int | None = 77, job_id: int = 1) -> dict:
@@ -71,6 +74,7 @@ class DecisionTests(unittest.TestCase):
             "jobs_complete": True,
             "annotations_for": annotations_for,
             "repository": REPOSITORY,
+            "head_of": lambda branch: RUN["head_sha"],
         }
         arguments.update(overrides)
         return retry.decide(**arguments)  # type: ignore[arg-type]
@@ -178,6 +182,22 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(decision.retry)
         self.assertEqual(decision.jobs, ["Windows compile check", "macOS compile check"])
 
+    def test_a_run_for_an_older_commit_is_not_re_run(self) -> None:
+        # Re-running it would cancel the newer commit's run through the shared group.
+        asked: list[str] = []
+        for head in (NEWER_SHA, None):
+            with self.subTest(head=head):
+                decision = self.decide(RUN, [unacquired()], head_of=lambda branch: asked.append(branch) or head)
+                self.assertFalse(decision.retry)
+                self.assertIn("moved on or is gone", decision.reason)
+        self.assertEqual(asked, ["feature/example", "feature/example"])
+
+    def test_an_unreadable_branch_or_commit_is_refused(self) -> None:
+        for key in ("head_branch", "head_sha"):
+            for value in (None, "", 7):
+                with self.subTest(key=key, value=value):
+                    self.assertFalse(self.decide({**RUN, key: value}, [unacquired()]).retry)
+
     def test_the_decision_does_not_mutate_its_input(self) -> None:
         jobs = [*self.healthy(), unacquired()]
         before = deepcopy((RUN, jobs))
@@ -204,6 +224,10 @@ class FirstAlphaDecisionTests(unittest.TestCase):
             job(FINAL_GATE, "failure", job_id=20),
             *extra,
         ]
+
+    def test_the_release_build_is_retried_after_the_default_branch_moved_on(self) -> None:
+        decision = self.decide(FIRST_ALPHA_RUN, self.run_with_lost_macos(), head_of=lambda branch: NEWER_SHA)
+        self.assertTrue(decision.retry, decision.reason)
 
     def test_the_release_build_is_on_the_allow_list_with_its_own_budget(self) -> None:
         self.assertIn(FIRST_ALPHA, retry.ALLOWED_WORKFLOW_PATHS)
@@ -335,8 +359,8 @@ class ReleaseTrainDecisionTests(unittest.TestCase):
 
 
 class FakeApi:
-    def __init__(self, run: dict, jobs: list[dict], total: int | None = None) -> None:
-        self.run, self.jobs = run, jobs
+    def __init__(self, run: dict, jobs: list[dict], total: int | None = None, head: str = RUN["head_sha"]) -> None:
+        self.run, self.jobs, self.head = run, jobs, head
         self.total = len(jobs) if total is None else total
         self.posts: list[str] = []
         self.gets: list[str] = []
@@ -346,6 +370,11 @@ class FakeApi:
         if path.endswith("/annotations?per_page=50"):
             job_id = int(path.split("/check-runs/")[1].split("/")[0])
             return ANNOTATIONS.get(job_id, [])
+        if "/git/matching-refs/heads/" in path:
+            return [
+                {"ref": "refs/heads/feature/example-two", "object": {"sha": "c" * 40}},
+                {"ref": "refs/heads/feature/example", "object": {"sha": self.head}},
+            ]
         if "/jobs?" in path:
             return {"total_count": self.total, "jobs": self.jobs}
         return self.run
@@ -383,6 +412,18 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(out)["applied"])
         self.assertEqual(api.posts, [f"repos/{REPOSITORY}/actions/runs/4001/rerun-failed-jobs"])
+
+    def test_apply_does_nothing_once_the_branch_has_a_newer_commit(self) -> None:
+        api = FakeApi(RUN, [unacquired()], head=NEWER_SHA)
+        code, out, _ = self.run_main(api, "--apply")
+        self.assertEqual((code, json.loads(out)["retry"]), (0, False))
+        self.assertEqual(api.posts, [])
+
+    def test_the_branch_name_is_encoded_and_matched_exactly(self) -> None:
+        api = mock.Mock(get=mock.Mock(return_value=[{"ref": "refs/heads/a/b#1", "object": {"sha": NEWER_SHA}}]))
+        self.assertEqual(retry.branch_head(api, REPOSITORY, "a/b#1"), NEWER_SHA)
+        api.get.assert_called_once_with(f"repos/{REPOSITORY}/git/matching-refs/heads/a/b%231")
+        self.assertIsNone(retry.branch_head(api, REPOSITORY, "a/b"))
 
     def test_apply_does_nothing_when_a_real_failure_exists(self) -> None:
         api = FakeApi(RUN, [job("Rust quality and tests", "failure", job_id=3), unacquired()])

@@ -32,6 +32,7 @@ impl Application<'_> {
             system_theme,
         );
         ThemeContext {
+            configured_names: configured_theme_names(&self.base_config),
             configured: rio_backend::config::theme::Theme {
                 colors: config.colors,
             },
@@ -190,6 +191,9 @@ impl Application<'_> {
             ThemeIntent::SaveCopy(selection) => {
                 self.queue_theme(window, ThemeOperation::SaveCopy(selection), true)
             }
+            ThemeIntent::Remove(filename) => {
+                self.queue_theme(window, ThemeOperation::Remove(filename), false)
+            }
             ThemeIntent::Import => {
                 let Some(route) = self.router.routes.get(&window) else {
                     return;
@@ -272,10 +276,38 @@ impl Application<'_> {
                 }
                 self.apply_settings_edit(event_loop, window);
             }
+            Ok(ThemeOutcome::Removed {
+                entries,
+                limited,
+                kept_as,
+            }) => {
+                if let Some(route) = self.router.routes.get_mut(&window) {
+                    route
+                        .window
+                        .screen
+                        .settings_view
+                        .theme_removed(entries, limited, &kept_as);
+                    route.request_overlay_redraw();
+                }
+                self.apply_settings_edit(event_loop, window);
+            }
             Ok(ThemeOutcome::Exported) => {
                 self.theme_notice(window, "Theme exported.", false)
             }
             Err(error) => self.theme_notice(window, error.message(), false),
         }
     }
+}
+
+/// Theme names that config.toml selects, which the gallery must not remove.
+fn configured_theme_names(config: &rio_backend::config::Config) -> Vec<String> {
+    let mut names = vec![config.theme.clone()];
+    if let Some(platform) = config.active_platform_config() {
+        names.extend(platform.theme.clone());
+    }
+    if let Some(adaptive) = &config.adaptive_theme {
+        names.extend([adaptive.dark.clone(), adaptive.light.clone()]);
+    }
+    names.retain(|name| !name.is_empty());
+    names
 }

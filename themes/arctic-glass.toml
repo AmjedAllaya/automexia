@@ -1,5 +1,14 @@
 # Arctic Glass - Automexia built-in palette
 # Copy this theme to customize it.
+# Polish pass (OKLCH; same hues and character as before):
+# - Accent spacing: blue, magenta and cyan sit at slightly different lightness
+#   and the bright set moved to match, so the closest accent pair is about 2.4
+#   times as far apart for readers with deuteranopia and over three times as far
+#   for protanopia. Every ink still reads at 5.3:1 or better on the canvas.
+# - Selection (slate blue), search matches (sand) and the focused match (bright
+#   sand) are three different surfaces; search matches used to share the
+#   selection's color. Text on them reads at 8:1 or better.
+# - Split lines reach 1.3:1 against the canvas, so panes stay visible.
 [colors]
 background = "#101c27"
 foreground = "#e4edf4"
@@ -10,27 +19,27 @@ tabs = "#a3b6c5"
 tabs-active = "#e4edf4"
 selection-background = "#2c495d"
 selection-foreground = "#e4edf4"
-split = "#172a38"
+split = "#223342"
 split-active = "#a4dff1"
-search-match-background = "#2c495d"
+search-match-background = "#4b432e"
 search-match-foreground = "#e4edf4"
 search-focused-match-background = "#ead49e"
 search-focused-match-foreground = "#101c27"
-hint-background = "#8edbed"
+hint-background = "#87ddf2"
 hint-foreground = "#101c27"
 black = "#253a4a"
 red = "#f693a1"
-green = "#a4d8bd"
+green = "#a5d8bb"
 yellow = "#ead49e"
-blue = "#9cc4ed"
-magenta = "#cbb9eb"
-cyan = "#8edbed"
+blue = "#98c2f8"
+magenta = "#cbb3de"
+cyan = "#87ddf2"
 white = "#c6d8e5"
 light-black = "#7893a7"
 light-red = "#ffb8c0"
-light-green = "#c9ead7"
-light-yellow = "#f8e6bc"
-light-blue = "#c4def9"
-light-magenta = "#e5d8fb"
-light-cyan = "#bcf1fc"
+light-green = "#c5e6cf"
+light-yellow = "#fde7b9"
+light-blue = "#b4d3ea"
+light-magenta = "#e6dafd"
+light-cyan = "#d9f8ff"
 light-white = "#f6fbff"

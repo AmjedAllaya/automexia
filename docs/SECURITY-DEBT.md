@@ -20,6 +20,18 @@ A yank or a new advisory can appear without any change here. The daily
 on `main` and opens one tracking issue, so it is fixed before it blocks pull
 requests.
 
+## Advisories fixed in a local copy
+
+Cargo Audit matches a crate by name and version, so it still reports an advisory
+that a copy in this repository has fixed. Such an ID is listed in
+`.cargo/audit.toml` only. It is not an accepted vulnerability:
+`tools/ci/test_rustsec_exceptions.py` allows it only while every lockfile
+resolves the crate to the local copy.
+
+| Advisory | Local copy | Removal condition |
+|---|---|---|
+| RUSTSEC-2026-0724 | `third-party/zbus` (zbus 5.18.0 with the upstream fix backported; see its `UPSTREAM.md`) | AT-SPI, AccessKit Unix, Secret Service and Automexia can all use zbus 6.9.0 or newer. |
+
 ## Runtime hardening debt
 
 | Risk | Current protection | Required closure |

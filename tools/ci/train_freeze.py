@@ -189,9 +189,7 @@ def changed_paths(client: train_prepare.Client, number: int) -> list[str] | None
     """Every changed path, both names of a rename; None when the list is longer than GitHub gives."""
     paths: list[str] = []
     for page in range(1, FILE_PAGES + 1):
-        body = train_issue.get(client, f"pulls/{number}/files?per_page=100&page={page}", "listing the changed files")
-        if not isinstance(body, list):
-            raise TrainError("GitHub returned the changed files in an unexpected shape")
+        body = train_issue.list_page(client, f"pulls/{number}/files", "the changed files", page, 100)
         for item in body:
             if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
                 raise TrainError("GitHub returned a changed file without a name")
@@ -212,11 +210,8 @@ def release_pr_state(client: train_prepare.Client, default_branch: str, week: st
     """
     states = set()
     for page in range(1, PULL_PAGES + 1):
-        query = urllib.parse.urlencode({"state": "all", "base": default_branch, "sort": "created", "direction": "desc",
-                                        "per_page": 100, "page": page})
-        found = train_issue.get(client, f"pulls?{query}", "listing the pull requests")
-        if not isinstance(found, list):
-            raise TrainError("GitHub returned the pull request list in an unexpected shape")
+        query = urllib.parse.urlencode({"state": "all", "base": default_branch, "sort": "created", "direction": "desc"})
+        found = train_issue.list_page(client, f"pulls?{query}", "the pull requests", page, 100)
         older = False
         for item in found:
             head = item.get("head") if isinstance(item, dict) else None

@@ -35,6 +35,7 @@ fn run(lone: &Lone, args: &[&str], on_error: &str) -> Output {
         .env("AUTOMEXIA_AGENT_SPOOL", lone.spool.path())
         .env("AUTOMEXIA_AGENT_PANE", "test-1")
         .env("AUTOMEXIA_AGENT_ON_ERROR", on_error)
+        .env_remove("AUTOMEXIA_AGENT_CHECKPOINTS")
         .env_remove("AUTOMEXIA_AGENT_DEBUG")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use crate::bundle::HostDiskImages;
 use crate::installer::{self, finish, run_installer, start_detached};
+use crate::policy::{machine_policy, Policy};
 use crate::stage::package;
 use crate::system_package::{
     self, elevate_with_pkexec, install_from, package_install_command,
@@ -50,6 +51,10 @@ pub fn run(
     };
     if arguments.next().is_some() {
         return usage();
+    }
+    if !command.permitted(machine_policy()) {
+        eprintln!("automexia-update-helper: this machine's policy turns this off");
+        return ExitCode::FAILURE;
     }
     // The workspace version is covered by a test, so this only fails for a build
     // with a version the updater cannot order.
@@ -179,6 +184,19 @@ enum Command {
 }
 
 impl Command {
+    /// Whether this machine's policy lets the command run. All but a check
+    /// lead to a changed installation.
+    fn permitted(&self, policy: Policy) -> bool {
+        match self {
+            Self::Check => policy.check,
+            Self::Stage
+            | Self::Apply
+            | Self::Rollback
+            | Self::Finish
+            | Self::InstallSystem(_) => policy.install,
+        }
+    }
+
     fn deadline(&self) -> Option<Duration> {
         match self {
             Self::Check => Some(CHECK_DEADLINE),
@@ -234,6 +252,10 @@ mod tests {
             Err(io::ErrorKind::Unsupported.into())
         }
 
+        fn keep_notes(&self, _: &[u8]) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
         fn proof(&self) -> io::Result<Option<Proof>> {
             Ok(None)
         }
@@ -248,6 +270,28 @@ mod tests {
 
         fn finisher_folder(&self) -> io::Result<PathBuf> {
             Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    #[test]
+    fn a_policy_stops_what_it_takes_away() {
+        let changes = [
+            Command::Stage,
+            Command::Apply,
+            Command::Rollback,
+            Command::Finish,
+            Command::InstallSystem(PathBuf::new()),
+        ];
+        let no_install = Policy {
+            check: true,
+            install: false,
+        };
+        assert!(Command::Check.permitted(no_install));
+        assert!(!Command::Check.permitted(Policy::CLOSED));
+        for command in changes {
+            assert!(command.permitted(Policy::OPEN));
+            assert!(!command.permitted(no_install));
+            assert!(!command.permitted(Policy::CLOSED));
         }
     }
 

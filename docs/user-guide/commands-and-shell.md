@@ -109,6 +109,7 @@ or Alt+Left returns to Search & History. No permanent cards or gutter are added.
 | Select output | Selects that output in the terminal and scrolls its start into view. |
 | Reinsert command | Pastes a single logical command into an empty integrated prompt; review it, then press Enter separately to run it. |
 | Jump to start | Scrolls to the command's prompt without changing shell input. |
+| Send to agent | Pastes the command, its exit status, folder and the end of its output into the one agent pane of this window and switches to it, without pressing Enter. |
 
 These actions target the latest completed command in the selected pane, captured
 when the submenu opens. They read the live terminal history when activated;
@@ -125,6 +126,13 @@ multiline commands and secondary prompts are refused instead of guessed.
 Fish's current native prompt boundary does not identify the exact typed text,
 so command copying/reinsertion is unavailable there; complete output ranges
 remain usable. Shells without integration retain ordinary selection and copy.
+
+**Send to agent** finds the pane through the
+[agent workspace](agent-workspace.md#send-a-failed-command-to-an-agent), which
+must be on with the agent's hooks installed. When no agent pane, or more than
+one, is found, the same text is copied to the clipboard and the menu says so.
+It keeps the last 200 lines, at most 16 KiB. Read it before you press Enter: it
+goes to the agent's service like anything you type there.
 
 Reinsertion requires an empty prompt, including any continuation rows, and is
 unavailable while a program is running or Vi navigation is active. Control

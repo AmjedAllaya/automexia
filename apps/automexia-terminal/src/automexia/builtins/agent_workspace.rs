@@ -22,6 +22,7 @@ pub use automexia_agent_workspace::{ID, MANIFEST};
 
 use std::sync::{Mutex, OnceLock};
 
+pub use automexia_agent_workspace::handoff::{command_report, FinishedCommand};
 pub(crate) use automexia_agent_workspace::integration::TABLE;
 use automexia_agent_workspace::integration::{
     settings_from_table, settings_to_table, HostFacts, Integration, Settings,
@@ -39,7 +40,7 @@ fn configuration_table(name: &str) -> Result<Option<toml::Table>, String> {
     if product::try_config_dir_path().is_none() {
         return Err("this machine has no configuration directory".to_owned());
     }
-    let config = match Config::try_load() {
+    let config = match Config::try_load_settings() {
         Ok(config) => config,
         // No configuration file means no table: the defaults apply, as they do
         // when the application itself starts without one.
@@ -170,13 +171,28 @@ pub fn settings_table(config: &Config) -> toml::Table {
     settings_to_table(settings_of(config).0)
 }
 
-/// The extension's offer to the extension host.
-pub fn registration() -> Registration {
-    registration_with(facts(), shared_settings().clone())
+/// The one instance of the extension this application holds.
+fn shared_integration() -> &'static Integration {
+    static INTEGRATION: OnceLock<Integration> = OnceLock::new();
+    INTEGRATION.get_or_init(|| Integration::new(facts(), shared_settings().clone()))
 }
 
+/// Whether an agent reported that it works in the pane `route_id`.
+pub fn runs_agent(route_id: usize) -> bool {
+    shared_integration().agent_in_pane(route_id).is_some()
+}
+
+/// The extension's offer to the extension host.
+pub fn registration() -> Registration {
+    registration_of(shared_integration().clone())
+}
+
+#[cfg(test)]
 fn registration_with(facts: HostFacts, settings: SettingsHandle) -> Registration {
-    let integration = Integration::new(facts, settings);
+    registration_of(Integration::new(facts, settings))
+}
+
+fn registration_of(integration: Integration) -> Registration {
     Registration {
         extension_id: ID,
         environment: Some(integration.environment_provider()),
@@ -195,7 +211,11 @@ mod tests {
     }
 
     fn settings(enabled: bool, on_error: ErrorMode) -> SettingsHandle {
-        SettingsHandle::new(Settings { enabled, on_error })
+        SettingsHandle::new(Settings {
+            enabled,
+            on_error,
+            ..Settings::default()
+        })
     }
 
     fn variable<'a>(environment: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -222,6 +242,7 @@ mod tests {
                 "AUTOMEXIA_AGENT_SPOOL",
                 "AUTOMEXIA_AGENT_PANE",
                 "AUTOMEXIA_AGENT_ON_ERROR",
+                "AUTOMEXIA_AGENT_CHECKPOINTS",
                 "AUTOMEXIA_AGENT_CLI"
             ]
         );
@@ -234,7 +255,8 @@ mod tests {
             (
                 Settings {
                     enabled: true,
-                    on_error: ErrorMode::Deny
+                    on_error: ErrorMode::Deny,
+                    checkpoints: true
                 },
                 None
             )
@@ -312,6 +334,7 @@ mod tests {
         let on = Settings {
             enabled: true,
             on_error: ErrorMode::Defer,
+            ..Settings::default()
         };
         assert_eq!(effective(on, true, None), on);
         assert!(!effective(on, true, Some(false)).enabled);
@@ -372,6 +395,7 @@ mod tests {
             "AUTOMEXIA_AGENT_CLI/p",
             "AUTOMEXIA_AGENT_PANE",
             "AUTOMEXIA_AGENT_ON_ERROR",
+            "AUTOMEXIA_AGENT_CHECKPOINTS",
             "AUTOMEXIA_AGENT_DEBUG",
         ] {
             assert!(

@@ -8,7 +8,10 @@ pub use std::io::Result;
 // TODO: Delete this
 /// A helper trait to provide the map_non_block function on Results.
 pub trait MapNonBlock<T> {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "nothing calls this; without the allowance the whole trait is reported"
+    )]
     fn map_non_block(self) -> Result<Option<T>>;
 }
 

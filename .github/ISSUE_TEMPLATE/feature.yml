@@ -1,20 +1,24 @@
 name: Feature request
-description: Propose a focused product capability.
+description: Suggest something Automexia should do.
 title: 'feat: '
 labels: [enhancement]
 body:
   - type: textarea
     attributes:
-      label: Problem
-      description: What user problem should Automexia solve?
+      label: What are you trying to do?
+      description: Describe the problem first. A real example helps.
     validations:
       required: true
   - type: textarea
     attributes:
-      label: Proposed behavior
+      label: What would you like Automexia to do?
     validations:
       required: true
   - type: textarea
     attributes:
-      label: Alternatives and capability impact
-      description: Include file, process, network, credential, or persistence implications.
+      label: What do you do today instead?
+      description: Optional.
+  - type: textarea
+    attributes:
+      label: Would it need files, the network, passwords or other programs?
+      description: Optional. "I don't know" is fine.

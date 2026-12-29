@@ -7,7 +7,7 @@
 //! measures each part inside the distribution and returns a bounded report;
 //! Windows times the launches themselves. Nothing is changed in either place.
 // Only Windows runs the check. Other hosts build and test the report.
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(windows), allow(dead_code, reason = "only Windows starts WSL"))]
 
 use std::fmt::Write as _;
 use std::io;
@@ -646,7 +646,7 @@ mod process {
         });
         // Automexia falls back to defaults, where keep-warm is on, when its
         // configuration cannot be read.
-        let keep_warm = rio_backend::config::Config::try_load()
+        let keep_warm = rio_backend::config::Config::try_load_settings()
             .ok()
             .is_none_or(|config| config.wsl.keep_warm);
         println!(

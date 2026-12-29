@@ -192,6 +192,60 @@ fn keyboard_links_reject_stale_geometry_output_and_unsafe_open_targets() {
 }
 
 #[test]
+fn file_position_links_are_openable() {
+    for text in [
+        "src/main.rs:42",
+        "src/main.rs:42:7",
+        "./main.c:3",
+        "main_test.go:12",
+        "/srv/app/main.py:3:1",
+        "src/app.ts(12,5)",
+    ] {
+        assert!(safe_open_target(text), "{text}");
+    }
+    // As for a path without a position, a network share stays blocked.
+    assert!(!safe_open_target(r"\\remote.invalid\share\main.rs:1"));
+}
+
+#[test]
+fn keyboard_links_find_positions_in_compiler_output() {
+    let term = fixture(
+        80,
+        8,
+        b"main.c:12:5: error: expected\r\nsrc/app.ts(3,9): error TS2304\r\n\
+          ./a.rs:3 failed\r\nsrc/b.c:7:int x;\r\n",
+    );
+    let state = start(&term, "ab");
+    let targets: Vec<&str> = state.matches().iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        targets,
+        ["main.c:12:5", "src/app.ts(3,9)", "./a.rs:3", "src/b.c:7"]
+    );
+}
+
+#[test]
+fn a_click_is_located_by_cells_after_wide_glyphs_and_across_wrapped_rows() {
+    // "❯ " is two cells but four bytes, and "界 " is three cells.
+    let term = fixture(12, 6, "❯ 界 src/fixture/main.rs:42\r\nnext".as_bytes());
+    let rule = Rc::new(Hints::default().rules.remove(0));
+    let at = |row: i32, col: usize| {
+        match_at(&term, rule.clone(), Pos::new(Line(row), Column(col)))
+            .map(|found| (found.text, found.start, found.end))
+    };
+    let whole = Some((
+        "src/fixture/main.rs:42".to_owned(),
+        Pos::new(Line(0), Column(5)),
+        Pos::new(Line(2), Column(2)),
+    ));
+    assert_eq!(at(0, 5), whole);
+    assert_eq!(at(1, 0), whole);
+    assert_eq!(at(2, 2), whole);
+    assert_eq!(at(0, 4), None);
+    assert_eq!(at(2, 3), None);
+    assert_eq!(at(3, 0), None);
+}
+
+#[test]
 fn keyboard_links_bounds_and_custom_action_are_retained() {
     let term = fixture(120, 300, &b"https://example.invalid/a\r\n".repeat(300));
     let state = start(&term, "ab");

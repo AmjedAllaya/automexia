@@ -160,9 +160,17 @@ impl InputMethodResult {
 
 #[derive(Debug, Clone)]
 enum GetXimServersError {
-    XError(#[allow(dead_code)] XError),
-    GetPropertyError(#[allow(dead_code)] util::GetPropertyError),
-    InvalidUtf8(#[allow(dead_code)] IntoStringError),
+    XError(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] XError,
+    ),
+    GetPropertyError(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")]
+        util::GetPropertyError,
+    ),
+    InvalidUtf8(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")]
+        IntoStringError,
+    ),
 }
 
 impl From<util::GetPropertyError> for GetXimServersError {

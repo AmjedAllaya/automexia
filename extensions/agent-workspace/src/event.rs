@@ -57,9 +57,24 @@ pub struct ToolCall {
     /// Files a file tool reads or writes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
+    /// The plan a planning tool asks the person to approve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// The input the agent wants back with an approval. It stays in the hook
+    /// process and never reaches the host.
+    #[serde(skip)]
+    pub echo: Option<serde_json::Value>,
 }
 
+/// The tool with which Claude Code asks the person to approve its plan.
+pub const PLAN_TOOL: &str = "ExitPlanMode";
+
 impl ToolCall {
+    /// Whether only the person may approve this, whatever the rules allow.
+    pub fn needs_person(&self) -> bool {
+        self.name == PLAN_TOOL
+    }
+
     pub fn class(&self) -> ToolClass {
         match self.name.as_str() {
             "Bash" | "PowerShell" | "shell" | "local_shell" => ToolClass::Shell,
@@ -108,6 +123,8 @@ mod tests {
             name: name.into(),
             command: None,
             paths: Vec::new(),
+            plan: None,
+            echo: None,
         }
     }
 

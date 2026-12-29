@@ -158,7 +158,7 @@ impl FilterChain {
     /// The provided command buffer must be ready for recording and contain no prior commands.
     /// The caller is responsible for ending the command buffer and immediately submitting it to a
     /// graphics queue. The command buffer must be completely executed before calling [`frame`](Self::frame).
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn load_from_preset_deferred(
         preset: ShaderPreset,
         device: &Device,

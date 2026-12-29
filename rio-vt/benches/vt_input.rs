@@ -1334,8 +1334,43 @@ fn kitty_placeholder_resolve(c: &mut Criterion) {
     group.finish();
 }
 
+/// Full-screen programs that redraw inside synchronized updates, delivered in
+/// reads of the PTY worker's size, so frames start and end in the middle of a
+/// read.
+fn sync_frames(c: &mut Criterion) {
+    const BYTES: usize = 4 * 1024 * 1024;
+    const READ: usize = u16::MAX as usize;
+    let mut frame = String::from("\x1b[?2026h");
+    for row in 1..=ROWS {
+        frame += &format!(
+            "\x1b[{row};1H\x1b[38;5;{}mrow {row} status ok\x1b[0m\x1b[K",
+            row % 200 + 16
+        );
+    }
+    frame += "\x1b[?2026l";
+    let bytes = frame.repeat(BYTES / frame.len() + 1).into_bytes();
+
+    let mut group = c.benchmark_group("sync_frames");
+    group.sample_size(20);
+    group.throughput(Throughput::Bytes(bytes.len() as u64));
+    group.bench_function("pty_reads", |b| {
+        b.iter_batched(
+            || (term(), Processor::default()),
+            |(mut crosswords, mut processor)| {
+                for read in bytes.chunks(READ) {
+                    processor.advance(&mut crosswords, read);
+                }
+                crosswords
+            },
+            criterion::BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    sync_frames,
     kitty_unicode_placeholders,
     kitty_placeholder_resolve,
     native_untrusted_output,

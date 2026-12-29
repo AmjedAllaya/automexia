@@ -193,6 +193,8 @@ mod tests {
                     name: "Bash".into(),
                     command: Some("ls".into()),
                     paths: vec![],
+                    plan: None,
+                    echo: None,
                 }),
             },
         )

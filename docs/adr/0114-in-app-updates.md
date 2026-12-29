@@ -59,7 +59,10 @@ Facts that shape the design, all verified against the repository:
    the minisign signature over `SHA256SUMS`, then the size and SHA-256 of every
    file it uses, then the manifest against both. The step that applies an update
    verifies again from the staged bytes. The existing release key is reused. A
-   corrupted, truncated, downgraded or unsigned release is never offered.
+   corrupted, truncated, downgraded or unsigned release is never offered. A
+   release signed by a key the build does not accept is passed over for an
+   earlier one it can verify, so a copy that missed a key change still reaches
+   the release that pins the successor.
 4. **Signed release metadata.** Each release gains a signed `update-info.json`
    (what changed in plain text, minimum operating system and prior version,
    urgency) that is listed in `SHA256SUMS`, so the existing signature covers it.

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "project": "automexia-terminal",
+  "version": "1.2.0-alpha",
+  "tag": "v1.2.0-alpha",
+  "source_commit": "3333333333333333333333333333333333333333",
+  "source_repository": "https://github.com/AmjedAllaya/automexia",
+  "artifacts": [
+    {
+      "file": "automexia-1.2.0-alpha-linux-x64-portable.tar.gz",
+      "sha256": "b0ad7867b45157bb2090091c39230d8aa8fd9eba011da42a8479e0b8b25deea2",
+      "size": 20
+    }
+  ]
+}

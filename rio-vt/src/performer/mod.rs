@@ -781,6 +781,11 @@ where
         if remaining == 0 {
             warn!("PTY final-output drain reached its byte ceiling");
         }
+        // A program that exits inside a synchronized update never sends the end
+        // marker, and this worker stops before the update could time out.
+        if state.parser.sync_timeout().sync_timeout().is_some() {
+            state.parser.stop_sync(&mut *self.terminal.lock());
+        }
         self.event_proxy
             .send_event(RioEvent::ChildExited(self.route_id, status), self.window_id);
         self.terminal.lock().exit();

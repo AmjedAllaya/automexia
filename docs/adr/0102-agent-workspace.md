@@ -220,6 +220,60 @@ in `claude -p`, so its card path is required; Codex documents no approval in
 No run has been made yet. The "Not yet verified natively" list above stands until
 one passes; then this section records the date, agent versions and platforms.
 
+## 2026-12-23 amendment: plans and notes
+
+- A `PermissionRequest` for Claude Code's `ExitPlanMode` carries the plan on its
+  card, bounded to 16 KiB. Claude Code acts on an approval of it only when the
+  answer returns the tool's input as `updatedInput`, so the hook process keeps
+  that input and echoes it; it is never sent to the host or written to the spool.
+- Approving a plan starts work, so an allow rule cannot do it: the person
+  answers the card. Deny rules and the timeout behave as for any call.
+- A denial can carry the person's words, which reach the agent as the reason.
+  They are not written to the audit log.
+- The plan is shown as written, except that values assigned to secrets and
+  passwords in addresses are hidden. It is not written to the audit log.
+- Verified against the documented hook format and reported behaviour of current
+  Claude Code, not yet against a live planning session.
+
+## 2026-12-23 amendment: shared files
+
+The host remembers, for each pane's current session, up to 128 files its file
+tools set out to write, from the tool call event, and reports a file that two
+panes share. Nothing reads the file system, and shell commands are not parsed for
+writes. The list is in memory and the published state only, not the audit log.
+
+## 2026-12-23 amendment: checkpoints
+
+The hook saves the project before each prompt (`UserPromptSubmit` for both
+agents), without the board, because that is the one moment both agents report
+before they change files.
+
+- A checkpoint is a commit of the working tree written through a copy of the
+  index, so HEAD, the index and the files are not touched. Git is already needed
+  for worktrees, deduplicates the content and works the same on every platform;
+  a copy of the folder would cost space in proportion to the project and would
+  need its own restore logic.
+- References live under `refs/automexia/checkpoints/`, not `refs/worktree/`:
+  `git gc` run in one worktree was found to delete objects that only another
+  worktree's `refs/worktree/` pointed to.
+- Secrets and very large new files are not copied, so restore only overwrites a
+  file whose current content is in the object database, and only creates a file
+  where nothing is in the way.
+- It is on with the workspace and off with `checkpoints = false`. It is bounded
+  by a ten-second budget, 50 checkpoints per worktree and limits on new files. A
+  failure never blocks the agent.
+
+## 2026-12-23 amendment: sending a command to an agent
+
+The hook notes which agent works in its pane, as a small file in the spool,
+with or without a board. The application reads it only when the person chooses
+**Send to agent**. Process names were not used: they are not available on
+Windows and an agent run through a JavaScript runtime does not carry its name.
+
+The text is pasted and never submitted, only into a program that asked for
+bracketed paste, with control characters removed. With no single target it is
+copied instead of guessing which agent should get it.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

@@ -45,13 +45,14 @@ pub fn load_config() -> Result<Config, ConfigError> {
     })
 }
 
-/// Startup recovery uses the inherited palette choice if the candidate is invalid.
+/// Startup recovery. An unusable theme costs its colors only; a configuration
+/// that cannot be read at all starts with defaults in the inherited palette.
 pub fn load_config_or_default() -> (Config, Option<ConfigError>) {
     let inherited = std::env::var("AUTOMEXIA_UNIFIED_COLORS").ok();
-    match Config::try_load_with_palette_defaults(|config| {
+    match Config::try_load_tolerating_theme_errors(|config| {
         default_colors_for_config(config, inherited.as_deref())
     }) {
-        Ok(config) => (config, None),
+        Ok(loaded) => loaded,
         Err(error) => (
             Config {
                 colors: default_colors_for_setting(inherited.as_deref()),

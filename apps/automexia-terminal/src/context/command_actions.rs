@@ -1,11 +1,13 @@
 //! Route-bound command reinsertion through the existing single-message paste path.
 use super::{Context, ContextManager};
 use crate::event::{Msg, PasteRequest};
+use crate::layout::ContextGridItem;
 use rio_backend::crosswords::{
     command_actions::{CommandActionError, CommandHandle},
     grid::Scroll,
 };
 use rio_backend::event::EventListener;
+use rio_backend::sugarloaf::Sugarloaf;
 use std::sync::atomic::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +37,45 @@ impl<T: EventListener> Context<T> {
     }
 }
 impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
+    /// The other panes of this window in which an agent works right now:
+    /// `runs_agent` says one reported itself there, and the shell is not back
+    /// at its own prompt.
+    pub(crate) fn agent_panes(
+        &self,
+        from: usize,
+        runs_agent: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        self.contexts
+            .iter()
+            .flat_map(|grid| grid.contexts().values())
+            .flat_map(ContextGridItem::contexts)
+            .filter(|context| context.route_id != from && runs_agent(context.route_id))
+            .filter(|context| !context.terminal.lock().at_shell_prompt())
+            .map(|context| context.route_id)
+            .collect()
+    }
+
+    /// Switch to the tab and pane that hold `route_id`.
+    pub(crate) fn reveal_route(
+        &mut self,
+        route_id: usize,
+        sugarloaf: &mut Sugarloaf,
+    ) -> bool {
+        let Some(index) = self.contexts.iter().position(|grid| {
+            grid.contexts()
+                .values()
+                .flat_map(ContextGridItem::contexts)
+                .any(|context| context.route_id == route_id)
+        }) else {
+            return false;
+        };
+        if !self.contexts[index].reveal_route(route_id, sugarloaf) {
+            return false;
+        }
+        self.set_current(index);
+        true
+    }
+
     pub(crate) fn reinsert_command(
         &mut self,
         target: CommandTarget,
@@ -104,6 +145,20 @@ mod tests {
         }
         let target = manager.current().command_target().unwrap();
         (manager, receiver, target)
+    }
+    #[test]
+    fn only_other_panes_with_a_running_agent_are_offered() {
+        let (mut manager, _receiver, target) = setup();
+        manager.add_context(true, 0);
+        let other = manager.current().route_id;
+        assert_ne!(other, target.route_id);
+
+        assert_eq!(manager.agent_panes(target.route_id, |_| true), [other]);
+        assert!(manager.agent_panes(target.route_id, |_| false).is_empty());
+        assert!(
+            manager.agent_panes(other, |_| true).is_empty(),
+            "a shell back at its prompt runs no agent any more"
+        );
     }
     #[test]
     fn command_actions_reinsert_one_paste_without_execution() {

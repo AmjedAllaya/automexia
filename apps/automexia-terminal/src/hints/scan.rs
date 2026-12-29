@@ -160,21 +160,7 @@ pub(super) fn collect<T: EventListener>(
                     continue;
                 }
             }
-            let cell = grid[line][Column(col)];
-            if !cell.is_spacer() && !cell.is_leading_spacer() && !overflow {
-                let end = Pos::new(
-                    line,
-                    Column((col + usize::from(cell.is_wide())).min(grid.columns() - 1)),
-                );
-                for c in grid.cell_text(position) {
-                    if text.len() + c.len_utf8() > MAX_LINE {
-                        overflow = true;
-                        break;
-                    }
-                    positions.extend(std::iter::repeat_n((position, end), c.len_utf8()));
-                    text.push(c);
-                }
-            }
+            push_cell(term, position, &mut text, &mut positions, &mut overflow);
             col += 1;
         }
         if !grid[line][Column(grid.columns() - 1)].wrapline()
@@ -199,6 +185,104 @@ pub(super) fn collect<T: EventListener>(
     }
     found.sort_by_key(|m| (m.start.row, m.start.col));
     found
+}
+
+/// Append one visible cell to the text that patterns read, remembering which
+/// cells each byte came from.
+fn push_cell<T: EventListener>(
+    term: &Crosswords<T>,
+    position: Pos,
+    text: &mut String,
+    positions: &mut Vec<(Pos, Pos)>,
+    overflow: &mut bool,
+) {
+    let grid = &term.grid;
+    let cell = grid[position.row][position.col];
+    if cell.is_spacer() || cell.is_leading_spacer() || *overflow {
+        return;
+    }
+    let end = Pos::new(
+        position.row,
+        Column((position.col.0 + usize::from(cell.is_wide())).min(grid.columns() - 1)),
+    );
+    for c in grid.cell_text(position) {
+        if text.len() + c.len_utf8() > MAX_LINE {
+            *overflow = true;
+            break;
+        }
+        positions.extend(std::iter::repeat_n((position, end), c.len_utf8()));
+        text.push(c);
+    }
+}
+
+/// The match under `point`, read from its whole soft-wrapped line. Cells rather
+/// than bytes locate it, so wide and multi-byte glyphs before it do not shift
+/// the click target.
+pub(crate) fn match_at<T: EventListener>(
+    term: &Crosswords<T>,
+    hint: Rc<Hint>,
+    point: Pos,
+) -> Option<HintMatch> {
+    let grid = &term.grid;
+    if point.row < grid.topmost_line()
+        || point.row > grid.bottommost_line()
+        || point.col.0 >= grid.columns()
+    {
+        return None;
+    }
+    let regex = hint
+        .regex
+        .as_ref()
+        .filter(|s| s.len() <= MAX_HINT_BYTES)
+        .and_then(|s| onig::Regex::new(s).ok())?;
+    let last_column = Column(grid.columns() - 1);
+    let wraps = |row: Line| grid[row][last_column].wrapline();
+    let rows = (MAX_LINE / grid.columns()).max(1);
+    let mut first = point.row;
+    for _ in 0..rows {
+        if first <= grid.topmost_line() || !wraps(first - 1i32) {
+            break;
+        }
+        first -= 1i32;
+    }
+    let mut end = point.row;
+    for _ in 0..rows {
+        if end >= grid.bottommost_line() || !wraps(end) {
+            break;
+        }
+        end += 1i32;
+    }
+    let mut text = String::new();
+    let mut positions = Vec::new();
+    let mut overflow = false;
+    for row in first.0..=end.0 {
+        for col in 0..grid.columns() {
+            let position = Pos::new(Line(row), Column(col));
+            // As in keyboard review, an explicit anchor breaks the text.
+            if hint.hyperlinks
+                && term.cell_hyperlink_id(position.row, position.col).is_some()
+            {
+                positions.push((position, position));
+                text.push(' ');
+                continue;
+            }
+            push_cell(term, position, &mut text, &mut positions, &mut overflow);
+        }
+    }
+    let mut found = Vec::new();
+    let mut budget = MAX_TEXT;
+    append_matches(
+        &text,
+        &positions,
+        Some(&regex),
+        &hint,
+        &mut found,
+        &mut budget,
+        overflow,
+    );
+    found
+        .into_iter()
+        .find(|m| m.start <= point && point <= m.end)
 }
 
 fn append_matches(
@@ -243,11 +327,22 @@ fn append_matches(
         }
         from = end;
         let raw = &text[start..end];
-        let matched = if hint.post_processing {
+        let mut matched = if hint.post_processing {
             post_process_hyperlink_uri(raw)
         } else {
             raw.into()
         };
+        let opens = matches!(
+            hint.action,
+            rio_backend::config::hints::HintAction::Action {
+                action: rio_backend::config::hints::HintInternalAction::Open
+            }
+        );
+        if hint.post_processing && opens {
+            if let Some(end) = crate::automexia::file_link::position_end(&matched) {
+                matched.truncate(end);
+            }
+        }
         if !safe_hint_text(&matched) || matched.len() > *budget {
             continue;
         }

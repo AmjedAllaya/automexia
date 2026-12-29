@@ -7,12 +7,9 @@ a pass.
 
 ## Current status
 
-Linux Early Access and stable releases have separate selectors. A merged
-`release/linux/X.Y.Z` PR skips stable authorization before its review/signing
-jobs, while `release/X.Y.Z` retains the complete stable-release contract. The
-free-plan checker and its mutation suite reject removal or inversion of that
-exclusion. This prevents an unrelated stable-lane failure on a Linux release;
-it does not waive any test or signing requirement for either channel.
+Stable release selection skips `release/linux/X.Y.Z` branches, which the removed
+external Linux publisher used. The free-plan checker and its mutation suite reject
+removal or inversion of that exclusion.
 
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
@@ -56,6 +53,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
+| `.github/workflows/install-channels.yml` | Installs a published release with the one-line installers and each package-manager manifest, on changes to them, on publication and on request; publishes and submits nothing, see [package channels](PACKAGE-CHANNELS.md) |
 
 The manual deep workflow defaults to all checks. Its `scope` input selects one
 of three promises, and `test_free_plan_contract.py` freezes exactly which jobs
@@ -415,6 +413,22 @@ covers those.
   a concurrency group per commit that cancels nothing on `main`, read-only
   permissions, no secrets, and compile-free.
 
+## Release build memory
+
+The release profile links with fat link-time optimization and one code generation
+unit. On Linux, the first-alpha build and cold-build jobs add 8 GiB of swap first,
+because that link outgrows the 16 GiB of a hosted runner, which then stops with a
+shutdown signal and no compiler error. The step removes preinstalled SDKs the
+build does not use to make room, and prints the memory and disk it left. It
+changes only the throwaway runner, not the binaries.
+
+The same build needs up to 89 minutes on a hosted Apple Silicon runner, so each
+build job may run for 150 minutes before it is retired as hung.
+
+On Windows, the release link writes its debug database with 8 KiB pages. With the
+default 4 KiB pages the database can pass 4 GiB and the link fails with LNK1140.
+The database is not shipped.
+
 ## Runner capacity retry
 
 GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
@@ -444,7 +458,12 @@ It re-runs the failed jobs of that run only when all of these hold:
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
-  experience longer queue times" is not that signature.
+  experience longer queue times" is not that signature;
+- a `CI` run is still for the commit its branch points at. Runs of one pull
+  request share a concurrency group, so re-running an older commit's run cancels
+  the run for the newer commit. A moved or deleted branch is left alone. The
+  release build and release train keep their retries when the default branch
+  moves on during their long runs.
 
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
@@ -492,7 +511,7 @@ JSON line and added to the job summary, including why a run was not re-run.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
   annotation, attempt budget per workflow, fork, other workflow, truncated list,
-  malformed input and API failure, and for the first-alpha build the aggregate
+  malformed input and API failure, a newer or deleted branch head, and for the first-alpha build the aggregate
   gate that follows a lost runner, the same gate on its own, beside a real
   failure, or in `CI`, and for the release train which jobs may be re-run.
   `check_free_plan_contract.py` freezes the three-workflow trigger, the three
@@ -589,12 +608,7 @@ included in documentation or reports.
 
 Release package jobs use the shared, lockfile-bound Cargo source cache but never
 the compiler cache or `target`. They remain native cold builds of the exact
-source. Package and quality jobs run concurrently after authorization; both
-rehearsal and public assembly require quality plus every native architecture.
-The architecture-matched nFPM v2.43.4 archive is SHA-256 checked before use.
-The canonical design, baseline, threat model, test inventory, rollback, and
-hosted evidence are in
-[CI and build performance plan](CI-BUILD-PERFORMANCE-PLAN.md).
+source.
 
 On exact implementation commit
 `b38f0e884aa7dd1d7bd05adba6853218ffb98fb2`, credential-free rehearsal run
@@ -646,9 +660,9 @@ at a time. Before this each of the 31 capture tests (about nine minutes in all
 at their reported times) and each of 1,063 comparisons ran alone. The tool's
 own process owner serves one command per Python process, so each worker is a
 separate process that owns its own commands. A failure stops new work, lets the
-running tests finish under their own two-minute deadlines, and reports the
+running tests finish under their own four-minute deadlines, and reports the
 failure with the lowest index, never whichever finished first. Evidence order,
-the log order and the thirty-minute campaign ceiling are unchanged, and `--jobs`
+the log order and the 45-minute campaign ceiling are unchanged, and `--jobs`
 defaults to one, which is also what a two-CPU runner resolves to and what the
 native macOS and Windows visual jobs keep. Every run now prints and records
 `Visual stage seconds` (build, capture, seal, compare) in `summary.json`, so a
@@ -668,6 +682,21 @@ test that only passes on retry still fails the job. Raising parallelism cannot
 therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
+
+## Dead-code allowances
+
+`allow(dead_code)` and `allow(unused)` switch off the compiler's list of code
+that nothing uses, so each one has to say why:
+
+```rust
+#[allow(dead_code, reason = "only the Windows back end reads this")]
+```
+
+`tools/ci/check_dead_code.py`, part of the repository validator, fails on an
+allowance without a reason. Vendored crates under `third-party/` are exempt.
+Before adding one, delete the unused code or gate it with `cfg` if only some
+builds use it. A reason that says "unused by every build" marks code that can be
+deleted with the next change to its owner.
 
 ## Moved source files
 
@@ -970,6 +999,44 @@ still change the checker in the same pull request, which is why the checker and
 the workflow are themselves protected paths. See
 [Repository governance](../.github/BRANCH-PROTECTION.md).
 
+## Code-health ratchets
+
+`tools/ci/quality_metrics.py` measures code-health debt from the Rust source
+itself and runs inside `tools/ci/validate_repository.py`, so the repository and
+workflow policy job fails a pull request that makes any ratcheted measure
+worse. Comments, doc comments and string literals are removed and
+`#[cfg(test)]` modules are dropped before anything is counted, so prose never
+changes a result. Test files, examples, benchmarks, the fuzz harness and the
+vendored `third-party/` crates are not production code and are not measured.
+
+Each measure is recorded per workspace crate in `quality/baseline.json`:
+
+| Measure | What it counts |
+| --- | --- |
+| `long_functions` | Functions whose body spans more than 100 lines |
+| `long_files` | Files with more than 1,500 production code lines |
+| `unwrap`, `expect`, `panic` | `.unwrap()`, `.expect(` and `panic!` in production code |
+| `unsafe_keywords` | Uses of the `unsafe` keyword |
+| `allow_dead_code` | `allow(..dead_code..)` attributes |
+| `os_cfg` | `cfg` attributes and `cfg!` macros whose predicate names an operating system, family or architecture |
+| `print_calls` | `print!`, `println!`, `eprint!` and `eprintln!` |
+
+A pull request may keep a measure or lower it. Raising one fails the check and
+names the crate and the measure; the remedy is to remove the cause, or, when
+the new code legitimately needs it (for example a platform adapter), to raise
+the number in `quality/baseline.json` in the same pull request so a reviewer
+sees the decision. A crate that is not yet in the baseline starts from zero.
+When a pull request lowers a measure the check prints a notice; lower the
+baseline in the same change so the gain cannot be lost.
+
+Tracked files larger than 1 MiB are listed in the same baseline. A new large
+file fails the check until it is listed deliberately, which keeps archives and
+generated bundles out of the tree by accident.
+
+Run `python3 tools/ci/quality_metrics.py --report` to print the current
+measures, and `python3 tools/ci/quality_metrics.py --write` to record them
+after an intended change. The tool reads files only and needs no build.
+
 ## Coverage contract
 
 The baseline in `.github/coverage-baseline.json` is platform-specific. Only a
@@ -1234,8 +1301,7 @@ Stale claims left for the step that changes their owner:
 
 The source repository's former name, which this table first assigned to
 release-train step 4, was corrected on 2026-12-21 because step 4 shipped
-without it. The Linux Early Access authorizer now pins `AmjedAllaya/automexia`
-and rejects the former name, and the release trust policy, the `Cargo.toml`
+without it. The release trust policy, the `Cargo.toml`
 package links, the documentation link in the application and in new
 configuration files, the security-report link in the issue chooser and
 `SECURITY.md`, the WSL clone command and the secret upload commands name the
@@ -1256,10 +1322,15 @@ check. Those checks exist because Linux never compiles code behind `cfg(windows)
 `getrandom` dependency declared for Unix only merged with all Linux checks green
 and then failed to build on Windows. Each runs
 `cargo check --workspace --all-targets --locked`, which compiles every workspace
-target with the default features, without linking or running tests. The Windows
-job then runs `cargo test -p teletypewriter --lib --locked`, because the ConPTY
-pipes and their worker threads exist only on Windows and a hang or a lost byte
-there does not show in a compile. The macOS
+target with the default features, without linking or running tests. Each job then
+runs the few tests that only its own system can run. The Windows job runs
+`cargo test -p teletypewriter --lib --locked`, because the ConPTY pipes and
+their worker threads exist only on Windows and a hang or a lost byte there does
+not show in a compile. Its close tests give a program 60 seconds to start and
+fill the output ring before their ten-second close budgets begin, so a slow
+hosted runner does not fail them; one test starts silent for longer than ten
+seconds to keep that wait honest. The macOS job runs the updater tests and the
+`sugarloaf` font-face and Metal-layer tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more
