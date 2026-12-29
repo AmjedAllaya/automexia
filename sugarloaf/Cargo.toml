@@ -133,7 +133,7 @@ ash = "0.38.0"
 rio-window = { workspace = true, features = ["x11", "wayland"] }
 png = "0.18.1"
 criterion = { workspace = true }
-naga = { version = "30.0.0", features = ["wgsl-in"] }
+naga = { version = "31.0.1", features = ["wgsl-in"] }
 
 [features]
 default = ["scale", "render"]
