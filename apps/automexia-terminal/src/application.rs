@@ -1825,11 +1825,15 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     self.router.routes.get(&window_id).is_some_and(|route| {
                         route.window.screen.renderer.confirm_quit.is_recovery()
                     });
+                let agreed =
+                    self.router.routes.get_mut(&window_id).is_some_and(|route| {
+                        route.window.screen.take_window_close_agreement()
+                    });
                 if close_requires_confirmation(
                     CloseIntent::Window {
                         window_count: self.router.routes.len(),
                     },
-                    self.config.confirm_before_quit && !recovering,
+                    self.config.confirm_before_quit && !recovering && !agreed,
                 ) {
                     if let Some(route) = self.router.routes.get_mut(&window_id) {
                         route.confirm_quit();
@@ -2213,8 +2217,18 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             {
                                 route.window.screen.renderer.confirm_quit.choose(
                                     action == crate::renderer::confirm_quit::ConfirmQuitAction::Quit);
+                                route
+                                    .window
+                                    .screen
+                                    .answer_close_question(&mut self.router.clipboard);
                                 route.request_redraw();
                             }
+                        }
+                        // The press that asked the question is over.
+                        if state == ElementState::Released && button == MouseButton::Left
+                        {
+                            route.window.screen.mouse.left_button_state =
+                                ElementState::Released;
                         }
                         return;
                     }

@@ -321,6 +321,9 @@ pub struct Config {
     pub ignore_selection_fg_color: bool,
     #[serde(default = "default_bool_true", rename = "confirm-before-quit")]
     pub confirm_before_quit: bool,
+    /// Ask before closing a pane or tab that is still running something.
+    #[serde(default = "default_bool_true", rename = "confirm-before-close")]
+    pub confirm_before_close: bool,
     #[serde(default = "bool::default", rename = "copy-on-select")]
     pub copy_on_select: bool,
     /// Whether programs may replace the clipboard with OSC 52. Never a read.
@@ -965,6 +968,7 @@ impl Default for Config {
             working_dir: default_working_dir(),
             ignore_selection_fg_color: false,
             confirm_before_quit: true,
+            confirm_before_close: true,
             copy_on_select: false,
             program_clipboard_write: false,
             hide_cursor_when_typing: false,

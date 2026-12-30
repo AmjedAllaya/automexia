@@ -900,6 +900,12 @@ impl<U: EventListener> Crosswords<U> {
         archive::ContentStamp::new(self.instance_id, self.display_generation)
     }
 
+    /// Whether a shell integration mark says a command is still running. A
+    /// prompt drawn since then means it has ended.
+    pub fn command_running(&self) -> bool {
+        self.semantic_command_started.is_some() && self.active_semantic_prompt.is_none()
+    }
+
     pub fn session_activity(&self) -> SessionActivity {
         let millis = |elapsed: std::time::Duration| {
             elapsed.as_millis().min(u64::MAX as u128) as u64
