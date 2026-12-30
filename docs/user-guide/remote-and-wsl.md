@@ -96,6 +96,14 @@ Cloning checks that the distro is available without blocking the window. Wait
 for that check before requesting another clone. Changing panes, shells or
 directories during the check cancels it; retry from the intended session.
 
+A shell reports its own path through terminal output, which any program can
+print. The clone therefore starts that path only when your profile names it, or
+when it is a known shell in a system folder, a Nix or Linuxbrew folder, or your
+own `~/.local/bin`, `~/.cargo/bin` or `~/.nix-profile/bin` under `/home` or
+`/root`. Otherwise it starts your profile's shell, or else the login shell of
+the distro. To clone a shell installed elsewhere, name it in a
+[profile](profiles.md).
+
 Compatibility depends on the WSL release, distro and shell together. Tests for
 one combination do not prove every distro or older WSL release. See the
 [explicit WSL test matrix](../TESTING.md#wsl-version-distro-and-shell-matrix).

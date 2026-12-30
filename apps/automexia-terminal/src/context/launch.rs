@@ -241,9 +241,22 @@ impl SessionLaunchDescriptor {
 
     /// Resolve a fresh launch using live facts without mutating the descriptor
     /// stored on the source context.
+    ///
+    /// Any program can print the facts a shell reports, so they never name a
+    /// program to start. That comes from this descriptor, from the system, or
+    /// from the fixed shell places of a Linux distribution.
     pub fn fresh_clone(
         &self,
         live: &LiveSessionMetadata,
+    ) -> Result<Self, CloneLaunchError> {
+        self.fresh_clone_on(live, system_command_prompt().as_deref())
+    }
+
+    /// `command_prompt` is the system's own Command Prompt, where it has one.
+    fn fresh_clone_on(
+        &self,
+        live: &LiveSessionMetadata,
+        command_prompt: Option<&str>,
     ) -> Result<Self, CloneLaunchError> {
         #[cfg(windows)]
         if self.is_wsl_setup_install() {
@@ -259,24 +272,16 @@ impl SessionLaunchDescriptor {
         }
 
         let mut clone = self.clone();
-        // A user can enter Command Prompt by typing `cmd` from PowerShell. In
-        // that case the immutable pane descriptor still names PowerShell, but
-        // the live CMD integration publishes the exact native executable.
-        // Reconstruct CMD explicitly so clone actions preserve the shell the
-        // user is actually looking at instead of silently reverting profiles.
-        if live
-            .shell_name
-            .as_deref()
-            .is_some_and(is_command_prompt_name)
-            && !is_command_prompt_program(self.program.as_deref())
-        {
-            let shell_path = nonempty(live.shell_path.as_deref())
-                .filter(|path| is_command_prompt_program(Some(path)))
-                .ok_or_else(|| CloneLaunchError(
-                    "Cannot clone this Command Prompt session because its executable metadata is unavailable. Reinstall Automexia shell integration and retry."
-                        .to_string(),
-                ))?;
-            clone.program = Some(shell_path.to_string());
+        // A user can enter Command Prompt by typing `cmd` from PowerShell. The
+        // pane descriptor still names PowerShell, so switch to the system's own
+        // Command Prompt to keep the shell the user is looking at.
+        if let Some(command_prompt) = command_prompt.filter(|_| {
+            live.shell_name
+                .as_deref()
+                .is_some_and(is_command_prompt_name)
+                && !is_command_prompt_program(self.program.as_deref())
+        }) {
+            clone.program = Some(command_prompt.to_string());
             clone.args.clear();
             clone.profile_identity = Some("CMD".to_string());
             clone.kind = SessionKind::Native;
@@ -314,8 +319,13 @@ impl SessionLaunchDescriptor {
             .ok_or_else(|| CloneLaunchError::incomplete_wsl("distribution"))?;
         let user = nonempty(live.user.as_deref())
             .or_else(|| stored.and_then(|wsl| nonempty(wsl.user.as_deref())));
-        let shell_path = nonempty(live.shell_path.as_deref())
-            .or_else(|| stored.and_then(|wsl| nonempty(wsl.shell_path.as_deref())));
+        let reported_shell = nonempty(live.shell_path.as_deref());
+        let configured_shell = stored.and_then(|wsl| nonempty(wsl.shell_path.as_deref()));
+        // A report that may not be started leaves the configured shell, or
+        // else the login shell of the distribution.
+        let shell_path = reported_shell
+            .filter(|shell| may_start_wsl_shell(shell, configured_shell))
+            .or(configured_shell);
         let linux_cwd = live
             .current_directory
             .as_ref()
@@ -334,7 +344,7 @@ impl SessionLaunchDescriptor {
             if user.is_none() {
                 return Err(CloneLaunchError::incomplete_wsl("user"));
             }
-            if shell_path.is_none() {
+            if reported_shell.is_none() {
                 return Err(CloneLaunchError::incomplete_wsl("shell path"));
             }
             if linux_cwd.is_none() {
@@ -448,6 +458,56 @@ fn valid_directory_text(path: &str, posix_only: bool) -> bool {
         && matches!(bytes[2], b'/' | b'\\');
     let unc_absolute = path.starts_with("\\\\") || path.starts_with("//");
     drive_absolute || unc_absolute
+}
+
+/// The Command Prompt that comes with Windows.
+#[cfg(windows)]
+pub(crate) fn system_command_prompt() -> Option<String> {
+    let path = super::launch_broker::windows_system_directory()?.join("cmd.exe");
+    path.into_os_string().into_string().ok()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn system_command_prompt() -> Option<String> {
+    None
+}
+
+/// Whether a clone may start the shell at `path` that a pane reported: the one
+/// its profile names, or a known shell where a download or a project folder
+/// cannot put a file.
+fn may_start_wsl_shell(path: &str, configured: Option<&str>) -> bool {
+    if configured == Some(path) {
+        return true;
+    }
+    let Some(parts) = path.strip_prefix('/') else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.split('/').collect();
+    if parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
+        return false;
+    }
+    let Some((name, directory)) = parts.split_last() else {
+        return false;
+    };
+    matches!(
+        *name,
+        "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "pwsh"
+    ) && matches!(
+        directory,
+        ["bin" | "sbin"]
+            | ["usr", "bin" | "sbin"]
+            | ["usr", "local", "bin" | "sbin"]
+            | ["opt", "microsoft", "powershell", _]
+            | ["snap", "bin"]
+            | ["run", "current-system", "sw", "bin"]
+            | ["etc", "profiles", "per-user", _, "bin"]
+            | ["nix", "store", _, "bin"]
+            | ["nix", "var", "nix", "profiles", "default", "bin"]
+            | ["home", "linuxbrew", ".linuxbrew", "bin"]
+            | ["home", "linuxbrew", ".linuxbrew", "Cellar", _, _, "bin"]
+            | ["home", _, ".local" | ".cargo" | ".nix-profile", "bin"]
+            | ["root", ".local" | ".cargo" | ".nix-profile", "bin"]
+    )
 }
 
 fn is_wsl_program(program: Option<&str>) -> bool {
@@ -936,33 +996,136 @@ mod tests {
         assert!(!clone.is_wsl());
     }
 
+    const SYSTEM_CMD: &str = r"C:\Windows\System32\cmd.exe";
+
+    fn command_prompt_facts(shell_path: Option<&str>) -> LiveSessionMetadata {
+        LiveSessionMetadata {
+            current_directory: Some(PathBuf::from(r"D:\work tree\project")),
+            shell_name: Some("CMD".to_string()),
+            shell_path: shell_path.map(ToOwned::to_owned),
+            ..LiveSessionMetadata::default()
+        }
+    }
+
     #[test]
     fn nested_command_prompt_clone_preserves_live_shell_and_directory() {
         let source = descriptor("powershell.exe", &["-NoLogo"], r"D:\old");
         let clone = source
-            .fresh_clone(&LiveSessionMetadata {
-                current_directory: Some(PathBuf::from(r"D:\work tree\project")),
-                shell_name: Some("CMD".to_string()),
-                shell_path: Some(r"C:\Windows\System32\cmd.exe".to_string()),
-                ..LiveSessionMetadata::default()
-            })
+            .fresh_clone_on(&command_prompt_facts(Some(SYSTEM_CMD)), Some(SYSTEM_CMD))
             .unwrap();
-        assert_eq!(clone.program(), Some(r"C:\Windows\System32\cmd.exe"));
+        assert_eq!(clone.program(), Some(SYSTEM_CMD));
         assert!(clone.args().is_empty());
         assert_eq!(clone.starting_directory(), Some(r"D:\work tree\project"));
         assert_eq!(clone.profile_identity(), Some("CMD"));
     }
 
     #[test]
-    fn nested_command_prompt_clone_rejects_missing_executable_metadata() {
+    fn a_reported_command_prompt_path_is_never_the_program_started() {
         let source = descriptor("powershell.exe", &["-NoLogo"], r"D:\old");
-        let error = source
-            .fresh_clone(&LiveSessionMetadata {
-                shell_name: Some("CMD".to_string()),
-                ..LiveSessionMetadata::default()
-            })
-            .unwrap_err();
-        assert!(error.to_string().contains("Command Prompt"));
+        for reported in [
+            Some(r"\\server.invalid\share\cmd.exe"),
+            Some(r"D:\Downloads\project\cmd.exe"),
+            Some("cmd.exe"),
+            Some("/tmp/cmd.exe"),
+            None,
+        ] {
+            let facts = command_prompt_facts(reported);
+            let clone = source.fresh_clone_on(&facts, Some(SYSTEM_CMD)).unwrap();
+            assert_eq!(clone.program(), Some(SYSTEM_CMD), "{reported:?}");
+
+            // A system without Command Prompt keeps the pane's own program.
+            let clone = source.fresh_clone_on(&facts, None).unwrap();
+            assert_eq!(clone.program(), Some("powershell.exe"), "{reported:?}");
+            assert_eq!(clone.args(), ["-NoLogo"]);
+        }
+    }
+
+    #[test]
+    fn a_configured_command_prompt_keeps_its_own_program() {
+        let source = descriptor(r"D:\tools\cmd.exe", &["/d"], r"D:\old");
+        let clone = source
+            .fresh_clone_on(&command_prompt_facts(None), Some(SYSTEM_CMD))
+            .unwrap();
+        assert_eq!(clone.program(), Some(r"D:\tools\cmd.exe"));
+        assert_eq!(clone.args(), ["/d"]);
+    }
+
+    #[test]
+    fn a_reported_wsl_shell_is_started_only_from_a_shell_place() {
+        for path in [
+            "/bin/bash",
+            "/usr/bin/zsh",
+            "/usr/local/bin/fish",
+            "/opt/microsoft/powershell/7/pwsh",
+            "/run/current-system/sw/bin/bash",
+            "/etc/profiles/per-user/alice/bin/zsh",
+            "/nix/store/abc-fish-4.0.0/bin/fish",
+            "/home/linuxbrew/.linuxbrew/Cellar/fish/4.0.0/bin/fish",
+            "/home/alice/.local/bin/fish",
+            "/home/alice/.cargo/bin/nu",
+            "/root/.nix-profile/bin/zsh",
+        ] {
+            assert!(may_start_wsl_shell(path, None), "{path}");
+        }
+        for path in [
+            "/tmp/bash",
+            "/home/alice/project/bash",
+            "/home/alice/Downloads/bin/zsh",
+            "/mnt/c/Users/alice/Downloads/bash",
+            "/usr/bin/reboot",
+            "/usr/bin/../../tmp/bash",
+            "/usr/bin/./bash",
+            "//server/bin/bash",
+            "/usr/bin/",
+            "usr/bin/bash",
+            "bash",
+            r"C:\bin\bash",
+        ] {
+            assert!(!may_start_wsl_shell(path, None), "{path}");
+        }
+        // A shell the profile names stays usable wherever it is installed.
+        let custom = "/opt/tools/bin/fish";
+        assert!(!may_start_wsl_shell(custom, None));
+        assert!(may_start_wsl_shell(custom, Some(custom)));
+    }
+
+    #[test]
+    fn a_wsl_report_that_may_not_be_started_leaves_a_trusted_shell() {
+        let mut facts = wsl_facts("bash");
+        facts.shell_path = Some("/home/alice/project/bash".into());
+
+        // Without a configured shell, the distribution starts the login shell.
+        let source = descriptor("powershell.exe", &[], r"C:\work");
+        let clone = source.fresh_wsl_clone(&facts).unwrap();
+        assert_eq!(
+            clone.args(),
+            [
+                "--distribution",
+                "Debian",
+                "--user",
+                "alice",
+                "--cd",
+                "/home/alice/work tree ",
+            ]
+        );
+
+        // With one, the clone keeps it and its options.
+        let source = descriptor(
+            "wsl.exe",
+            &[
+                "-d",
+                "Debian",
+                "-u",
+                "alice",
+                "-e",
+                "/opt/tools/bin/zsh",
+                "-d",
+            ],
+            r"C:\work",
+        );
+        let clone = source.fresh_wsl_clone(&facts).unwrap();
+        let exec = clone.args().iter().position(|arg| arg == "--exec").unwrap();
+        assert_eq!(&clone.args()[exec + 1..], ["/opt/tools/bin/zsh", "-d"]);
     }
 
     #[test]
