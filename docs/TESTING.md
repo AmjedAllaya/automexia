@@ -705,7 +705,9 @@ Python 3, Git, Bash, Zsh and Fish inside each selected distro. Use `--shells bas
 for a deliberately narrower run; missing requested shells fail. It runs the
 existing shell behavior suites, checks real prompt identity and directory
 markers, and records 30 startup-plus-first-hook samples after three warmups.
-Sources used for measurements are staged on the Linux filesystem. The report
+Sources used for measurements are staged on the Linux filesystem: `shell-integration/`,
+`tools/ci/` and the two WSL guest scripts under `apps/` that the Bash suite reads. A unit test
+fails when a suite starts reading a file that is not staged. The report
 includes the QA supervisor's process overhead; it is not input-to-pixel latency
 or a baseline/candidate speedup claim. Existing adapter and alias-reload
 performance budgets still apply for all three shells. A timing failure does
@@ -814,6 +816,10 @@ than reducing repetitions or hiding it behind test serialization.
 repaint fragmentation, exact logical output, intentional blank lines, Unicode,
 pre-existing selection, bidirectional search, navigation, snapshots and separate
 screen/history clears. It covers both Unix reflow and ConPTY viewport policies.
+
+The opt-in Ctrl+L tests (`cargo test -p rio-vt --test ctrl_l_clear --locked -- --ignored`)
+type only after the shell has drawn its prompt. A WSL distribution that is still starting can
+stay silent longer than the quiet window, and input sent before Bash is ready is only echoed.
 
 `cargo test -p rio-vt --test live_resize --locked` keeps actual shells alive while
 alternating narrow/wide and short/tall sizes. Windows runs PowerShell and CMD;

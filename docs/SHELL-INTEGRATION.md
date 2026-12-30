@@ -127,6 +127,11 @@ checks this before every prompt, so changing `LC_ALL` inside a session needs no
 restart, and it changes no locale setting. A dumb Zsh terminal cannot take the
 hint. `tools/ci/test_prompt_width.py` covers both shells.
 
+Input typed before the shell's line editor starts is echoed below the context
+rows, so the editor can draw its prompt on a row that no prompt mark covers. The
+first `OSC 133;B` of a prompt claims that row as the input row. A later `B`, or
+one a command prints after it started, claims nothing.
+
 CMD publishes a short identity reference on every prompt to stay below its
 511-character prompt-format limit. Long user and executable names are registered
 once per identity in the terminal's bounded metadata map. Nested shells restore

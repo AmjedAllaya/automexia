@@ -7,11 +7,14 @@
 // which is licensed under MIT license.
 
 use crate::context::ContextManager;
+use crate::renderer::agent_status::{self, Marker};
 use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
 use crate::renderer::tab_menu::{self, TabMenuLayout, TabMenuTarget};
 use crate::renderer::ui_theme::{
     color_u8 as theme_color_u8, draw_glass, glass_layers, over as opaque_over, UiTheme,
+    CAPTION_FONT_SIZE, CONTROL_RADIUS, LABEL_FONT_SIZE, POPOVER_RADIUS,
+    POPOVER_SHADOW_ALPHA,
 };
 use rio_backend::config::presentation::{
     WindowControlProfile, WindowControlSize, WindowControlSpacing, WindowControlStyle,
@@ -37,14 +40,14 @@ const PROFILE_TITLE_OFFSET_X: f32 = 18.0;
 const TAB_GAP: f32 = 7.0;
 #[cfg(test)]
 const TAB_INSET_Y: f32 = 5.0;
-const TAB_RADIUS: f32 = 9.0;
+const TAB_RADIUS: f32 = CONTROL_RADIUS;
 const TITLE_ELLIPSIS: char = '…';
 const DRAG_THRESHOLD: f32 = 4.0;
 const DRAG_ANIMATION_LENGTH: f32 = 0.15;
 const DRAG_MAX_DT: f32 = 0.05;
 const ISLAND_MARGIN_RIGHT: f32 = 8.0;
 
-const PICKER_INPUT_FONT_SIZE: f32 = 12.0;
+const PICKER_INPUT_FONT_SIZE: f32 = LABEL_FONT_SIZE;
 const PICKER_MAX_RENAME_BYTES: usize = 256;
 #[derive(Clone, Copy)]
 struct PickerRenderContext {
@@ -560,7 +563,7 @@ struct TabDrag {
     started: bool,
 }
 
-fn fit_title_to_width<'a>(
+pub(crate) fn fit_title_to_width<'a>(
     sugarloaf: &mut Sugarloaf,
     title: &'a str,
     max_width: f32,
@@ -795,6 +798,22 @@ fn island_rect(
 /// `window_width` is physical, as `render` receives it, while everything
 /// drawn is logical, the same conversion `tab_strip_layout` makes.
 #[inline]
+/// Where a tab's status marker sits: on the corner of its profile icon, or at
+/// the top of a tab too narrow to show one.
+fn tab_marker_center(
+    tab_x: f32,
+    tab_width: f32,
+    layout: &TabStripLayout,
+    header_height: f32,
+) -> [f32; 2] {
+    let x = if tab_width >= 42.0 {
+        tab_x + layout.tab_padding_x - 8.0 + layout.profile_icon_size
+    } else {
+        tab_x + tab_width / 2.0 + layout.profile_icon_size / 2.0
+    };
+    [x, (header_height - layout.profile_icon_size) / 2.0]
+}
+
 fn single_title_budget(window_width: f32, scale_factor: f32, left_margin: f32) -> f32 {
     ((window_width / scale_factor)
         - left_margin
@@ -1916,6 +1935,20 @@ impl Island {
                 );
             }
 
+            let marker = context_manager
+                .tab_program_status(tab_index)
+                .and_then(Marker::of);
+            if let Some(marker) = marker.filter(|_| !hidden_by_drag) {
+                agent_status::draw(
+                    sugarloaf,
+                    tab_marker_center(tab_x, tab_width, &layout, metrics.header_height),
+                    marker,
+                    theme,
+                    opaque_over(bg_color, fill),
+                    5,
+                );
+            }
+
             // Nothing is drawn behind a lone title.
             if single {
                 x_position += tab_width;
@@ -1938,6 +1971,11 @@ impl Island {
             let radius = appearance
                 .tab_radius
                 .map_or(radius, |v| v.get().min(iw / 2.0).min(ih / 2.0));
+            let outline = if marker == Some(Marker::Blocked) {
+                Some(Marker::Blocked.color(theme))
+            } else {
+                fills.outline
+            };
             draw_island(
                 sugarloaf,
                 ix,
@@ -1946,7 +1984,7 @@ impl Island {
                 ih,
                 radius,
                 fill,
-                fills.outline,
+                outline,
                 Some(bg_color),
                 2,
             );
@@ -2104,6 +2142,24 @@ impl Island {
                     false,
                     metrics.header_height / 2.0,
                     12,
+                );
+            }
+            if let Some(marker) = context_manager
+                .tab_program_status(drag_idx)
+                .and_then(Marker::of)
+            {
+                agent_status::draw(
+                    sugarloaf,
+                    tab_marker_center(
+                        floating_x,
+                        tab_width,
+                        &layout,
+                        metrics.header_height,
+                    ),
+                    marker,
+                    theme,
+                    opaque_over(bg_color, fill),
+                    13,
                 );
             }
 
@@ -2441,13 +2497,13 @@ impl Island {
         sugarloaf.begin_modal_layer();
         sugarloaf.rounded_rect(
             None,
-            bg_x + 5.0,
-            bg_y + 7.0,
+            bg_x,
+            bg_y + 4.0,
             bg_width,
             bg_height,
-            [0.0, 0.0, 0.0, 0.48],
+            theme.shadow(POPOVER_SHADOW_ALPHA),
             0.0,
-            10.0,
+            POPOVER_RADIUS,
             10,
         );
         sugarloaf.rounded_rect(
@@ -2456,9 +2512,9 @@ impl Island {
             bg_y,
             bg_width,
             bg_height,
-            theme.purple,
+            theme.border,
             0.0,
-            10.0,
+            POPOVER_RADIUS,
             10,
         );
         sugarloaf.rounded_rect(
@@ -2467,22 +2523,22 @@ impl Island {
             bg_y + 1.0,
             (bg_width - 2.0).max(1.0),
             (bg_height - 2.0).max(1.0),
-            theme.background,
+            theme.surface,
             0.0,
-            9.0,
+            POPOVER_RADIUS - 1.0,
             10,
         );
 
         let heading = DrawOpts {
-            font_size: 10.5,
-            color: theme_color_u8(theme.purple),
+            font_size: LABEL_FONT_SIZE,
+            color: theme_color_u8(theme.text),
             bold: true,
             ..DrawOpts::default()
         };
         let (heading_x, heading_y) = layout.heading();
         sugarloaf
             .text_mut()
-            .draw(heading_x, heading_y, "◇  TAB APPEARANCE", &heading);
+            .draw(heading_x, heading_y, "Tab color", &heading);
 
         draw_tab_color_chips(sugarloaf, &layout, theme, current);
 
@@ -2498,24 +2554,26 @@ impl Island {
             5.0,
             10,
         );
+        let row_text_y = more_y + (more_height - PICKER_INPUT_FONT_SIZE) / 2.0;
         let choose = DrawOpts {
-            font_size: 12.0,
+            font_size: PICKER_INPUT_FONT_SIZE,
             color: theme_color_u8(theme.text),
             bold: true,
             ..DrawOpts::default()
         };
         sugarloaf
             .text_mut()
-            .draw(content_x + 8.0, more_y + 3.0, "More colors…", &choose);
+            .draw(content_x + 8.0, row_text_y, "More colors…", &choose);
+        // The shortcut is a trailing hint, aligned to the row edge.
         let key = DrawOpts {
-            font_size: 12.0,
-            color: theme_color_u8(theme.accent),
+            font_size: PICKER_INPUT_FONT_SIZE,
+            color: theme_color_u8(theme.muted_text),
             ..DrawOpts::default()
         };
         let key_width = sugarloaf.text_mut().measure("F2", &key);
         sugarloaf.text_mut().draw(
             content_x + inner_width - 8.0 - key_width,
-            more_y + 3.0,
+            row_text_y,
             "F2",
             &key,
         );
@@ -2609,7 +2667,7 @@ impl Island {
         }
 
         let footer = DrawOpts {
-            font_size: 10.0,
+            font_size: CAPTION_FONT_SIZE,
             color: theme_color_u8(theme.muted_text),
             ..DrawOpts::default()
         };
@@ -2892,11 +2950,6 @@ fn draw_pane_local_tab_rails(
                 || profile_accent(&title, is_active),
                 |brand| brand.accent(is_active),
             );
-            let outline = if is_active {
-                theme.accent
-            } else {
-                theme.border
-            };
             let fill = if is_active {
                 appearance
                     .active_tab
@@ -2912,19 +2965,27 @@ fn draw_pane_local_tab_rails(
                 [tab.x, tab.y, tab.width, tab.height],
                 appearance
                     .tab_radius
-                    .map_or(7.0, |v| v.get().min(tab.height / 2.0)),
+                    .map_or(TAB_RADIUS, |v| v.get().min(tab.height / 2.0)),
                 crate::renderer::ui_theme::over(rail_fill, fill),
-                crate::renderer::ui_theme::over(
-                    rail_fill,
-                    [
-                        outline[0],
-                        outline[1],
-                        outline[2],
-                        if is_active { 0.65 } else { 0.5 },
-                    ],
-                ),
+                crate::renderer::ui_theme::over(rail_fill, theme.border),
                 22,
             );
+            if is_active && tab.width > 0.0 {
+                // The active tab is marked by a short accent rule, not a bright ring.
+                // Narrow tabs keep the rule, inset to their own width.
+                let inset = 12.0_f32.min(tab.width / 4.0);
+                sugarloaf.rounded_rect(
+                    None,
+                    tab.x + inset,
+                    tab.y + tab.height - 3.0,
+                    (tab.width - inset * 2.0).max(0.0),
+                    2.0,
+                    theme.accent,
+                    0.05,
+                    1.0,
+                    23,
+                );
+            }
 
             if tab.width >= 46.0 {
                 let icon = context
@@ -2943,6 +3004,19 @@ fn draw_pane_local_tab_rails(
                     tab.y + (tab.height - icon_size) * 0.5 - 1.0,
                     icon,
                     &icon_opts,
+                );
+            }
+            let marker = context
+                .and_then(|context| context.program_status.as_ref())
+                .and_then(Marker::of);
+            if let Some(marker) = marker {
+                agent_status::draw(
+                    sugarloaf,
+                    [tab.x + 10.0 + metrics.local_tab_icon_size, tab.y + 7.0],
+                    marker,
+                    theme,
+                    crate::renderer::ui_theme::over(rail_fill, fill),
+                    25,
                 );
             }
 
@@ -4182,7 +4256,8 @@ mod tests {
                         "caption controls must not paint decorative underline rails: {decorative_rails:#?}"
                     );
 
-                    let expected_ops = 16 + if maximized { 2 } else { 0 };
+                    // Three flat plates (two layers each) plus the four glyph strokes.
+                    let expected_ops = 10 + if maximized { 2 } else { 0 };
                     assert_eq!(
                         canvas.ops.len(),
                         expected_ops,
@@ -4194,7 +4269,7 @@ mod tests {
     }
 
     #[test]
-    fn glass_caption_reflections_are_inside_the_top_edge_in_every_state() {
+    fn caption_controls_are_flat_plates_in_every_state() {
         let theme = UiTheme::resolve([0.01, 0.04, 0.08, 1.0], [0.9; 4], [0.6; 4]);
         for hover in [None, Some(ChromeAction::CloseWindow)] {
             let mut canvas = RecordingWindowControlCanvas::default();
@@ -4234,16 +4309,7 @@ mod tests {
                     None
                 })
                 .collect();
-            assert_eq!(
-                highlights.len(),
-                3,
-                "each caption control has a subtle upper reflection"
-            );
-            for (index, (x, y, width)) in highlights.iter().enumerate() {
-                assert!(*x >= 100.0 + index as f32 * 42.0 + 5.0);
-                assert!(*x + *width < 100.0 + (index + 1) as f32 * 42.0);
-                assert!(*y >= 6.0 && *y <= 8.0, "no decorative underline");
-            }
+            assert!(highlights.is_empty(), "caption plates carry no reflection");
         }
     }
 
