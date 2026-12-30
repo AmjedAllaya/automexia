@@ -439,34 +439,73 @@ pub fn redact_prose(text: &str) -> String {
 }
 
 fn redact_words(command: &str, shell: bool) -> String {
-    let mut out = Vec::new();
-    let mut redact_next = false;
-    for word in command.split_whitespace() {
-        if redact_next {
-            redact_next = false;
-            out.push("[REDACTED]".to_owned());
-            continue;
+    let mut redactor = Redactor {
+        shell,
+        redact_next: false,
+    };
+    command
+        .split_whitespace()
+        .map(|word| redactor.word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Like [`redact`], but with the command's own spaces and line breaks, for a
+/// person who reads it before they approve it: two lines must not look like
+/// one command.
+pub fn redact_keeping_layout(command: &str) -> String {
+    let mut redactor = Redactor {
+        shell: true,
+        redact_next: false,
+    };
+    let mut out = String::with_capacity(command.len());
+    let mut rest = command;
+    while let Some(first) = rest.chars().next() {
+        let space = first.is_whitespace();
+        let end = rest
+            .find(|character: char| character.is_whitespace() != space)
+            .unwrap_or(rest.len());
+        let (run, next) = rest.split_at(end);
+        if space {
+            out.push_str(run);
+        } else {
+            out.push_str(&redactor.word(run));
+        }
+        rest = next;
+    }
+    out
+}
+
+/// Redaction of one word after another: a flag can make the next word secret.
+struct Redactor {
+    shell: bool,
+    redact_next: bool,
+}
+
+impl Redactor {
+    fn word(&mut self, word: &str) -> String {
+        // A backslash that continues the line is not the value of a flag.
+        if word == "\\" {
+            return word.to_owned();
+        }
+        if self.redact_next {
+            self.redact_next = false;
+            return "[REDACTED]".to_owned();
         }
         let lower = word.to_ascii_lowercase();
         if let Some((name, _)) = word.split_once('=') {
             if secret_name(name) {
-                out.push(format!("{name}=[REDACTED]"));
-                continue;
+                return format!("{name}=[REDACTED]");
             }
         }
-        if shell && word.starts_with('-') && secret_name(word) {
-            redact_next = true;
-            out.push(word.to_owned());
-            continue;
+        if (self.shell && word.starts_with('-') && secret_name(word))
+            || (self.shell && (lower == "bearer" || lower == "basic"))
+        {
+            self.redact_next = true;
+            return word.to_owned();
         }
-        if shell && (lower == "bearer" || lower == "basic") {
-            redact_next = true;
-            out.push(word.to_owned());
-            continue;
-        }
-        out.push(redact_url_credentials(word));
+        redact_url_credentials(word)
     }
-    out.join(" ")
 }
 
 fn secret_name(name: &str) -> bool {
@@ -595,6 +634,21 @@ mod tests {
         let analysis = analyze(&many);
         assert!(analysis.segments.len() <= MAX_SEGMENTS);
         assert!(analysis.has_complex_segment());
+    }
+
+    #[test]
+    fn redaction_that_keeps_the_layout_hides_the_same_words() {
+        let command = "cd build\n  curl -H 'Authorization: Bearer abc' \\\n    --token \\\n    s3cret https://me:pw@example.test/x";
+        let shown = redact_keeping_layout(command);
+        assert_eq!(
+            shown,
+            "cd build\n  curl -H 'Authorization: Bearer [REDACTED] \\\n    --token \\\n    [REDACTED] https://[REDACTED]@example.test/x"
+        );
+        assert_eq!(
+            redact(command),
+            shown.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        assert_eq!(redact_keeping_layout(""), "");
     }
 
     #[test]

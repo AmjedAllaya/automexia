@@ -12,6 +12,7 @@ mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod decision_card;
 mod file_link;
 mod git_screen;
 mod grid_lifecycle;
@@ -2208,6 +2209,9 @@ impl Screen<'_> {
         if self.handle_wsl_setup_key(key) {
             return;
         }
+        if self.handle_decision_card_key(key) {
+            return;
+        }
         if self.handle_paste_preview_key(key) {
             return;
         }
@@ -3104,6 +3108,7 @@ impl Screen<'_> {
                     Act::OpenSshPicker => self.open_ssh_picker(),
                     Act::OpenGitScreen => self.open_git_screen(),
                     Act::OpenReviews => self.open_reviews(),
+                    Act::ReviewApproval => self.focus_decision_card(),
                     Act::ViewTableOutput => {
                         if !key.repeat {
                             self.open_table_view(true);
@@ -6576,6 +6581,7 @@ impl Screen<'_> {
             PaletteAction::OpenSshPicker => self.open_ssh_picker(),
             PaletteAction::OpenGitScreen => self.open_git_screen(),
             PaletteAction::OpenReviews => self.open_reviews(),
+            PaletteAction::ReviewApproval => self.focus_decision_card(),
             PaletteAction::OpenConnections => {
                 self.open_connection_hub();
             }
@@ -7052,6 +7058,7 @@ impl Screen<'_> {
                 .renderable_content
                 .command_rows
                 .pending_scroll();
+        self.renderer.decision_cards_covered = !self.decision_cards_usable();
         let (window_update, any_panel_dirty) = self
             .renderer
             .run(&mut self.sugarloaf, &mut self.context_manager);

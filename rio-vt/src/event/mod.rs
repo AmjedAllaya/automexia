@@ -393,6 +393,15 @@ pub enum RioEvent {
     #[cfg(any(windows, test))]
     WslShutdown,
     ExtensionInventoryChanged,
+    /// The questions extensions ask changed. Carries nothing: the application
+    /// reads them from its worker.
+    DecisionsChanged,
+    /// The person answered a question shown in this window.
+    DecisionAnswered {
+        provider: usize,
+        card: u64,
+        allow: bool,
+    },
     PreferencesWritten,
     Scroll(Scroll),
     ToggleFullScreen,
@@ -648,6 +657,10 @@ impl Debug for RioEvent {
             RioEvent::Noop => write!(f, "Noop"),
             RioEvent::Copy(_) => write!(f, "Copy"),
             RioEvent::Paste => write!(f, "Paste"),
+            RioEvent::DecisionsChanged => write!(f, "DecisionsChanged"),
+            RioEvent::DecisionAnswered { allow, .. } => {
+                write!(f, "DecisionAnswered(allow: {allow})")
+            }
             RioEvent::ClipboardPictureSaved => write!(f, "ClipboardPictureSaved"),
             RioEvent::UpdateFontSize(action) => write!(f, "UpdateFontSize({action:?})"),
             RioEvent::UpdateGraphics { route_id, .. } => {
