@@ -13162,9 +13162,9 @@
         "theme": "arctic-day",
         "width": 1440
       },
-      "image_sha256": "cc66a9bd5c90e7a62f1507e50cc9792c76b9cb248868baa907c5bd9c92cc7051",
+      "image_sha256": "43a99e204f44f643fd5f4ed98602b44599bf1494f49a072d7bcbb390991be166",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-175": {
@@ -13432,9 +13432,9 @@
         "theme": "arctic-glass",
         "width": 1440
       },
-      "image_sha256": "709b8d9784828cafda46096ae8596f1f4bbc8e29ba48a4c6debf20529fb03ce1",
+      "image_sha256": "968ff00677bfbe09c2601dc7d41d7e98c1066153fed1e26bf05c31fdb034ba92",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-175": {
@@ -13702,9 +13702,9 @@
         "theme": "aurora-night",
         "width": 1440
       },
-      "image_sha256": "53d47537b9f3261bfce21a5e853f06d90762f225abe9714865bc26bf87f28025",
+      "image_sha256": "b5e8c4f1ad0a15951803f2928daed8df12fa23ac67d01b8c8eb6abcd14501f03",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-175": {
@@ -13972,9 +13972,9 @@
         "theme": "catppuccin-latte",
         "width": 1440
       },
-      "image_sha256": "c6fda4cbe943129c6de69ae0144cae8f4442b7e4222a7ff598fd7b96d646021f",
+      "image_sha256": "2414e87b9e7909d0cb3006e3f6d8353994666d4d08db68947750ca169ef28af5",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-175": {
@@ -14242,9 +14242,9 @@
         "theme": "catppuccin-mocha",
         "width": 1440
       },
-      "image_sha256": "bf68a127d3bf5239c77b5682f44a7b953a04bf04086598f8fd680ed0634fd765",
+      "image_sha256": "c7da06a87ae4cd3b813d3df3df7e82cb287836107fe2898dfa81f89175e14405",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-175": {
@@ -14512,9 +14512,9 @@
         "theme": "forest-operator",
         "width": 1440
       },
-      "image_sha256": "18dd9c3d2fc064e4daddcd4366a4551998f0304d33d00b3fe69c341f9931171a",
+      "image_sha256": "e8c5a546707a27743f3df6d20dad56eedc1b9b9594a938c41267dbe2bec3388b",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-175": {
@@ -14782,9 +14782,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "a664f518cc13170cf31b130ea1892709c43a62b184b24a7146cfd3d3297edb5b",
+      "image_sha256": "0f00838c68c6b32a951d0d56565312d3119e664905a5d843054d4dcad125d0eb",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-175": {
@@ -15052,9 +15052,9 @@
         "theme": "solar-dusk",
         "width": 1440
       },
-      "image_sha256": "0bd80de2fca4165c2905f2553c489a8cde1be892c5bd7a3d952ef7049ecff2bf",
+      "image_sha256": "91a7088fd827b1c967d12a6bda9de7ac1efc708d19383dfe92a423b47f47c932",
       "schema": 1,
-      "source_commit": "332f1ebb02765ff5a2e298782a1d0b903fe29da2",
+      "source_commit": "5a23a28a696c79390ffff28e7ea73dc1309e8d49",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-175": {
