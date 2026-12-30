@@ -158,6 +158,14 @@ resize cannot join the new prompt onto output that did not end in a newline (for
 example after zsh's `PROMPT_SP` padding). `OSC 133;P` leaves wraps unchanged,
 because shells use it to repaint rows of a prompt that is already on screen.
 
+### Windows PowerShell profiles
+
+The Windows installer and uninstaller add and remove one marked block in the
+PowerShell profile files. They keep each file's encoding and permissions. A
+profile that only inherits permissions from its folder still only inherits them
+afterwards, and rules of its own stay. A profile with exactly one copy of every
+inherited rule, which earlier versions left behind, inherits them again.
+
 ### Native command completion
 
 PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
