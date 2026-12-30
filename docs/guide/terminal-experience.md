@@ -22,6 +22,44 @@ not alter unrelated sessions.
 Fresh splits use ordinary defaults. Clones copy only documented launch context
 and still create an independent PTY.
 
+## Program and agent status
+
+A program in a pane can say that it is working, waiting for you, finished or
+failed, and Automexia shows it, so you do not have to visit every tab to find
+the one that needs you. Claude Code 2.1.295 and later does this by itself, with
+nothing to set up, and so does any other program that uses the program status
+protocol (OSC 7501).
+
+| Marker | Meaning |
+|---|---|
+| `!` in a filled circle, with a coloured tab outline | The program waits for you: a permission, a question or a sign-in |
+| Ring | The program is working |
+| Check mark | It finished and you have not looked yet |
+| Cross | It failed and you have not looked yet |
+
+A tab shows the most pressing status of all its panes and local tabs: waiting,
+then failed, then working, then finished. Each local tab has its own marker.
+In the current tab, a pane that waits, finished or failed also gets a badge at
+its top right that says so in words, such as `claude-code needs permission`; a
+working pane gets the ring only.
+
+Finished and failed markers go away once you focus the pane. Working and waiting
+markers go away when the program says so, when its pane's process ends, or, with
+shell integration, at the next prompt, so an interrupted or crashed program does
+not look busy forever. A full terminal reset clears them all.
+
+Inside `tmux` and similar multiplexers, the program talks to the multiplexer, so
+markers appear only if that multiplexer passes the protocol on. What a program
+sends is treated as untrusted text: it is size limited, stripped of characters
+that could hide or reorder it, and not written to disk. None of this needs the
+[agent workspace](../user-guide/agent-workspace.md).
+
+To see it, run this in a POSIX shell or fish and watch the tab for 20 seconds:
+
+```sh
+printf '\033]7501;state=blocked:kind=permission:app=demo\033\\'; sleep 20
+```
+
 ## Search and command navigation
 
 Pane search and visible-workspace search share one bounded, cancellable surface.
