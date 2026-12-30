@@ -262,7 +262,7 @@ __automexia_publish_static_metadata() {
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=YmFzaA==\a'
   # Who draws the prompt. The empty value clears an outer shell's answer.
-  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_prompt_style='
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=semantic_prompt_style='
   __automexia_identity_frame+=${__automexia_keep_prompt:+b3du}$'\a'
 }
 __automexia_publish_static_metadata

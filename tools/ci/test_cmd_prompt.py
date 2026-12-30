@@ -28,7 +28,7 @@ class CmdPromptTests(unittest.TestCase):
         self.assertEqual(output.count(marked), 3, output)
         self.assertEqual(output.count(b"\x1b]133;B\x1b\\"), 3, output)
         self.assertNotIn(b"133;P;k=c", output)
-        self.assertIn(b"SetUserVar=automexia_prompt_style=b3du", output)
+        self.assertIn(b"SetUserVar=semantic_prompt_style=b3du", output)
         self.assertIn(b"]7;file:///", output)
 
     def test_a_very_long_kept_prompt_is_left_exactly_as_it_is(self):

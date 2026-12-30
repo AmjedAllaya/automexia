@@ -747,7 +747,7 @@ fn command_actions_result_id_reuse_retires_old_generation() {
 /// A prompt the person kept, as Starship draws it: a blank row, their status
 /// row, then the input row. Only its first row carries `A`.
 fn kept_prompt(t: &mut Crosswords<VoidListener>, aid: u32) {
-    let style = "\x1b]1337;SetUserVar=automexia_prompt_style=b3du\x07";
+    let style = "\x1b]1337;SetUserVar=semantic_prompt_style=b3du\x07";
     let status = "project on main";
     feed(
         t,
@@ -788,4 +788,25 @@ fn a_screen_clear_never_brings_back_a_kept_prompt() {
     let handle = t.last_command_handle().unwrap();
     assert_eq!(t.command_text(handle).unwrap(), "echo after");
     assert_eq!(t.command_output(handle).unwrap(), "after");
+}
+
+#[test]
+fn a_command_runs_from_its_start_mark_until_the_next_prompt() {
+    let mut t = terminal();
+    assert!(!t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
+    feed(&mut t, "sleep 60\r\n\x1b]133;C\x07");
+    assert!(t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;D;0\x07");
+    assert!(!t.command_running());
+
+    // A shell that replaced itself never ends the command; the next prompt does.
+    feed(
+        &mut t,
+        "\x1b]133;A;aid=2\x07> \x1b]133;B\x07exec sh\r\n\x1b]133;C\x07",
+    );
+    assert!(t.command_running());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
 }

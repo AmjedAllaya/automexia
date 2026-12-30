@@ -312,7 +312,7 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         Publish-AutomexiaLocationHints
         Publish-AutomexiaSelectorHints
         # Who draws the prompt. The empty value clears an outer shell's answer.
-        [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_prompt_style=$script:AutomexiaPromptStyle$script:AutomexiaBel")
+        [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=semantic_prompt_style=$script:AutomexiaPromptStyle$script:AutomexiaBel")
         [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_shell=MQ==$script:AutomexiaBel")
         [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_env_pending=MA==$script:AutomexiaBel")
     }

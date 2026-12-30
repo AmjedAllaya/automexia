@@ -284,7 +284,7 @@ $expectedFailed = [regex]::Escape("$esc]133;A;aid=1$($bel)OWN[False]> $esc]133;B
 $expectedSucceeded = [regex]::Escape("$esc]133;A;aid=2$($bel)OWN[True]> $esc]133;B")
 if ($failed -notmatch "^$expectedFailed") { throw "kept prompt after a failure: $failed" }
 if ($succeeded -notmatch "^$expectedSucceeded") { throw "kept prompt after success: $succeeded" }
-if (-not $captured.ToString().Contains("SetUserVar=automexia_prompt_style=b3du$bel")) {
+if (-not $captured.ToString().Contains("SetUserVar=semantic_prompt_style=b3du$bel")) {
     throw 'the kept prompt was not reported to the terminal'
 }
 '@ | Set-Content -LiteralPath $keptPromptScript -Encoding UTF8

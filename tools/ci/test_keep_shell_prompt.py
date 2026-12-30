@@ -18,8 +18,8 @@ from test_prompt_width import POSIX, ROOT, Session
 START = b"\x1b]133;A;aid="
 INPUT = b"\x1b]133;B\x07"
 OUTPUT = b"\x1b]133;C\x07"
-OWN_STYLE = b"SetUserVar=automexia_prompt_style=b3du\x07"
-DEFAULT_STYLE = b"SetUserVar=automexia_prompt_style=\x07"
+OWN_STYLE = b"SetUserVar=semantic_prompt_style=b3du\x07"
+DEFAULT_STYLE = b"SetUserVar=semantic_prompt_style=\x07"
 GLYPH = "\u03bb".encode("utf-8")
 
 

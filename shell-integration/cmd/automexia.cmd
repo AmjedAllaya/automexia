@@ -72,7 +72,7 @@ set PROMPT | findstr /L /C:"automexia_" >nul 2>nul
 if errorlevel 1 set "AUTOMEXIA_CMD_USER_PROMPT=%PROMPT%"
 :automexia_cmd_saved_prompt
 if not defined AUTOMEXIA_CMD_USER_PROMPT set "AUTOMEXIA_CMD_USER_PROMPT=$P$G"
-<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=automexia_prompt_style=b3du%AUTOMEXIA_ESC%\"
+<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=semantic_prompt_style=b3du%AUTOMEXIA_ESC%\"
 rem A PROMPT this long would not fit beside the marks within CMD's limit, so it
 rem is left exactly as it is.
 set "AUTOMEXIA_CMD_LONG_PROMPT=%AUTOMEXIA_CMD_USER_PROMPT:~80,1%"
@@ -82,7 +82,7 @@ set "PROMPT=%AUTOMEXIA_CMD_IDENTITY%%AUTOMEXIA_CMD_DONE%$E]2;CMD - $P$E\$E]7;fil
 goto :automexia_cmd_prompt_ready
 
 :automexia_cmd_prompt
-<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=automexia_prompt_style=%AUTOMEXIA_ESC%\"
+<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=semantic_prompt_style=%AUTOMEXIA_ESC%\"
 rem CMD expands $P every time it paints a prompt, so OSC 7, the window title,
 rem and the complete semantic path update immediately after every `cd`. The
 rem first blank row and path row are terminal-owned; CMD owns only lambda/input.
