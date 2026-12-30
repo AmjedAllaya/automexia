@@ -92,6 +92,7 @@ macro_rules! general_preferences {
 general_preferences! {
     booleans {
         copy_on_select => copy_on_select;
+        paste_images => paste_images;
         program_clipboard_write => program_clipboard_write;
         confirm_before_quit => confirm_before_quit;
         confirm_before_close => confirm_before_close;

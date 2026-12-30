@@ -1955,6 +1955,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 self.finish_shortcut_writes();
                 self.report_preference_write_failure();
             }
+            RioEventType::Rio(RioEvent::ClipboardPictureSaved) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    route.window.screen.finish_picture_paste();
+                    route.request_redraw();
+                }
+            }
             RioEventType::Rio(RioEvent::ToggleAppearanceTheme) => {
                 use rio_backend::config::theme::AppearanceTheme;
                 let current = self

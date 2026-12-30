@@ -18,6 +18,7 @@ mod grid_lifecycle;
 pub mod hint;
 mod ime;
 mod paste_preview;
+mod picture_paste;
 mod settings;
 pub(crate) mod suggestions;
 pub mod touch;
@@ -1001,6 +1002,12 @@ pub struct Screen<'screen> {
     /// The cell a color pick waits to read from the next drawn frame.
     pub(crate) pending_cell_pick: Option<crate::layout::CellPick>,
     paste_preview: Option<paste_preview::PastePreview>,
+    /// The clipboard picture being saved, and the pane that asked for it.
+    picture_paste: Option<picture_paste::PendingPicturePaste>,
+    /// Set while a performable binding runs where only the worker can tell
+    /// whether the clipboard holds a picture. Its key is passed on when there
+    /// is no text, so no picture may arrive later as well.
+    paste_text_only: bool,
     #[cfg(windows)]
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
     profile_base_config: rio_backend::config::Config,
@@ -1294,6 +1301,8 @@ impl Screen<'_> {
             color_preview: None,
             pending_cell_pick: None,
             paste_preview: None,
+            picture_paste: None,
+            paste_text_only: false,
             #[cfg(windows)]
             wsl_setup: None,
             profile_base_config: config.clone(),
@@ -6307,6 +6316,9 @@ impl Screen<'_> {
         if self.search_active() {
             self.paste(&content, true);
             return !content.is_empty();
+        }
+        if content.is_empty() && source == ClipboardType::Clipboard {
+            return self.paste_clipboard_picture(target, destination);
         }
         let Some(paste) = crate::event::PasteRequest::from_clipboard(content) else {
             self.report_paste_rejected();

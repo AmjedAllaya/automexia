@@ -326,6 +326,9 @@ pub struct Config {
     pub confirm_before_close: bool,
     #[serde(default = "bool::default", rename = "copy-on-select")]
     pub copy_on_select: bool,
+    /// Pasting a clipboard picture saves it on this computer and pastes its path.
+    #[serde(default = "default_bool_true", rename = "paste-images")]
+    pub paste_images: bool,
     /// Whether programs may replace the clipboard with OSC 52. Never a read.
     #[serde(default = "bool::default", rename = "program-clipboard-write")]
     pub program_clipboard_write: bool,
@@ -970,6 +973,7 @@ impl Default for Config {
             confirm_before_quit: true,
             confirm_before_close: true,
             copy_on_select: false,
+            paste_images: true,
             program_clipboard_write: false,
             hide_cursor_when_typing: false,
             draw_bold_text_with_light_colors: false,

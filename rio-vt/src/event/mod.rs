@@ -362,6 +362,9 @@ pub enum RioEvent {
         cp: u32,
     },
     Paste,
+    /// A worker finished saving the clipboard picture a pane asked to paste.
+    /// Carries nothing: the window holds the result.
+    ClipboardPictureSaved,
     Copy(String),
     UpdateFontSize(FontSizeRequest),
     /// Notification only: the application retains the bounded edit request.
@@ -645,6 +648,7 @@ impl Debug for RioEvent {
             RioEvent::Noop => write!(f, "Noop"),
             RioEvent::Copy(_) => write!(f, "Copy"),
             RioEvent::Paste => write!(f, "Paste"),
+            RioEvent::ClipboardPictureSaved => write!(f, "ClipboardPictureSaved"),
             RioEvent::UpdateFontSize(action) => write!(f, "UpdateFontSize({action:?})"),
             RioEvent::UpdateGraphics { route_id, .. } => {
                 write!(f, "UpdateGraphics({route_id})")
