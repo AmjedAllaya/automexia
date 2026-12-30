@@ -2,6 +2,7 @@
 // which is licensed under Apache 2.0 license.
 
 use crate::event;
+use std::borrow::Cow;
 use std::cmp::max;
 use std::error::Error;
 use std::mem;
@@ -24,6 +25,18 @@ const BRACKET_PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('
 
 pub type Match = RangeInclusive<Pos>;
 
+/// How a search query is read. The default is a regular expression that
+/// ignores case until the query has an uppercase letter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Look for the query as written instead of as a regular expression.
+    pub plain_text: bool,
+    /// Always tell uppercase and lowercase apart.
+    pub match_case: bool,
+    /// Skip matches that are only part of a longer word.
+    pub whole_word: bool,
+}
+
 /// Crosswordsinal regex search state.
 #[derive(Clone, Debug)]
 pub struct RegexSearch {
@@ -31,17 +44,33 @@ pub struct RegexSearch {
     left_rdfa: LazyDfa,
     right_rdfa: LazyDfa,
     right_fdfa: LazyDfa,
+    whole_word: bool,
 }
 
 impl RegexSearch {
     /// Build the forward and backward search DFAs.
     pub fn new(search: &str) -> Result<RegexSearch, Box<BuildError>> {
+        Self::with_options(search, SearchOptions::default())
+    }
+
+    /// Build the search DFAs for a query read according to `options`.
+    pub fn with_options(
+        search: &str,
+        options: SearchOptions,
+    ) -> Result<RegexSearch, Box<BuildError>> {
         // Setup configs for both DFA directions.
         //
         // Bounds are based on Regex's meta engine:
         // https://github.com/rust-lang/regex/blob/061ee815ef2c44101dba7b0b124600fcb03c1912/regex-automata/src/meta/wrappers.rs#L581-L599
         let has_uppercase = search.chars().any(|c| c.is_uppercase());
-        let syntax_config = SyntaxConfig::new().case_insensitive(!has_uppercase);
+        let syntax_config =
+            SyntaxConfig::new().case_insensitive(!(options.match_case || has_uppercase));
+        let pattern = if options.plain_text {
+            Cow::Owned(regex::escape(search))
+        } else {
+            Cow::Borrowed(search)
+        };
+        let search = pattern.as_ref();
         let config = Config::new()
             .minimum_cache_clear_count(Some(3))
             .minimum_bytes_per_state(Some(10));
@@ -90,8 +119,14 @@ impl RegexSearch {
             left_rdfa,
             right_fdfa,
             right_rdfa,
+            whole_word: options.whole_word,
         })
     }
+}
+
+/// Characters that belong to a word for whole-word search.
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
 /// Runtime-evaluated DFA.
@@ -254,14 +289,21 @@ impl<T: event::EventListener> Crosswords<T> {
     pub fn regex_search_left(
         &self,
         regex: &mut RegexSearch,
-        start: Pos,
+        mut start: Pos,
         end: Pos,
-    ) -> Option<Match> where {
-        // Find start and end of match.
-        let match_start = self.regex_search(start, end, &mut regex.left_fdfa)?;
-        let match_end = self.regex_search(match_start, start, &mut regex.left_rdfa)?;
+    ) -> Option<Match> {
+        loop {
+            // Find start and end of match.
+            let match_start = self.regex_search(start, end, &mut regex.left_fdfa)?;
+            let match_end =
+                self.regex_search(match_start, start, &mut regex.left_rdfa)?;
+            let found = match_start..=match_end;
 
-        Some(match_start..=match_end)
+            if !regex.whole_word || self.is_whole_word(&found) {
+                return Some(found);
+            }
+            start = self.previous_word_end(match_end, end)?;
+        }
     }
 
     /// Find the next regex match to the right of the origin point.
@@ -270,14 +312,125 @@ impl<T: event::EventListener> Crosswords<T> {
     pub fn regex_search_right(
         &self,
         regex: &mut RegexSearch,
-        start: Pos,
+        mut start: Pos,
         end: Pos,
     ) -> Option<Match> {
-        // Find start and end of match.
-        let match_end = self.regex_search(start, end, &mut regex.right_fdfa)?;
-        let match_start = self.regex_search(match_end, start, &mut regex.right_rdfa)?;
+        loop {
+            // Find start and end of match.
+            let match_end = self.regex_search(start, end, &mut regex.right_fdfa)?;
+            let match_start =
+                self.regex_search(match_end, start, &mut regex.right_rdfa)?;
+            let found = match_start..=match_end;
 
-        Some(match_start..=match_end)
+            if !regex.whole_word || self.is_whole_word(&found) {
+                return Some(found);
+            }
+            start = self.next_word_start(match_start, end)?;
+        }
+    }
+
+    /// Whether neither edge of a match cuts a word in two. An edge that is not
+    /// itself a word character, such as the dash of `-v`, cannot cut one.
+    fn is_whole_word(&self, found: &Match) -> bool {
+        !self.joins_word_before(*found.start()) && !self.joins_word_after(*found.end())
+    }
+
+    fn joins_word_before(&self, point: Pos) -> bool {
+        is_word_char(self.glyph_at(point))
+            && self.glyph_before(point).is_some_and(is_word_char)
+    }
+
+    fn joins_word_after(&self, point: Pos) -> bool {
+        is_word_char(self.glyph_at(point))
+            && self.glyph_after(point).is_some_and(is_word_char)
+    }
+
+    /// Cells that hold no character of their own.
+    fn is_search_filler(&self, point: Pos) -> bool {
+        let square = &self.grid[point.row][point.col];
+        matches!(square.wide(), Wide::Spacer | Wide::LeadingSpacer)
+            || square.contains_cell_flag(CellFlags::REFLOW_PADDING)
+    }
+
+    /// The character shown at a cell, including from a wide character's spacer.
+    fn glyph_at(&self, point: Pos) -> char {
+        let square = &self.grid[point.row][point.col];
+        if matches!(square.wide(), Wide::Spacer) && point.col > Column(0) {
+            self.grid[point.row][point.col - 1].c()
+        } else {
+            square.c()
+        }
+    }
+
+    /// The character before a cell on the same logical line.
+    fn glyph_before(&self, mut point: Pos) -> Option<char> {
+        loop {
+            if point.col > Column(0) {
+                point.col -= 1;
+            } else {
+                if point.row <= self.grid.topmost_line() {
+                    return None;
+                }
+                point.row -= 1;
+                point.col = self.grid.last_column();
+                if !self.grid[point.row][point.col].wrapline() {
+                    return None;
+                }
+            }
+            if !self.is_search_filler(point) {
+                return Some(self.grid[point.row][point.col].c());
+            }
+        }
+    }
+
+    /// The character after a cell on the same logical line.
+    fn glyph_after(&self, mut point: Pos) -> Option<char> {
+        loop {
+            if point.col < self.grid.last_column() {
+                point.col += 1;
+            } else {
+                if !self.grid[point.row][point.col].wrapline()
+                    || point.row >= self.grid.bottommost_line()
+                {
+                    return None;
+                }
+                point.row += 1;
+                point.col = Column(0);
+            }
+            if !self.is_search_filler(point) {
+                return Some(self.grid[point.row][point.col].c());
+            }
+        }
+    }
+
+    /// The next cell after `point`, up to `end`, where a whole word could
+    /// start. Skipping the rest of a word keeps a long one linear to search.
+    fn next_word_start(&self, mut point: Pos, end: Pos) -> Option<Pos> {
+        while point != end {
+            point = point.add(self, Boundary::None, 1);
+            if !self.is_search_filler(point) && !self.joins_word_before(point) {
+                return Some(point);
+            }
+        }
+        None
+    }
+
+    /// The closest cell before `point`, back to `end`, where a whole word
+    /// could end.
+    fn previous_word_end(&self, mut point: Pos, end: Pos) -> Option<Pos> {
+        // A wide character takes two cells. A match that ends in its second one
+        // would be found again from its first, so step past the whole character.
+        if point != end && matches!(self.grid[point.row][point.col].wide(), Wide::Spacer)
+        {
+            point = point.sub(self, Boundary::None, 1);
+        }
+        while point != end {
+            point = point.sub(self, Boundary::None, 1);
+            if !self.joins_word_after(point) {
+                return Some(point);
+            }
+        }
+        None
     }
 
     /// Find the next regex match.
@@ -1395,6 +1548,124 @@ mod tests {
         assert_eq!(
             term.regex_search_left(&mut regex, start, end),
             Some(match_start..=match_end)
+        );
+    }
+
+    /// Columns where matches start on the first row, scanning rightwards.
+    fn starts(content: &str, query: &str, options: SearchOptions) -> Vec<usize> {
+        let term = mock_term(content);
+        let mut regex = RegexSearch::with_options(query, options).unwrap();
+        let start = Pos::new(Line(0), Column(0));
+        let end = Pos::new(term.grid.bottommost_line(), term.grid.last_column());
+        RegexIter::new(start, end, Direction::Right, &term, &mut regex)
+            .map(|found| found.start().col.0)
+            .collect()
+    }
+
+    /// The match closest to the end of the content, scanning leftwards.
+    fn last_start(content: &str, query: &str, options: SearchOptions) -> Option<Pos> {
+        let term = mock_term(content);
+        let mut regex = RegexSearch::with_options(query, options).unwrap();
+        let start = Pos::new(term.grid.bottommost_line(), term.grid.last_column());
+        let end = Pos::new(Line(0), Column(0));
+        term.regex_search_left(&mut regex, start, end)
+            .map(|found| *found.start())
+    }
+
+    const PLAIN: SearchOptions = SearchOptions {
+        plain_text: true,
+        match_case: false,
+        whole_word: false,
+    };
+    const CASE: SearchOptions = SearchOptions {
+        plain_text: false,
+        match_case: true,
+        whole_word: false,
+    };
+    const WORD: SearchOptions = SearchOptions {
+        plain_text: false,
+        match_case: false,
+        whole_word: true,
+    };
+
+    #[test]
+    fn plain_text_reads_the_query_as_written() {
+        assert_eq!(starts("axb a.b", "a.b", SearchOptions::default()), [0, 4]);
+        assert_eq!(starts("axb a.b", "a.b", PLAIN), [4]);
+        // Text that is not a valid expression is still searchable.
+        assert!(RegexSearch::new("f(x[").is_err());
+        assert_eq!(starts("f(x[ fx", "f(x[", PLAIN), [0]);
+        // Plain text keeps smart case.
+        assert_eq!(starts("A.B a.b", "a.b", PLAIN), [0, 4]);
+        assert_eq!(starts("A.B a.b", "A.B", PLAIN), [0]);
+    }
+
+    #[test]
+    fn match_case_replaces_smart_case() {
+        assert_eq!(starts("Rio rio", "rio", SearchOptions::default()), [0, 4]);
+        assert_eq!(starts("Rio rio", "rio", CASE), [4]);
+        assert_eq!(starts("Rio rio", "Rio", CASE), [0]);
+        assert_eq!(last_start("rio Rio", "rio", CASE), Some(Pos::default()));
+    }
+
+    #[test]
+    fn whole_word_skips_matches_inside_longer_words() {
+        let content = "xfoo foo_ foo, (foo) foox";
+        assert_eq!(starts(content, "foo", WORD), [10, 16]);
+        assert_eq!(
+            last_start(content, "foo", WORD),
+            Some(Pos::new(Line(0), Column(16)))
+        );
+        assert!(starts("xfoo foox", "foo", WORD).is_empty());
+        assert_eq!(last_start("xfoo foox", "foo", WORD), None);
+        // A letter outside ASCII continues a word too.
+        assert_eq!(starts("caf\u{e9} caf", "caf", WORD), [5]);
+    }
+
+    #[test]
+    fn whole_word_judges_only_edges_that_can_cut_a_word() {
+        // The dash is not a word character, so only the `v` edge matters.
+        assert_eq!(starts("x-v -v -vv", "-v", WORD), [1, 4]);
+        assert_eq!(starts("a.b.c", ".b.", WORD), [1]);
+    }
+
+    #[test]
+    fn whole_word_follows_soft_wraps_but_not_line_breaks() {
+        // The word runs on into the next row.
+        assert!(starts("abc foo\nbar", "foo", WORD).is_empty());
+        assert_eq!(starts("abc foo\r\nbar", "foo", WORD), [4]);
+        // And back into the previous one.
+        assert_eq!(last_start("abcdfoo\nbar", "bar", WORD), None);
+        assert_eq!(
+            last_start("abcdfoo\r\nbar", "bar", WORD),
+            Some(Pos::new(Line(1), Column(0)))
+        );
+    }
+
+    #[test]
+    fn whole_word_reads_wide_characters() {
+        let content = "\u{65e5}\u{672c}\u{8a9e} \u{65e5}\u{672c} a\u{65e5}";
+        assert_eq!(starts(content, "\u{65e5}\u{672c}", WORD), [7]);
+        assert_eq!(
+            last_start(content, "\u{65e5}\u{672c}", WORD),
+            Some(Pos::new(Line(0), Column(7)))
+        );
+        // A search backwards moves past a wide character that ends a longer
+        // word instead of finding it again for ever.
+        assert_eq!(last_start("\u{672c}\u{65e5} x", "\u{65e5}", WORD), None);
+        assert_eq!(
+            last_start("\u{65e5} \u{672c}\u{65e5}", "\u{65e5}", WORD),
+            Some(Pos::default())
+        );
+    }
+
+    #[test]
+    fn whole_word_passes_a_long_word_once() {
+        let content = format!("{} aa", "a".repeat(20_000));
+        assert_eq!(starts(&content, "a{2}", WORD), [20_001]);
+        assert_eq!(
+            last_start(&format!("aa {}", "a".repeat(20_000)), "a{2}", WORD),
+            Some(Pos::default())
         );
     }
 

@@ -236,11 +236,15 @@ The `PANE` / `ALL PANES` label, themed icon, hint text, and colored close button
 identify the scope and controls without relying on color alone. Clicks inside
 the search surface cannot activate controls behind it.
 
+The `Aa`, `ab` and `.*` buttons beside the query turn on match case, whole word
+and regular expression. See [search shortcuts](shortcuts.md#search-and-scrollback).
+
 Inside search mode:
 
 | Key | Result |
 |---|---|
 | `Enter` / `Shift+Enter` | Next / previous result |
+| `Alt+C` / `Alt+W` / `Alt+R` (macOS `Cmd+Option+C` / `W` / `R`) | Match case / whole word / regular expression |
 | `Esc` or `Ctrl+C` | Cancel search |
 | `Ctrl+U` | Clear query |
 | `Ctrl+W` | Delete previous query word |

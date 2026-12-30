@@ -302,12 +302,25 @@ navigation can continue through scrollback. The complete surface captures
 pointer and keyboard input, so no search interaction falls through to window
 controls or sends bytes or an implicit Enter to the shell.
 
+Three buttons beside the query set how it is read:
+
+| Button | Choice | Starts |
+|---|---|---|
+| `Aa` | Match case. Off, case is ignored until the query has an uppercase letter. | Off |
+| `ab` | Whole word. Skips matches that are only part of a longer word; a word is made of letters, digits and `_`. | Off |
+| `.*` | Regular expression. Turn it off to find the text exactly as typed. | On |
+
+The choices stay until you change them or close the window. Very narrow search
+bars hide the buttons; the keys below still work.
+
 While search mode is open:
 
 | Key | Result |
 |---|---|
 | `Enter` / `Shift+Enter` with query focused | Next / previous match |
-| `Tab` / `Shift+Tab` | Move between query and scope focus |
+| `Alt+C` / `Alt+W` / `Alt+R` (macOS `Cmd+Option+C` / `W` / `R`) | Match case / whole word / regular expression |
+| `Tab` / `Shift+Tab` | Move between the query, the scope and the three buttons |
+| `Space` / `Enter` with a button focused | Turn that choice on or off |
 | Any arrow with scope focused | Switch `PANE` / `ALL PANES` |
 | `Space` / `Enter` with scope focused | Keep the selected scope |
 | `Esc` or `Ctrl+C` | Cancel |

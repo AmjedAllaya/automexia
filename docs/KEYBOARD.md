@@ -351,6 +351,11 @@ group. With the scope group focused, any arrow key selects the other scope;
 to the query. `Esc` still closes the session. Moving focus to another pane
 closes a pane-local search instead of silently changing its pane owner.
 
+Three buttons beside the query choose how it is read: `Aa` (match case), `ab`
+(whole word) and `.*` (regular expression, on to begin with; off searches for the
+text as typed). Changing one searches again at once. The choices are kept for the
+window, not saved to the configuration file.
+
 The result badge reports matches in the visible viewport of the routes in
 scope, capped at `999+`; previous/next navigation still uses the terminal
 search engine beyond the viewport. Invalid patterns receive an explicit status.
@@ -360,7 +365,9 @@ limited to 4 KiB of UTF-8 and never reaches the PTY.
 | Shortcut | Result |
 |---|---|
 | `Enter` / `Shift+Enter` | Next / previous result when the query is focused; in Vi search, confirm. |
-| `Tab` / `Shift+Tab` | Move focus between the query and scope choices. |
+| `Tab` / `Shift+Tab` | Move focus between the query, the scope choices and the three buttons. |
+| `Space` / `Enter` with a button focused | Turn that choice on or off. |
+| `Alt+C` / `Alt+W` / `Alt+R` | Match case / whole word / regular expression. On macOS `Cmd+Option+C` / `W` / `R`, which takes these keys from their normal actions while search is open. |
 | Arrow key with scope focused | Switch between `PANE` and `ALL PANES`. |
 | `Space` / `Enter` with scope focused | Keep the selected scope. |
 | `Esc` or `Ctrl+C` | Cancel. |

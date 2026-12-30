@@ -13,17 +13,22 @@
 
 use crate::renderer::responsive::{Density, Viewport};
 use crate::renderer::ui_theme::{
-    BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW_ALPHA,
+    BODY_FONT_SIZE, CAPTION_FONT_SIZE, KEYCAP_RADIUS, POPOVER_RADIUS,
+    POPOVER_SHADOW_ALPHA,
 };
 use rio_backend::config::colors::Colors;
+use rio_backend::crosswords::search::SearchOptions;
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 use std::time::Instant;
 
-const GLOBAL_SEARCH_WIDTH: f32 = 480.0;
+const GLOBAL_SEARCH_WIDTH: f32 = 560.0;
 const NORMAL_SEARCH_HEIGHT: f32 = 44.0;
 const COMPACT_SEARCH_HEIGHT: f32 = 72.0;
-const COMPACT_SEARCH_WIDTH: f32 = 420.0;
+const COMPACT_SEARCH_WIDTH: f32 = 500.0;
+/// Narrower surfaces keep the keyboard shortcuts but not the toggle buttons.
+const MIN_TOGGLE_SEARCH_WIDTH: f32 = 270.0;
+const TOGGLE_GAP: f32 = 2.0;
 const GLOBAL_SEARCH_MARGIN: f32 = 12.0;
 const GLOBAL_SEARCH_FOOTER_CLEARANCE: f32 = 44.0;
 const GLOBAL_SEARCH_SAFE_TOP: f32 = 52.0;
@@ -179,12 +184,84 @@ impl SearchResultSummary {
     }
 }
 
+/// A choice about how the query is read, offered as a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchToggle {
+    MatchCase,
+    WholeWord,
+    Regex,
+}
+
+impl SearchToggle {
+    /// Left-to-right and Tab order.
+    pub const ALL: [Self; 3] = [Self::MatchCase, Self::WholeWord, Self::Regex];
+
+    #[inline]
+    fn label(self) -> &'static str {
+        match self {
+            Self::MatchCase => "Aa",
+            Self::WholeWord => "ab",
+            Self::Regex => ".*",
+        }
+    }
+
+    #[inline]
+    fn name(self) -> &'static str {
+        match self {
+            Self::MatchCase => "Match case",
+            Self::WholeWord => "Whole word",
+            Self::Regex => "Regular expression",
+        }
+    }
+
+    #[inline]
+    pub fn is_on(self, options: SearchOptions) -> bool {
+        match self {
+            Self::MatchCase => options.match_case,
+            Self::WholeWord => options.whole_word,
+            Self::Regex => !options.plain_text,
+        }
+    }
+
+    #[inline]
+    pub fn flip(self, options: &mut SearchOptions) {
+        match self {
+            Self::MatchCase => options.match_case = !options.match_case,
+            Self::WholeWord => options.whole_word = !options.whole_word,
+            Self::Regex => options.plain_text = !options.plain_text,
+        }
+    }
+}
+
 /// Keyboard focus within the search surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SearchFocusTarget {
     #[default]
     Query,
     Scope,
+    Toggle(SearchToggle),
+}
+
+impl SearchFocusTarget {
+    /// The order Tab visits the controls in.
+    const ORDER: [Self; 5] = [
+        Self::Query,
+        Self::Scope,
+        Self::Toggle(SearchToggle::MatchCase),
+        Self::Toggle(SearchToggle::WholeWord),
+        Self::Toggle(SearchToggle::Regex),
+    ];
+
+    /// The control after this one, or before it when `backwards`.
+    pub fn step(self, backwards: bool) -> Self {
+        let count = Self::ORDER.len();
+        let index = Self::ORDER
+            .iter()
+            .position(|target| *target == self)
+            .unwrap_or_default();
+        let offset = if backwards { count - 1 } else { 1 };
+        Self::ORDER[(index + offset) % count]
+    }
 }
 
 #[cfg(any(test, feature = "native-gui-test-hooks"))]
@@ -202,6 +279,7 @@ pub struct SearchAccessibilitySnapshot<'a> {
     pub query_label: &'static str,
     pub focus: SearchFocusTarget,
     pub options: [SearchAccessibilityOption; 2],
+    pub toggles: [SearchAccessibilityOption; 3],
     pub result_status: String,
     pub live_announcement: Option<&'a str>,
     pub announcement_generation: u64,
@@ -262,8 +340,10 @@ struct SearchLayout {
     pane_scope: SearchRect,
     workspace_scope: SearchRect,
     result: SearchRect,
+    toggles: [SearchRect; 3],
     scope_label: &'static str,
     placeholder: &'static str,
+    show_toggles: bool,
     show_scope: bool,
     show_result: bool,
     show_search_icon: bool,
@@ -403,10 +483,31 @@ fn search_layout(
     } else {
         workspace_scope.right() + CONTROL_GAP
     };
-    let input_right = if show_result && !compact {
+    // The toggles sit between the query and the result count or the arrows.
+    let show_toggles = surface.width >= MIN_TOGGLE_SEARCH_WIDTH;
+    let toggles_right = if show_result && !compact {
         result.x - CONTROL_GAP
     } else {
         previous.x - CONTROL_GAP
+    };
+    let toggle_size = if show_toggles { button_size } else { 0.0 };
+    let toggles_width = if show_toggles {
+        toggle_size * 3.0 + TOGGLE_GAP * 2.0
+    } else {
+        0.0
+    };
+    let toggles = [0.0, 1.0, 2.0].map(|position| {
+        SearchRect::new(
+            toggles_right - toggles_width + position * (toggle_size + TOGGLE_GAP),
+            button_y,
+            toggle_size,
+            toggle_size,
+        )
+    });
+    let input_right = if show_toggles {
+        toggles_right - toggles_width - CONTROL_GAP
+    } else {
+        toggles_right
     };
     let input = SearchRect::new(
         input_x,
@@ -425,8 +526,10 @@ fn search_layout(
         pane_scope,
         workspace_scope,
         result,
+        toggles,
         scope_label: scope.label(),
         placeholder: scope.placeholder(),
+        show_toggles,
         show_scope,
         show_result,
         show_search_icon,
@@ -439,6 +542,7 @@ fn search_layout(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchOverlayAction {
     SelectScope(SearchScopeKind),
+    Toggle(SearchToggle),
     Previous,
     Next,
     Close,
@@ -457,6 +561,7 @@ pub struct SearchOverlay {
     caret_blink_start: Instant,
     hovered_button: Option<SearchOverlayAction>,
     last_layout: Option<SearchLayout>,
+    options: SearchOptions,
 }
 
 impl Default for SearchOverlay {
@@ -473,6 +578,7 @@ impl Default for SearchOverlay {
             caret_blink_start: Instant::now(),
             hovered_button: None,
             last_layout: None,
+            options: SearchOptions::default(),
         }
     }
 }
@@ -509,6 +615,36 @@ impl SearchOverlay {
     #[inline]
     pub fn focus_scope(&mut self) {
         self.focus_target = SearchFocusTarget::Scope;
+    }
+
+    /// Move keyboard focus to any control of the surface.
+    #[inline]
+    pub fn focus(&mut self, target: SearchFocusTarget) {
+        match target {
+            SearchFocusTarget::Query => self.refocus_query(),
+            _ => self.focus_target = target,
+        }
+    }
+
+    /// The choices the buttons show as on.
+    #[inline]
+    pub fn set_options(&mut self, options: SearchOptions) {
+        self.options = options;
+    }
+
+    /// Say what a toggle changed, with what the search now finds.
+    pub fn announce_option(&mut self, toggle: SearchToggle) {
+        let state = if toggle.is_on(self.options) {
+            "on"
+        } else {
+            "off"
+        };
+        self.announcement_generation = self.announcement_generation.saturating_add(1);
+        self.live_announcement = Some(format!(
+            "{} {state}. {}.",
+            toggle.name(),
+            self.results.accessibility_label()
+        ));
     }
 
     #[inline]
@@ -557,6 +693,11 @@ impl SearchOverlay {
                             && selected == SearchScopeKind::Workspace,
                     },
                 ],
+                toggles: SearchToggle::ALL.map(|toggle| SearchAccessibilityOption {
+                    label: toggle.name(),
+                    checked: toggle.is_on(self.options),
+                    focused: self.focus_target == SearchFocusTarget::Toggle(toggle),
+                }),
                 result_status: self.results.accessibility_label(),
                 live_announcement: self.live_announcement(),
                 announcement_generation: self.announcement_generation,
@@ -655,6 +796,13 @@ impl SearchOverlay {
                 }
             }
         }
+        if layout.show_toggles {
+            for (rect, toggle) in layout.toggles.into_iter().zip(SearchToggle::ALL) {
+                if rect.contains(mouse_x, mouse_y) {
+                    return Ok(Some(SearchOverlayAction::Toggle(toggle)));
+                }
+            }
+        }
         for (rect, action) in [
             (layout.previous, SearchOverlayAction::Previous),
             (layout.next, SearchOverlayAction::Next),
@@ -677,34 +825,7 @@ impl SearchOverlay {
 
     /// Update hover state. Returns whether the visual state changed.
     pub fn hover(&mut self, mouse_x: f32, mouse_y: f32) -> bool {
-        let new_hover = self
-            .last_layout
-            .filter(|layout| {
-                self.is_active() && layout.surface.contains(mouse_x, mouse_y)
-            })
-            .and_then(|layout| {
-                let scope_actions = layout.show_scope.then_some([
-                    (
-                        layout.pane_scope,
-                        SearchOverlayAction::SelectScope(SearchScopeKind::Pane),
-                    ),
-                    (
-                        layout.workspace_scope,
-                        SearchOverlayAction::SelectScope(SearchScopeKind::Workspace),
-                    ),
-                ]);
-                scope_actions
-                    .into_iter()
-                    .flatten()
-                    .chain([
-                        (layout.previous, SearchOverlayAction::Previous),
-                        (layout.next, SearchOverlayAction::Next),
-                        (layout.close, SearchOverlayAction::Close),
-                    ])
-                    .find_map(|(rect, action)| {
-                        rect.contains(mouse_x, mouse_y).then_some(action)
-                    })
-            });
+        let new_hover = self.hit_test(mouse_x, mouse_y).ok().flatten();
         if new_hover == self.hovered_button {
             return false;
         }
@@ -946,6 +1067,72 @@ impl SearchOverlay {
                 DEPTH_ELEMENT,
                 ORDER,
             );
+        }
+
+        if layout.show_toggles {
+            for (rect, toggle) in layout.toggles.into_iter().zip(SearchToggle::ALL) {
+                let on = toggle.is_on(self.options);
+                let fill =
+                    if self.hovered_button == Some(SearchOverlayAction::Toggle(toggle)) {
+                        hover_background
+                    } else if on {
+                        over(background, [accent[0], accent[1], accent[2], 0.24])
+                    } else {
+                        over(background, [dim_text[0], dim_text[1], dim_text[2], 0.08])
+                    };
+                if self.focus_target == SearchFocusTarget::Toggle(toggle) {
+                    sugarloaf.rounded_rect(
+                        None,
+                        rect.x - 1.0,
+                        rect.y - 1.0,
+                        rect.width + 2.0,
+                        rect.height + 2.0,
+                        accent,
+                        DEPTH_ELEMENT,
+                        KEYCAP_RADIUS + 1.0,
+                        ORDER,
+                    );
+                }
+                sugarloaf.rounded_rect(
+                    None,
+                    rect.x,
+                    rect.y,
+                    rect.width,
+                    rect.height,
+                    fill,
+                    DEPTH_ELEMENT,
+                    KEYCAP_RADIUS,
+                    ORDER,
+                );
+                let color = super::ui_theme::readable_on(
+                    if on { accent } else { dim_text },
+                    fill,
+                );
+                let toggle_opts = DrawOpts {
+                    font_size: SCOPE_FONT_SIZE,
+                    color: color_u8(color),
+                    ..DrawOpts::default()
+                };
+                let width = sugarloaf.text_mut().measure(toggle.label(), &toggle_opts);
+                let text_x = rect.x + (rect.width - width) / 2.0;
+                let text_y = rect.y + (rect.height - SCOPE_FONT_SIZE) / 2.0;
+                sugarloaf
+                    .text_mut()
+                    .draw(text_x, text_y, toggle.label(), &toggle_opts);
+                if toggle == SearchToggle::WholeWord {
+                    // The underline sets "whole word" apart from plain letters.
+                    sugarloaf.rect(
+                        None,
+                        text_x,
+                        text_y + SCOPE_FONT_SIZE + 1.0,
+                        width,
+                        1.0,
+                        color,
+                        DEPTH_ELEMENT,
+                        ORDER,
+                    );
+                }
+            }
         }
 
         for (rect, action, label) in [
@@ -1233,6 +1420,94 @@ mod tests {
         assert!(snapshot.options[0].focused);
         assert!(!snapshot.options[1].checked);
         assert_eq!(snapshot.result_status, "1 visible match");
+    }
+
+    #[test]
+    fn toggles_never_overlap_the_query_or_the_other_controls() {
+        let footer = |width| Some(SearchRect::new(0.0, 700.0, width, 32.0));
+        let pane = SearchScope::Pane { route_id: 1 };
+        for (scope, window, footer) in [
+            (pane, 1_440.0, footer(COMPACT_SEARCH_WIDTH)),
+            // A footer too narrow for one row floats instead.
+            (pane, 1_440.0, footer(COMPACT_SEARCH_WIDTH - 1.0)),
+            (SearchScope::Workspace, 1_440.0, None),
+            (SearchScope::Workspace, COMPACT_SEARCH_WIDTH, None),
+            (SearchScope::Workspace, MIN_TOGGLE_SEARCH_WIDTH + 24.0, None),
+        ] {
+            let layout = search_layout(scope, (window, 800.0, 1.0), footer)
+                .expect("search layout");
+            assert!(layout.show_toggles, "{window}");
+            assert!(layout.input.width >= 100.0, "{window}: {:?}", layout.input);
+            let mut left = layout.input.right();
+            for toggle in layout.toggles {
+                assert!(toggle.width > 0.0 && toggle.x >= left, "{window}");
+                assert!(toggle.y >= layout.surface.y);
+                assert!(toggle.bottom() <= layout.surface.bottom());
+                left = toggle.right();
+            }
+            let next_control = if layout.show_result && !layout.compact {
+                layout.result.x
+            } else {
+                layout.previous.x
+            };
+            assert!(left <= next_control, "{window}");
+        }
+
+        let tiny = search_layout(SearchScope::Workspace, (240.0, 160.0, 1.0), None)
+            .expect("tiny search layout");
+        assert!(!tiny.show_toggles);
+        assert!(tiny.input.right() <= tiny.previous.x);
+    }
+
+    #[test]
+    fn toggles_are_clickable_and_report_their_state() {
+        let scope = SearchScope::Pane { route_id: 9 };
+        let mut search = SearchOverlay::default();
+        search.set_active_search(
+            Some("needle".to_string()),
+            scope,
+            SearchResultSummary::Matches {
+                visible: 1,
+                limited: false,
+            },
+        );
+        let layout = search_layout(scope, (1_000.0, 700.0, 1.0), None)
+            .expect("pane search layout");
+        search.last_layout = Some(layout);
+
+        for (rect, toggle) in layout.toggles.into_iter().zip(SearchToggle::ALL) {
+            assert_eq!(
+                search.hit_test(rect.x + 1.0, rect.y + 1.0),
+                Ok(Some(SearchOverlayAction::Toggle(toggle)))
+            );
+        }
+        // Regular expression is what search has always done.
+        let checked = |search: &SearchOverlay| {
+            search
+                .accessibility_snapshot()
+                .expect("search semantics")
+                .toggles
+                .map(|toggle| toggle.checked)
+        };
+        assert_eq!(checked(&search), [false, false, true]);
+
+        let mut options = SearchOptions::default();
+        for toggle in SearchToggle::ALL {
+            toggle.flip(&mut options);
+        }
+        search.set_options(options);
+        assert_eq!(checked(&search), [true, true, false]);
+
+        search.focus(SearchFocusTarget::Toggle(SearchToggle::Regex));
+        search.announce_option(SearchToggle::Regex);
+        let snapshot = search.accessibility_snapshot().expect("search semantics");
+        assert_eq!(snapshot.toggles[2].label, "Regular expression");
+        assert!(snapshot.toggles[2].focused);
+        assert!(!snapshot.toggles[0].focused);
+        assert_eq!(
+            snapshot.live_announcement,
+            Some("Regular expression off. 1 visible match.")
+        );
     }
 
     #[test]

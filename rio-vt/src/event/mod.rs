@@ -50,7 +50,7 @@ use crate::clipboard::ClipboardType;
 use crate::config::colors::ColorRgb;
 use crate::crosswords::grid::Scroll;
 use crate::crosswords::pos::{Direction, Pos};
-use crate::crosswords::search::{Match, RegexSearch};
+use crate::crosswords::search::{Match, RegexSearch, SearchOptions};
 use crate::error::RioError;
 #[cfg(feature = "rio-window")]
 use rio_window::event::Event as RioWindowEvent;
@@ -782,6 +782,9 @@ pub struct SearchState {
 
     /// Compiled search automatons.
     pub dfas: Option<RegexSearch>,
+
+    /// How the query is read. Kept between searches.
+    pub options: SearchOptions,
 }
 
 impl SearchState {
@@ -832,6 +835,7 @@ impl Default for SearchState {
             history: Default::default(),
             origin: Default::default(),
             dfas: Default::default(),
+            options: Default::default(),
         }
     }
 }
