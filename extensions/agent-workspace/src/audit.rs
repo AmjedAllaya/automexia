@@ -436,8 +436,8 @@ impl Default for AuditLimits {
 
 /// A log file with one writer.
 ///
-/// The file is opened for append and locked, so a second host cannot fork the
-/// chain. When it grows past [`AuditLimits::max_file_bytes`] it moves to
+/// The file is opened for append and a lock is held beside it, so a second host
+/// cannot fork the chain. When it grows past [`AuditLimits::max_file_bytes`] it moves to
 /// `<name>.<first>-<last>.jsonl`, and the new file's first record links to the
 /// last record of the old one.
 #[derive(Debug)]
@@ -447,6 +447,8 @@ pub struct FileAuditLog {
     chain: Chain,
     bytes: u64,
     limits: AuditLimits,
+    /// Released when the log is dropped, after its checkpoint is saved.
+    _writer: File,
 }
 
 impl FileAuditLog {
@@ -458,16 +460,15 @@ impl FileAuditLog {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
+        // Taken before anything is read or renamed, so two writers cannot
+        // both recover the same rotation.
+        let writer = lock_writer(&path)?;
         recover_interrupted_rotation(&path)?;
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .read(true)
             .open(&path)?;
-        file.try_lock().map_err(|error| match error {
-            fs::TryLockError::WouldBlock => AuditError::Locked,
-            fs::TryLockError::Error(error) => AuditError::Io(error),
-        })?;
         let metadata = file.metadata()?;
         let bytes = metadata.len();
         let checkpoint = read_checkpoint(&path);
@@ -494,6 +495,7 @@ impl FileAuditLog {
             chain,
             bytes,
             limits,
+            _writer: writer,
         };
         log.save_checkpoint(checkpoint.as_ref());
         Ok(log)
@@ -546,7 +548,6 @@ impl FileAuditLog {
             .create_new(true)
             .append(true)
             .open(&next_path)?;
-        next.try_lock().map_err(|_| AuditError::Locked)?;
         let mut chain = self.chain.clone();
         let marker = chain.seal(
             AuditEntry {
@@ -560,7 +561,6 @@ impl FileAuditLog {
         let marker_bytes = Self::write_line(&mut next, &marker)?;
         let archive = rotated_name(&self.path, first_seq, last_seq);
         // Old file first, so a crash leaves an unambiguous state to recover.
-        self.file.unlock().ok();
         fs::rename(&self.path, &archive)?;
         fs::rename(&next_path, &self.path)?;
         self.file = next;
@@ -601,6 +601,7 @@ thread_local! {
 /// far a checkpoint reaches.
 const TAIL_WINDOW_BYTES: u64 = 256 * 1024;
 const CHECKPOINT_SUFFIX: &str = ".checkpoint";
+const LOCK_SUFFIX: &str = ".lock";
 const CHECKPOINT_VERSION: u32 = 1;
 const MAX_CHECKPOINT_BYTES: u64 = 4096;
 
@@ -624,6 +625,22 @@ struct Checkpoint {
 fn modified_ns(metadata: &fs::Metadata) -> Option<u64> {
     let since = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(since.as_nanos()).ok()
+}
+
+/// Claims the log for one writer. The lock is on a file of its own because
+/// Windows lets no other handle read a locked file, which would stop rotation,
+/// verification and export while the log is open.
+fn lock_writer(log: &Path) -> Result<File, AuditError> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(sibling(log, LOCK_SUFFIX))?;
+    lock.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => AuditError::Locked,
+        fs::TryLockError::Error(error) => AuditError::Io(error),
+    })?;
+    Ok(lock)
 }
 
 fn checkpoint_path(log: &Path) -> PathBuf {
@@ -921,6 +938,19 @@ mod tests {
             FileAuditLog::open(&path, AuditLimits::default()),
             Err(AuditError::Locked)
         ));
+    }
+
+    #[test]
+    fn a_log_that_is_being_written_can_still_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let mut log = FileAuditLog::open(&path, AuditLimits::default()).unwrap();
+        log.append(entry("one", "ls"), 1).unwrap();
+        // Windows denies reads of a locked file, so the log itself is not.
+        assert_eq!(verify_log(&path).unwrap().records, 1);
+        assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 1);
+        drop(log);
+        FileAuditLog::open(&path, AuditLimits::default()).unwrap();
     }
 
     #[test]
