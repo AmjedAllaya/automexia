@@ -8,6 +8,7 @@
 
 use super::{desktop_open, desktop_path, editor};
 use rio_backend::config::hints::FileEditor;
+use rio_backend::performer::network_path::names_another_machine;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -175,28 +176,10 @@ fn windows_drive(text: &str) -> bool {
         && matches!(bytes[2], b'\\' | b'/')
 }
 
-fn network(path: &str) -> bool {
-    matches!(path.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
-}
-
-/// Reading a file on another computer can send it this user's Windows
-/// credentials. The `\\wsl.localhost` share stays on this machine.
-fn other_machine(path: &str) -> bool {
-    // `\??\` hands the rest to the NT object manager, `UNC` included.
-    if matches!(path.as_bytes(), [b'/' | b'\\', b'?', b'?', ..]) {
-        return true;
-    }
-    network(path)
-        && !path[2..].split(['/', '\\']).next().is_some_and(|server| {
-            server.eq_ignore_ascii_case("wsl.localhost")
-                || server.eq_ignore_ascii_case("wsl$")
-        })
-}
-
 /// Whether merely looking at `path` would contact another computer and send it
 /// this user's Windows credentials.
 pub fn would_send_credentials(path: &str) -> bool {
-    cfg!(windows) && other_machine(path)
+    cfg!(windows) && names_another_machine(path)
 }
 
 /// Expand `~` and a leading `$VAR`, and join a relative path to `cwd`. No I/O.
@@ -732,29 +715,6 @@ mod tests {
             local_directory(Some(&root.path().join("src/main.rs"))),
             None
         );
-    }
-
-    #[test]
-    fn only_the_wsl_share_is_a_network_path_that_may_be_read() {
-        for path in [
-            r"\\server\share\a",
-            "//server/share/a",
-            r"\/server\a",
-            r"\\?\C:\a",
-            r"\\.\pipe\a",
-            r"\??\UNC\server\share\a",
-            "/??/UNC/server/share/a",
-        ] {
-            assert!(other_machine(path), "{path}");
-        }
-        for path in [
-            r"\\wsl.localhost\Example\a",
-            r"\\WSL$\Example\a",
-            r"C:\a",
-            "/home/a",
-        ] {
-            assert!(!other_machine(path), "{path}");
-        }
     }
 
     #[test]
