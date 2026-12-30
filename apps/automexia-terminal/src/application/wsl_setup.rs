@@ -156,7 +156,12 @@ pub(super) fn profile_distribution(
     }) {
         return None;
     }
-    match launch.args() {
+    // A starting folder changes neither the account nor the command.
+    let args = match launch.args() {
+        [args @ .., option, _] if option == "--cd" => args,
+        args => args,
+    };
+    match args {
         [] => Some(None),
         [selector, _] if matches!(selector.as_str(), "--distribution" | "-d") => {
             launch.wsl_distro().map(|distro| Some(distro.to_owned()))
@@ -654,6 +659,18 @@ mod tests {
                 "wsl.exe",
                 &["-d", "Fixture"][..],
                 Some(Some("Fixture".to_owned())),
+            ),
+            // What a ready WSL profile starts with.
+            (
+                "wsl.exe",
+                &["--distribution", "Fixture", "--cd", "~"][..],
+                Some(Some("Fixture".to_owned())),
+            ),
+            ("wsl.exe", &["--cd", "~"][..], Some(None)),
+            (
+                "wsl.exe",
+                &["-d", "Fixture", "--exec", "helper", "--cd", "~"][..],
+                None,
             ),
             ("wsl.exe", &["-u", "root"][..], None),
             ("wsl.exe", &["-d", "Fixture", "--exec", "helper"][..], None),
