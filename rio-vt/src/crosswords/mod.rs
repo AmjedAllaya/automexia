@@ -5287,11 +5287,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let bg = self.grid.template_style().bg;
         let blank = self.grid.blank_with_bg(bg);
 
-        // Ensure deleting within terminal bounds.
-        let count = std::cmp::min(count, columns);
-
         let start = self.grid.cursor.pos.col.0;
-        let end = std::cmp::min(start + count, columns - 1);
+        // Only the cells from the cursor on can be deleted. A larger count
+        // must not reach the text left of the cursor.
+        let count = std::cmp::min(count, columns.saturating_sub(start));
+        let end = start + count;
         let num_cells = columns - end;
 
         let line = self.grid.cursor.pos.row;
@@ -8659,6 +8659,8 @@ mod soft_reset_tests;
 mod cursor_style_tests;
 #[cfg(test)]
 mod damage_burst_tests;
+#[cfg(test)]
+mod delete_chars_tests;
 #[cfg(test)]
 mod kitty_upload_tests;
 #[cfg(test)]
