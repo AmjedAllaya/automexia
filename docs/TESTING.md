@@ -705,7 +705,9 @@ Python 3, Git, Bash, Zsh and Fish inside each selected distro. Use `--shells bas
 for a deliberately narrower run; missing requested shells fail. It runs the
 existing shell behavior suites, checks real prompt identity and directory
 markers, and records 30 startup-plus-first-hook samples after three warmups.
-Sources used for measurements are staged on the Linux filesystem. The report
+Sources used for measurements are staged on the Linux filesystem: `shell-integration/`,
+`tools/ci/` and the two WSL guest scripts under `apps/` that the Bash suite reads. A unit test
+fails when a suite starts reading a file that is not staged. The report
 includes the QA supervisor's process overhead; it is not input-to-pixel latency
 or a baseline/candidate speedup claim. Existing adapter and alias-reload
 performance budgets still apply for all three shells. A timing failure does
