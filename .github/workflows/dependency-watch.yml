@@ -7,6 +7,8 @@ name: Dependency watch
 # request. It needs no Rust toolchain and compiles nothing, so it stays within
 # a few minutes of hosted time a day. Set the repository variable
 # AUTOMEXIA_DEPENDENCY_WATCH to `off` to stop it. See docs/CI-ASSURANCE.md.
+# The same run reports a newer release of the bundled Windows console, which
+# Windows Update never patches, in a second tracking issue.
 on:
   schedule:
     - cron: '17 5 * * *'
@@ -119,3 +121,56 @@ jobs:
         run: |
           echo '::error title=RustSec audit failed::See the audit output above.'
           exit 1
+
+      - name: Compare the bundled Windows console with NuGet
+        id: console
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pinned="$(jq -er .package.version packaging/windows/conpty-runtime.json)"
+          latest="$(curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 60 \
+              --max-filesize 1000000 \
+              https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/index.json \
+            | jq -er '[.versions[] | select(test("^[0-9]+(\\.[0-9]+){2}$"))]
+                | max_by(split(".") | map(tonumber))')"
+          status=current
+          if [ "$latest" != "$pinned" ] \
+              && [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+            status=behind
+            echo "::warning title=Newer Windows console::Automexia bundles ${pinned}; NuGet has ${latest}."
+          fi
+          printf 'status=%s\npinned=%s\nlatest=%s\n' "$status" "$pinned" "$latest" >> "$GITHUB_OUTPUT"
+
+      # Kept apart from the audit issue: an older console does not hold a release.
+      - name: Open, refresh or close the console issue
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.console.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ steps.console.outputs.status }}
+          PINNED: ${{ steps.console.outputs.pinned }}
+          LATEST: ${{ steps.console.outputs.latest }}
+        run: |
+          set -euo pipefail
+          title='Dependency watch: a newer Windows console is available'
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            | jq -r --arg title "$title" 'map(select(.title == $title)) | .[0].number // empty')"
+          if [ "$STATUS" = current ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "Automexia now bundles ${PINNED}, the newest stable release."
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/console.md"
+          {
+            printf 'Automexia bundles Microsoft.Windows.Console.ConPTY %s; NuGet has %s.\n\n' "$PINNED" "$LATEST"
+            printf 'Windows Update does not patch a bundled copy, so its fixes reach users only when Automexia ships them.\n\n'
+            printf 'To update, follow the "Dependency watch" section of `docs/CI-ASSURANCE.md`. This issue closes itself once the pinned version is current.\n'
+          } > "$body"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi

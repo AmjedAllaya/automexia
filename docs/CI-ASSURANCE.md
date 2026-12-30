@@ -41,7 +41,7 @@ repository has since become public, which removes that plan limit; see
 | Workflow | Trigger and owner |
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
-| `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
+| `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` and bundled Windows console version check, each keeping one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the upgrade check of what it built, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
 | `.github/workflows/release-freeze.yml` | Tells every pull request on `main` whether it lands in the release train's freeze; reports by default, see [Release freeze check](#release-freeze-check) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
@@ -177,11 +177,29 @@ before a pull request meets it:
 - Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
   job. Removing the variable turns it back on.
 
-The watch covers the RustSec audit only. Cargo Deny and Cargo Vet stay in the
+The audit covers RustSec only. Cargo Deny and Cargo Vet stay in the
 pull-request job: Cargo Vet reads only the lockfile and the repository's own
 records, and Cargo Deny reads the same advisory database, so an advisory shows
 up in the watch first. A difference between the two ignore lists would still show
 first on a pull request.
+
+The same run also compares the bundled Windows console version in
+`packaging/windows/conpty-runtime.json` with the newest stable release of
+`Microsoft.Windows.Console.ConPTY` on NuGet, because Windows Update never
+patches a bundled copy. When the pinned version is older it adds a warning
+annotation and keeps one issue, "Dependency watch: a newer Windows console is
+available", which closes itself once the pin is current. That issue does not
+hold a release. To update the console:
+
+1. Download the new package and set its version, URL and SHA-256 and each
+   member's size and SHA-256 in `packaging/windows/conpty-runtime.json`, then
+   update the pinned values in `tools/ci/test_windows_conpty_runtime.py`.
+2. Compare the package hash with NuGet's catalog and read Microsoft Terminal's
+   security notes; record both in
+   [ADR 0082](adr/0082-pinned-windows-console-runtime.md).
+3. Open a pull request. The `Windows compile check` verifies Microsoft's
+   signatures, runs the console tests beside the new runtime and, because the
+   pin changed, the long-table tests.
 
 `check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
 one of the three workflows allowed to run on a schedule (the others are the
