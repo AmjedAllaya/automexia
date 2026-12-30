@@ -20,7 +20,7 @@ class WslGitEvidenceTests(unittest.TestCase):
             def run(argv, **options):
                 if argv[0] == str(binary):
                     branch, context = next(values)
-                    return json.dumps({"git_branch": branch, "kubernetes": context}).encode()
+                    return json.dumps({"git_branch": branch, "kubernetes": context, "docker": None}).encode()
                 if "wslpath" in argv:
                     return b"/fixture/driver.py\n"
                 if "create" in argv:
@@ -45,10 +45,10 @@ class WslGitEvidenceTests(unittest.TestCase):
                 self.assertFalse(Path(argv[0]).with_name("automexia.exe").exists())
                 self.assertEqual(options["timeout"], 5)
                 self.assertEqual(json.loads(argv[2])["git"], False)
-                return b'{"git_branch":null,"kubernetes":null}'
+                return b'{"kubernetes":null,"git_branch":null,"docker":null}'
             with patch.object(fixture, "run", side_effect=run):
                 fixture.verify_console_entrypoint(binary)
-            with patch.object(fixture, "run", return_value=b'{"git_branch":"unexpected","kubernetes":null}'):
+            with patch.object(fixture, "run", return_value=b'{"git_branch":"unexpected","kubernetes":null,"docker":null}'):
                 with self.assertRaises(ValueError):
                     fixture.verify_console_entrypoint(binary)
 

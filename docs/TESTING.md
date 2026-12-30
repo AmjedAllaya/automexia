@@ -166,6 +166,20 @@ release profile on the same runner, so the launch policy is closer to, but not t
 as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
 comes from unoptimized code and not from a code regression.
 
+## Test build optimization
+
+`cargo test` and `cargo nextest` build the text, rasterizer, hashing and PNG
+crates at `opt-level = 2`, set by `[profile.test.package.*]` in the root
+`Cargo.toml`. The settings and drawing tests run that code on the CPU, and
+unoptimized it dominated their time. Assertions and overflow checks stay on and
+the application crate stays unoptimized. The captured frames were byte-identical
+with and without the setting on Linux x86-64. A change to `sugarloaf` takes
+longer to compile for tests in return. Add a crate to the list only with its test
+time before and after.
+
+A test rasterizer that fills rectangles visits `visual_quality::pixel_span` for
+each one, not the whole canvas, and keeps its own pixel-centre test.
+
 ## Idle title tick
 
 The two-second title tick used to request a frame every time, so an idle window
@@ -705,7 +719,9 @@ Python 3, Git, Bash, Zsh and Fish inside each selected distro. Use `--shells bas
 for a deliberately narrower run; missing requested shells fail. It runs the
 existing shell behavior suites, checks real prompt identity and directory
 markers, and records 30 startup-plus-first-hook samples after three warmups.
-Sources used for measurements are staged on the Linux filesystem. The report
+Sources used for measurements are staged on the Linux filesystem: `shell-integration/`,
+`tools/ci/` and the two WSL guest scripts under `apps/` that the Bash suite reads. A unit test
+fails when a suite starts reading a file that is not staged. The report
 includes the QA supervisor's process overhead; it is not input-to-pixel latency
 or a baseline/candidate speedup claim. Existing adapter and alias-reload
 performance budgets still apply for all three shells. A timing failure does
@@ -814,6 +830,10 @@ than reducing repetitions or hiding it behind test serialization.
 repaint fragmentation, exact logical output, intentional blank lines, Unicode,
 pre-existing selection, bidirectional search, navigation, snapshots and separate
 screen/history clears. It covers both Unix reflow and ConPTY viewport policies.
+
+The opt-in Ctrl+L tests (`cargo test -p rio-vt --test ctrl_l_clear --locked -- --ignored`)
+type only after the shell has drawn its prompt. A WSL distribution that is still starting can
+stay silent longer than the quiet window, and input sent before Bash is ready is only echoed.
 
 `cargo test -p rio-vt --test live_resize --locked` keeps actual shells alive while
 alternating narrow/wide and short/tall sizes. Windows runs PowerShell and CMD;

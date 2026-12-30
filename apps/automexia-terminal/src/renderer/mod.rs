@@ -1,3 +1,4 @@
+pub(crate) mod agent_status;
 pub mod assistant;
 mod command_info;
 pub(crate) mod command_input;
@@ -2466,6 +2467,12 @@ impl Renderer {
             context_manager,
             &ui_theme,
             suppressed_footer_route,
+        );
+        agent_status::draw_pane_badges(
+            sugarloaf,
+            context_manager,
+            self.presentation.interface.footer,
+            &ui_theme,
         );
         let pane_footer = suppressed_footer_route.and_then(|route_id| {
             session_footer::surface_for_route(context_manager, route_id, scale_factor)

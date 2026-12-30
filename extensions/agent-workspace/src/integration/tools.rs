@@ -840,7 +840,7 @@ pub struct ExportArgs {
     /// Only records before this time, in the same forms.
     #[arg(long, value_parser = time_arg)]
     pub until: Option<u64>,
-    /// Only records of this agent, such as `claude-code` or `codex`.
+    /// Only records of this agent, such as `claude-code` or `copilot`.
     #[arg(long)]
     pub agent: Option<String>,
     /// Only records with this decision, such as `deny`.

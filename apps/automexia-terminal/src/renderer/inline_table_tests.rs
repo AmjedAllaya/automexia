@@ -254,8 +254,8 @@ impl RasterCanvas {
             let pixel = ((color[0] * 255.0) as u32) << 16
                 | ((color[1] * 255.0) as u32) << 8
                 | (color[2] * 255.0) as u32;
-            for y in 0..height {
-                for x in 0..width {
+            for y in crate::visual_quality::pixel_span(*top, *h, self.scale, height) {
+                for x in crate::visual_quality::pixel_span(*left, *w, self.scale, width) {
                     let px = (x as f32 + 0.5) / self.scale;
                     let py = (y as f32 + 0.5) / self.scale;
                     if px >= *left && px < left + w && py >= *top && py < top + h {

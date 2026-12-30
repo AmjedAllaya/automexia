@@ -1502,6 +1502,16 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 #[cfg(windows)]
                 self.finish_wsl_install(window_id, route_id, raw_status);
                 self.recovery_child_exited(window_id);
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    if route
+                        .window
+                        .screen
+                        .context_manager
+                        .end_program_status(route_id)
+                    {
+                        route.request_overlay_redraw();
+                    }
+                }
                 let notification =
                     self.router.routes.get_mut(&window_id).and_then(|route| {
                         route
@@ -1582,6 +1592,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     if let Some(island) = &mut route.window.screen.renderer.island {
                         island.set_progress_report(report);
                         route.request_redraw();
+                    }
+                }
+            }
+            RioEventType::Rio(RioEvent::ProgramStatus(route_id)) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    let context_manager = &mut route.window.screen.context_manager;
+                    if context_manager.refresh_program_status(route_id) {
+                        route.request_overlay_redraw();
                     }
                 }
             }
@@ -1969,6 +1987,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::PreferencesWritten) => {
                 self.finish_shortcut_writes();
                 self.report_preference_write_failure();
+            }
+            RioEventType::Rio(RioEvent::ClipboardPictureSaved) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    route.window.screen.finish_picture_paste();
+                    route.request_redraw();
+                }
             }
             RioEventType::Rio(RioEvent::ToggleAppearanceTheme) => {
                 use rio_backend::config::theme::AppearanceTheme;

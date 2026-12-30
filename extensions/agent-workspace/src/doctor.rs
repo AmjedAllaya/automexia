@@ -369,6 +369,8 @@ pub fn executable_name(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::ClaudeCode => "claude",
         AgentKind::Codex => "codex",
+        AgentKind::QwenCode => "qwen",
+        AgentKind::Copilot => "copilot",
     }
 }
 
@@ -936,6 +938,7 @@ mod tests {
     #[test]
     fn settings_problems_other_than_content_warn() {
         let mut facts = healthy();
+        facts.agents.truncate(2);
         facts.agents[0].settings = SettingsFact::NoPath;
         facts.agents[1].settings = SettingsFact::Unreadable("denied".into());
         let report = diagnose(&facts);

@@ -67,7 +67,8 @@ pub(super) fn parse(
         let tool_name = object.get("tool_name").and_then(Value::as_str)?;
         let input = object.get("tool_input").unwrap_or(&Value::Null);
         let mut call = extract_tool(tool_name, input);
-        call.name = bounded(tool_name, 128);
+        // An adapter may have given the tool the name the rules use.
+        call.name = bounded(&call.name, 128);
         Some(call)
     })
     .flatten();
@@ -78,6 +79,27 @@ pub(super) fn parse(
         cwd: text(object.get("cwd"), MAX_FIELD_BYTES),
         tool,
     })
+}
+
+/// The files a patch in the `*** Begin Patch` format names.
+pub(super) fn patch_paths(patch: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for line in patch.lines() {
+        let target = [
+            "*** Add File: ",
+            "*** Update File: ",
+            "*** Delete File: ",
+            "*** Move to: ",
+        ]
+        .iter()
+        .find_map(|prefix| line.strip_prefix(prefix));
+        if let Some(path) = target.map(str::trim).filter(|path| !path.is_empty()) {
+            if paths.len() < MAX_PATHS {
+                paths.push(bounded(path, MAX_FIELD_BYTES));
+            }
+        }
+    }
+    paths
 }
 
 /// Tool fields in the Claude Code shape: `command` for shells, and the usual
@@ -143,7 +165,7 @@ pub(super) fn encode(event: &HookEvent, outcome: &Outcome) -> Vec<u8> {
     output.map_or_else(Vec::new, |value| value.to_string().into_bytes())
 }
 
-fn reason_text(reason: &str) -> String {
+pub(super) fn reason_text(reason: &str) -> String {
     let cleaned: String = reason
         .chars()
         .filter(|c| !c.is_control())

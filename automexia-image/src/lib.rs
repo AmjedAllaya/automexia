@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clipboard;
+
 use image_rs::{ImageFormat, ImageReader};
 use std::collections::VecDeque;
 use std::io::{Cursor, Read};
