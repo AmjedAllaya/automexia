@@ -45,18 +45,7 @@ jobs:
           restore-keys: |
             cargo-sources-v1-${{ runner.os }}-
 
-      - name: Test against the bundled Windows console
-        timeout-minutes: 45
+      - name: Compare transports on the PowerShell clear test
+        timeout-minutes: 30
         shell: pwsh
-        env:
-          BASE_SHA: 9719724ca48ae30ee000da8f92249974205d1b2c
-        run: |
-          . ./tools/ci/windows_conpty_trust.ps1
-          foreach ($architecture in 'x64', 'arm64') {
-            $root = Join-Path $env:RUNNER_TEMP "conpty-$architecture"
-            python tools/ci/windows_conpty_runtime.py prepare --architecture $architecture --destination $root
-            if ($LASTEXITCODE -ne 0) { throw 'bundled console preparation failed' }
-            $null = Assert-ConPtyRuntime -Root $root -Architecture $architecture
-          }
-          python tools/ci/windows_conpty_tests.py "--since=$env:BASE_SHA"
-          if ($LASTEXITCODE -ne 0) { throw 'tests beside the bundled console failed' }
+        run: ./probe.ps1

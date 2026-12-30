@@ -230,7 +230,146 @@ fn native_powershell_first_ctrl_l_clears_visible_rows() {
     pty.writer()
         .write_all(partial)
         .expect("partial PowerShell edit");
-    read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    let echoed = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    eprintln!("first={:?}\necho={:?}\nvisible={:?}", String::from_utf8_lossy(&first_output), String::from_utf8_lossy(&echoed), visible_text(&terminal));
+    assert!(visible_text(&terminal).contains("CLEAR_INPUT_727"));
+
+    terminal.begin_shell_clear();
+    pty.writer()
+        .write_all(b"\x0c")
+        .expect("second Ctrl+L form feed");
+    let second_output = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    let after_second = visible_fixture_rows(&terminal);
+    let second_stale_backgrounds = stale_background_cells(&terminal);
+    let second_stale_results = result_markers(&terminal);
+    let second_prompt_rows = prompt_start_rows(&terminal);
+    let second_visible_text = visible_text(&terminal);
+
+    assert!(
+        !first_output.is_empty(),
+        "first Ctrl+L produced a shell redraw"
+    );
+    assert!(
+        !first_output
+            .windows(b"]133;C".len())
+            .any(|part| part == b"]133;C")
+            && !second_output
+                .windows(b"]133;C".len())
+                .any(|part| part == b"]133;C"),
+        "Ctrl+L accepted the unfinished command"
+    );
+    assert_eq!(
+        after_first, 0,
+        "first Ctrl+L left fixture rows; second left {after_second}"
+    );
+    assert_eq!(first_stale_backgrounds, 0, "first Ctrl+L left styled cells");
+    assert_eq!(
+        first_stale_backgrounds, second_stale_backgrounds,
+        "first Ctrl+L left extra styled cells"
+    );
+    assert_eq!(
+        first_stale_results, second_stale_results,
+        "first Ctrl+L left extra result metadata; initial {initial_results:?}"
+    );
+    assert_eq!(
+        first_prompt_rows.len(),
+        1,
+        "first Ctrl+L left extra prompt context; CSI {:?}; trace {:?}",
+        csi_commands(&first_output),
+        clear_control_trace(&first_output),
+    );
+    assert_eq!(second_prompt_rows.len(), 1, "second Ctrl+L prompt count");
+    assert!(
+        first_prompt_rows[0].0 <= 4,
+        "first prompt remained low in the pane: {first_prompt_rows:?}; trace {:?}",
+        clear_control_trace(&first_output)
+    );
+    assert!(
+        second_prompt_rows[0].0 <= 4,
+        "second prompt remained low in the pane: {second_prompt_rows:?}; trace {:?}",
+        clear_control_trace(&second_output)
+    );
+    assert_ne!(first_prompt_rows[0].1, second_prompt_rows[0].1);
+    assert!(!first_visible_text.contains("CLEAR_INPUT_727"));
+    assert!(second_visible_text.contains("CLEAR_INPUT_727"));
+    pty.writer()
+        .write_all(b"\r")
+        .expect("explicit PowerShell Enter");
+    let accepted = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    assert!(
+        accepted
+            .windows(b"]133;C".len())
+            .any(|part| part == b"]133;C"),
+        "PowerShell did not accept the preserved edit after Enter"
+    );
+    assert_eq!(after_second, 0, "second Ctrl+L left fixture rows");
+}
+
+#[test]
+#[ignore = "requires an installed PowerShell 7 and a native Windows ConPTY session"]
+fn probe_waits_for_prompt() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ctrl-l-output.ps1");
+    let mut pty = teletypewriter::create_pty(
+        Some("pwsh.exe"),
+        vec![
+            "-NoLogo".into(),
+            "-NoProfile".into(),
+            "-NoExit".into(),
+            "-ExecutionPolicy".into(),
+            "RemoteSigned".into(),
+            "-File".into(),
+            fixture.to_string_lossy().into_owned(),
+        ],
+        &None,
+        None,
+        80,
+        24,
+    )
+    .expect("installed native PowerShell 7");
+    let mut terminal = Crosswords::new(
+        CrosswordsSize::new(80, 24),
+        CursorShape::Block,
+        VoidListener,
+        WindowId::from(0),
+        0,
+        2_000,
+    );
+    terminal.set_resize_policy(ResizePolicy::Conpty);
+    let mut parser = Processor::default();
+    read_until_quiet(
+        &mut pty,
+        &mut terminal,
+        &mut parser,
+        Some(b"]133;A;aid="),
+    );
+    assert!(
+        visible_fixture_rows(&terminal) >= 8,
+        "fixture output is visible"
+    );
+    assert!(
+        stale_background_cells(&terminal) > 0,
+        "colored fixture rows are visible"
+    );
+    let initial_results = result_markers(&terminal);
+
+    terminal.begin_shell_clear();
+    pty.writer()
+        .write_all(b"\x0c")
+        .expect("first Ctrl+L form feed");
+    let first_output = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    let after_first = visible_fixture_rows(&terminal);
+    let first_stale_backgrounds = stale_background_cells(&terminal);
+    let first_stale_results = result_markers(&terminal);
+    let first_prompt_rows = prompt_start_rows(&terminal);
+    let first_visible_text = visible_text(&terminal);
+
+    let partial = b"Write-Output 'CLEAR_INPUT_727'";
+    pty.writer()
+        .write_all(partial)
+        .expect("partial PowerShell edit");
+    let echoed = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    eprintln!("first={:?}\necho={:?}\nvisible={:?}", String::from_utf8_lossy(&first_output), String::from_utf8_lossy(&echoed), visible_text(&terminal));
     assert!(visible_text(&terminal).contains("CLEAR_INPUT_727"));
 
     terminal.begin_shell_clear();
