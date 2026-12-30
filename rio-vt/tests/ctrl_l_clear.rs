@@ -382,6 +382,16 @@ fn probe_waits_for_prompt() {
     let second_stale_results = result_markers(&terminal);
     let second_prompt_rows = prompt_start_rows(&terminal);
     let second_visible_text = visible_text(&terminal);
+    for (name, bytes) in [("first", &first_output), ("second", &second_output)] {
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        let trimmed: Vec<&str> = text.split('\u{7}').filter(|part| !part.contains("SetUserVar")).collect();
+        eprintln!("{name}_bytes={:?}", trimmed.join("\u{7}"));
+    }
+    eprintln!("first_visible={first_visible_text:?}\nsecond_visible={second_visible_text:?}");
+    let later = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    std::thread::sleep(Duration::from_millis(1500));
+    let late = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    eprintln!("later={:?} late={:?} visible_after_wait={:?}", String::from_utf8_lossy(&later), String::from_utf8_lossy(&late), visible_text(&terminal));
 
     assert!(
         !first_output.is_empty(),
