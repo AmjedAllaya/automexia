@@ -617,6 +617,19 @@ fn is_emoji_base(base: char) -> bool {
 // Max size of the window title stack.
 const TITLE_STACK_MAX_DEPTH: usize = 4096;
 
+/// Longest window title kept, in characters. Programs choose titles, and the
+/// terminal stores, draws and hands them to the window system. Windows Terminal
+/// uses the same limit.
+pub const TITLE_MAX_CHARS: usize = 1000;
+
+/// Cut a title after [`TITLE_MAX_CHARS`] characters.
+pub fn limit_title(title: &mut String) {
+    if let Some((end, _)) = title.char_indices().nth(TITLE_MAX_CHARS) {
+        title.truncate(end);
+        title.shrink_to_fit();
+    }
+}
+
 // Max size of the keyboard modes.
 const KEYBOARD_MODE_STACK_MAX_DEPTH: usize = 8;
 
@@ -5558,7 +5571,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn set_title(&mut self, title: Option<String>) {
-        let title = title.unwrap_or_default();
+        let mut title = title.unwrap_or_default();
+        limit_title(&mut title);
         if title != self.title {
             self.title = title;
             self.event_proxy
@@ -13547,6 +13561,32 @@ mod tests {
                 .any(|e| matches!(e, RioEvent::Title(t) if t == "my title")),
             "set_title should emit RioEvent::Title"
         );
+    }
+
+    #[test]
+    fn long_titles_are_cut_between_characters() {
+        let mut term = Crosswords::new(
+            CrosswordsSize::new(10, 10),
+            CursorShape::Block,
+            VoidListener {},
+            WindowId::from(0),
+            0,
+            10,
+        );
+
+        let longest = "\u{e9}".repeat(TITLE_MAX_CHARS);
+        Handler::set_title(&mut term, Some(longest.clone()));
+        assert_eq!(term.title, longest);
+
+        Handler::set_title(&mut term, Some("\u{1f600}".repeat(TITLE_MAX_CHARS * 8)));
+        assert_eq!(term.title, "\u{1f600}".repeat(TITLE_MAX_CHARS));
+        assert!(term.title.capacity() <= TITLE_MAX_CHARS * 4);
+
+        // The title stack keeps only what was kept as the title.
+        Handler::push_title(&mut term);
+        Handler::set_title(&mut term, None);
+        Handler::pop_title(&mut term);
+        assert_eq!(term.title.chars().count(), TITLE_MAX_CHARS);
     }
 
     #[test]
