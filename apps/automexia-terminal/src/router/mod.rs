@@ -307,6 +307,7 @@ impl Route<'_> {
             .confirm_quit
             .question_key(key_event)
         {
+            self.window.screen.answer_close_question(clipboard);
             self.request_overlay_redraw();
             return RouteKeyIntent::Consumed;
         }

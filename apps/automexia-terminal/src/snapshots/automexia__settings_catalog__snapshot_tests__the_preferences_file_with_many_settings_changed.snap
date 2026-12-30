@@ -13,6 +13,7 @@ cursor-shape = "Underline"
 copy-on-select = true
 program-clipboard-write = true
 confirm-before-quit = false
+confirm-before-close = false
 hide-cursor-when-typing = true
 selection-foreground = true
 bright-bold = true

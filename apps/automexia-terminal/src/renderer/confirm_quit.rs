@@ -3,6 +3,7 @@
 // This source code is licensed under the MIT license found in the
 // LICENSE file in the root directory of this source tree.
 
+use crate::context::activity::{ClosingScope, Work};
 use crate::renderer::responsive::{elide_end, Viewport};
 use crate::renderer::ui_theme::{color_u8, UiTheme};
 use rio_backend::sugarloaf::text::DrawOpts;
@@ -53,6 +54,8 @@ enum Question {
     Updates,
     /// Install the release that was found?
     Offer,
+    /// Close something that is still running?
+    Close,
 }
 
 #[derive(Default)]
@@ -68,6 +71,8 @@ pub struct ConfirmQuit {
     notice: Option<(Cow<'static, str>, std::time::Instant)>,
     /// The release the offer names.
     offered: String,
+    /// What a close would end, and the sentence that names it.
+    closing: Option<(ClosingScope, String, bool)>,
 }
 
 impl ConfirmQuit {
@@ -127,6 +132,12 @@ impl ConfirmQuit {
                 if self.selected_second { "Check daily selected" } else { "Do not check selected" }),
             Some(Question::Offer) => format!("Automexia {} is available. Update now? Open windows keep running until restarted. {}. Tab chooses; Enter confirms; Escape waits.",
                 self.offered, if self.selected_second { "Update now selected" } else { "Later selected" }),
+            Some(Question::Close) => {
+                let words = self.words();
+                format!("{} {} {} {}. Tab chooses; Enter confirms; Escape cancels.",
+                    words.title, words.body[0], words.body[1],
+                    if self.selected_second { "Close selected" } else { "Cancel selected" })
+            }
             None => "Quit Automexia? This closes the terminal window. Escape cancels; Enter confirms.".into(),
         }
     }
@@ -136,9 +147,12 @@ impl ConfirmQuit {
     }
 
     /// Show or dismiss the closing confirmation. It takes the place of a
-    /// question about updates, which is then asked again another time.
+    /// question about updates or about closing a tab or pane.
     pub fn set_active(&mut self, active: bool) {
-        if matches!(self.question, Some(Question::Updates | Question::Offer)) {
+        if matches!(
+            self.question,
+            Some(Question::Updates | Question::Offer | Question::Close)
+        ) {
             self.question = None;
             self.hovered = None;
         }
@@ -161,6 +175,22 @@ impl ConfirmQuit {
         // The card says more than a banner that led up to it.
         self.notice = None;
         self.ask(Question::Offer, false);
+    }
+    /// Ask before closing what still runs something, with keeping selected.
+    pub(crate) fn show_close_question(&mut self, scope: ClosingScope, work: &[Work]) {
+        let running = match work {
+            [Work::Program(name)] => format!("{name} is still running."),
+            [Work::RemoteSession] => "A remote session is still open.".to_owned(),
+            [_] => "A command is still running.".to_owned(),
+            many => format!("{} programs are still running.", many.len()),
+        };
+        self.closing = Some((scope, running, work.len() > 1));
+        self.notice = None;
+        self.ask(Question::Close, false);
+    }
+    /// Whether to close, once that has been answered.
+    pub(crate) fn take_close_answer(&mut self) -> Option<bool> {
+        self.take_answer(Question::Close)
     }
     fn ask(&mut self, question: Question, loading: bool) {
         self.active = true;
@@ -185,9 +215,14 @@ impl ConfirmQuit {
         self.active && self.question.is_some()
     }
     /// Whether a request to quit already has its answer on screen. A question
-    /// about updates is not one: it gives way to the confirmation.
+    /// about updates or about a tab is not one: it gives way to the
+    /// confirmation.
     pub(crate) fn is_confirming(&self) -> bool {
-        self.active && !matches!(self.question, Some(Question::Updates | Question::Offer))
+        self.active
+            && !matches!(
+                self.question,
+                Some(Question::Updates | Question::Offer | Question::Close)
+            )
     }
     #[cfg(feature = "native-gui-test-hooks")]
     pub(crate) fn recovery_ready(&self) -> bool {
@@ -274,7 +309,7 @@ impl ConfirmQuit {
             self.held = None;
             if self.is_question() && !self.loading {
                 let (first, second) = match self.question {
-                    Some(Question::Updates) => ("n", "y"),
+                    Some(Question::Updates | Question::Close) => ("n", "y"),
                     Some(Question::Offer) => ("l", "u"),
                     _ => ("s", "r"),
                 };
@@ -319,8 +354,8 @@ impl ConfirmQuit {
                 accessible_title: "Quit Automexia?".into(),
                 title: "Close Automexia?".into(),
                 body: [
-                    "All running sessions in this window will be closed.",
-                    "This action cannot be undone.",
+                    "All running sessions in this window will be closed.".into(),
+                    "This action cannot be undone.".into(),
                 ],
                 first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
                 second: Choice::new("Quit", "Close", "Y", "Y"),
@@ -333,8 +368,8 @@ impl ConfirmQuit {
                     "Restore previous workspace?".into()
                 },
                 body: [
-                    "Reopen your workspace and saved history.",
-                    "Commands and SSH connections will not resume.",
+                    "Reopen your workspace and saved history.".into(),
+                    "Commands and SSH connections will not resume.".into(),
                 ],
                 first: Choice::new("Start clean", "Start clean", "S", "Esc / S"),
                 second: Choice::new("Restore", "Restore", "R", "R"),
@@ -343,8 +378,8 @@ impl ConfirmQuit {
                 accessible_title: "Check for updates automatically?".into(),
                 title: "Check for updates automatically?".into(),
                 body: [
-                    "Automexia can ask GitHub once a day.",
-                    "Nothing is installed without your click.",
+                    "Automexia can ask GitHub once a day.".into(),
+                    "Nothing is installed without your click.".into(),
                 ],
                 first: Choice::new("Do not check", "Don't check", "N", "Esc / N"),
                 second: Choice::new("Check daily", "Check daily", "Y", "Y"),
@@ -355,11 +390,38 @@ impl ConfirmQuit {
                     accessible_title: title.clone().into(),
                     title: title.into(),
                     body: [
-                        "Open windows keep running until restarted.",
-                        "The download is verified before installing.",
+                        "Open windows keep running until restarted.".into(),
+                        "The download is verified before installing.".into(),
                     ],
                     first: Choice::new("Later", "Later", "L", "Esc / L"),
                     second: Choice::new("Update now", "Update now", "U", "U"),
+                }
+            }
+            Some(Question::Close) => {
+                let (scope, running, several) = match &self.closing {
+                    Some((scope, running, several)) => {
+                        (*scope, running.clone(), *several)
+                    }
+                    None => (ClosingScope::Pane, String::new(), false),
+                };
+                let title = match scope {
+                    ClosingScope::Pane => "Close this pane?",
+                    ClosingScope::LocalTab | ClosingScope::WindowTab => "Close this tab?",
+                    ClosingScope::OtherTabs => "Close the other tabs?",
+                };
+                Words {
+                    accessible_title: title.into(),
+                    title: title.into(),
+                    body: [
+                        running.into(),
+                        if several {
+                            "Closing ends them.".into()
+                        } else {
+                            "Closing ends it.".into()
+                        },
+                    ],
+                    first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
+                    second: Choice::new("Close", "Close", "Y", "Y"),
                 }
             }
         }
@@ -585,7 +647,7 @@ impl ConfirmQuit {
             let room = (card.x + card.width - 12.0 - text_x).max(0.0);
             for (line, down) in words.body.into_iter().zip([37.0, 62.0]) {
                 // A wide fallback font must not draw past the card.
-                let line = elide_end(sugarloaf, line, room, &body);
+                let line = elide_end(sugarloaf, &line, room, &body);
                 sugarloaf
                     .text_mut()
                     .draw(text_x, title_y + down, &line, &body);
@@ -608,7 +670,10 @@ impl ConfirmQuit {
                 layout.quit,
                 words.second,
                 // Only closing throws work away.
-                if self.question.is_some() {
+                if self
+                    .question
+                    .is_some_and(|question| question != Question::Close)
+                {
                     theme.accent
                 } else {
                     theme.danger
@@ -666,7 +731,7 @@ impl Choice {
 struct Words {
     accessible_title: Cow<'static, str>,
     title: Cow<'static, str>,
-    body: [&'static str; 2],
+    body: [Cow<'static, str>; 2],
     first: Choice,
     second: Choice,
 }
@@ -789,6 +854,74 @@ mod tests {
         dialog.question_key_event(&enter, ElementState::Pressed, false);
         dialog.question_key_event(&enter, ElementState::Released, false);
         assert_eq!(dialog.take_recovery_choice(), Some(true));
+    }
+
+    #[test]
+    fn the_close_question_keeps_the_work_unless_it_is_told_to_close() {
+        let work = [Work::Program("vim".to_owned())];
+        for (keys, expected) in [
+            (vec![Key::Named(NamedKey::Enter)], false),
+            (vec![Key::Named(NamedKey::Escape)], false),
+            (vec![Key::Character("n".into())], false),
+            (vec![Key::Character("Y".into())], true),
+            (
+                vec![Key::Named(NamedKey::Tab), Key::Named(NamedKey::Enter)],
+                true,
+            ),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_close_question(ClosingScope::Pane, &work);
+            assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
+            for key in &keys {
+                assert!(dialog.question_key_event(key, ElementState::Pressed, false));
+                dialog.question_key_event(key, ElementState::Released, false);
+            }
+            assert_eq!(dialog.take_close_answer(), Some(expected), "{keys:?}");
+            assert_eq!(dialog.take_close_answer(), None);
+            assert!(!dialog.is_active());
+        }
+    }
+
+    #[test]
+    fn the_close_question_says_what_runs_and_gives_way_to_quitting() {
+        let mut dialog = ConfirmQuit::default();
+        for (scope, work, title, running) in [
+            (
+                ClosingScope::Pane,
+                vec![Work::Program("vim".to_owned())],
+                "Close this pane?",
+                "vim is still running.",
+            ),
+            (
+                ClosingScope::LocalTab,
+                vec![Work::Command],
+                "Close this tab?",
+                "A command is still running.",
+            ),
+            (
+                ClosingScope::WindowTab,
+                vec![Work::RemoteSession],
+                "Close this tab?",
+                "A remote session is still open.",
+            ),
+            (
+                ClosingScope::OtherTabs,
+                vec![Work::Command, Work::Program("top".to_owned())],
+                "Close the other tabs?",
+                "2 programs are still running.",
+            ),
+        ] {
+            dialog.show_close_question(scope, &work);
+            let summary = dialog.accessibility_summary();
+            assert!(summary.starts_with(title), "{summary}");
+            assert!(summary.contains(running), "{summary}");
+            assert!(summary.contains("Cancel selected"), "{summary}");
+        }
+        // Quitting does not count the open question as already confirmed.
+        assert!(dialog.is_question() && !dialog.is_confirming());
+        dialog.set_active(true);
+        assert!(dialog.is_confirming() && !dialog.is_question());
+        assert_eq!(dialog.take_close_answer(), None);
     }
 
     #[test]
