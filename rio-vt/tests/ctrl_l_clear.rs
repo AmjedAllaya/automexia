@@ -1,18 +1,37 @@
 #![cfg(all(windows, feature = "pty"))]
 
+use std::cell::RefCell;
 use std::io::{ErrorKind, Read, Write};
 use std::time::{Duration, Instant};
 
 use rio_vt::ansi::CursorShape;
 use rio_vt::crosswords::grid::row::SemanticPrompt;
 use rio_vt::crosswords::{Crosswords, CrosswordsSize, ResizePolicy};
-use rio_vt::event::{VoidListener, WindowId};
+use rio_vt::event::{EventListener, RioEvent, WindowId};
 use rio_vt::performer::handler::Processor;
 use teletypewriter::ProcessReadWrite;
 
+thread_local! {
+    static REPLIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps the terminal's answers to queries so they can be written back, as the
+/// application does. Newer console versions ask for the cursor position and hold
+/// further output until the answer arrives.
+#[derive(Clone, Copy)]
+struct Answering;
+
+impl EventListener for Answering {
+    fn send_event(&self, event: RioEvent, _: WindowId) {
+        if let RioEvent::PtyWrite(_, text) = event {
+            REPLIES.with_borrow_mut(|replies| replies.extend_from_slice(text.as_bytes()));
+        }
+    }
+}
+
 fn read_until_quiet(
     pty: &mut impl ProcessReadWrite,
-    terminal: &mut Crosswords<VoidListener>,
+    terminal: &mut Crosswords<Answering>,
     parser: &mut Processor,
     required: Option<&[u8]>,
 ) -> Vec<u8> {
@@ -27,6 +46,10 @@ fn read_until_quiet(
                 assert!(output.len() + count <= 128 * 1024, "bounded PTY output");
                 output.extend_from_slice(&buffer[..count]);
                 parser.advance(terminal, &buffer[..count]);
+                let replies = REPLIES.take();
+                if !replies.is_empty() {
+                    pty.writer().write_all(&replies).expect("terminal reply");
+                }
                 last_read = Instant::now();
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}
@@ -50,7 +73,7 @@ fn read_until_quiet(
     output
 }
 
-fn visible_fixture_rows(terminal: &Crosswords<VoidListener>) -> usize {
+fn visible_fixture_rows(terminal: &Crosswords<Answering>) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -64,7 +87,7 @@ fn visible_fixture_rows(terminal: &Crosswords<VoidListener>) -> usize {
         .count()
 }
 
-fn visible_rows_containing(terminal: &Crosswords<VoidListener>, needle: &str) -> usize {
+fn visible_rows_containing(terminal: &Crosswords<Answering>, needle: &str) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -78,7 +101,7 @@ fn visible_rows_containing(terminal: &Crosswords<VoidListener>, needle: &str) ->
         .count()
 }
 
-fn stale_background_cells(terminal: &Crosswords<VoidListener>) -> usize {
+fn stale_background_cells(terminal: &Crosswords<Answering>) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -87,7 +110,7 @@ fn stale_background_cells(terminal: &Crosswords<VoidListener>) -> usize {
         .count()
 }
 
-fn visible_text(terminal: &Crosswords<VoidListener>) -> String {
+fn visible_text(terminal: &Crosswords<Answering>) -> String {
     terminal
         .visible_rows()
         .iter()
@@ -96,7 +119,7 @@ fn visible_text(terminal: &Crosswords<VoidListener>) -> String {
         .collect()
 }
 
-fn result_markers(terminal: &Crosswords<VoidListener>) -> Vec<(usize, u64, Option<u64>)> {
+fn result_markers(terminal: &Crosswords<Answering>) -> Vec<(usize, u64, Option<u64>)> {
     terminal
         .visible_rows()
         .iter()
@@ -108,7 +131,7 @@ fn result_markers(terminal: &Crosswords<VoidListener>) -> Vec<(usize, u64, Optio
         .collect()
 }
 
-fn prompt_start_rows(terminal: &Crosswords<VoidListener>) -> Vec<(usize, Option<u64>)> {
+fn prompt_start_rows(terminal: &Crosswords<Answering>) -> Vec<(usize, Option<u64>)> {
     terminal
         .visible_rows()
         .iter()
@@ -192,7 +215,7 @@ fn native_powershell_first_ctrl_l_clears_visible_rows() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,
@@ -203,7 +226,8 @@ fn native_powershell_first_ctrl_l_clears_visible_rows() {
         &mut pty,
         &mut terminal,
         &mut parser,
-        Some(b"CLEAR-FIXTURE-READY"),
+        // The first integration prompt. Input typed before it is only echoed.
+        Some(b"]133;A;aid="),
     );
     assert!(
         visible_fixture_rows(&terminal) >= 8,
@@ -319,7 +343,7 @@ fn native_cmd_host_clear_keeps_partial_input_until_enter() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,
@@ -378,7 +402,7 @@ fn native_wsl_bash_ctrl_l_preserves_partial_input() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,
