@@ -34,4 +34,5 @@ jobs:
       - name: Clone, drop, paste, link and folder tests in the app
         if: always()
         shell: pwsh
-        run: cargo test -p automexia-terminal --locked --no-fail-fast -- context:: session_metadata paste_image path_text picture_paste file_link hints
+        run: |
+          cargo test -p automexia-terminal --locked --no-fail-fast -- context:: session_metadata paste_image path_text picture_paste file_link hints
