@@ -815,6 +815,10 @@ repaint fragmentation, exact logical output, intentional blank lines, Unicode,
 pre-existing selection, bidirectional search, navigation, snapshots and separate
 screen/history clears. It covers both Unix reflow and ConPTY viewport policies.
 
+The opt-in Ctrl+L tests (`cargo test -p rio-vt --test ctrl_l_clear --locked -- --ignored`)
+type only after the shell has drawn its prompt. A WSL distribution that is still starting can
+stay silent longer than the quiet window, and input sent before Bash is ready is only echoed.
+
 `cargo test -p rio-vt --test live_resize --locked` keeps actual shells alive while
 alternating narrow/wide and short/tall sizes. Windows runs PowerShell and CMD;
 Unix runs Bash, and macOS additionally runs Zsh. The fixtures use fixed fictional
@@ -1774,6 +1778,11 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
+`tools/ci/test_shell_integration.ps1` runs on Windows only, under both `pwsh`
+and `powershell`. Pull request CI does not run it, nor the application and
+workspace tests on Windows, so run them on a disposable Windows runner after
+changing shell integration, the installer or a Windows path.
+
 Bash, Zsh and Fish on Linux read the `os-release` identity in their own process
 (`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
 `awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
@@ -1815,6 +1824,12 @@ the encoder to RFC 4648 on the same inputs, and the identity parity files above 
 A hosted Linux run measured the total load at 14.8 ms before and 6.6 ms after, and a hosted
 macOS run 29.8 ms before and 16.0 ms after. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
+
+The Bash behavior checks in that script pass in any locale. Without UTF-8, the integration
+splits the two bytes of the prompt's λ across `\[` and `\]` so that Readline counts one column,
+so the check compares the prompt with those markers removed, and the listing badge checks spell
+their glyphs as UTF-8 bytes. `LC_ALL=POSIX bash tools/ci/test_shell_integration.sh` repeats that
+case, which is what a WSL guest started by the hosted Windows runner gets.
 
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
 resolution, bounds and the drive mapping, and the places of `amx.toml` (validation,
