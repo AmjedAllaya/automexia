@@ -1,0 +1,37 @@
+name: Scratch security fix tests on Windows
+on:
+  push:
+    branches: ['scratch/security-fixes-windows']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  RUSTUP_TOOLCHAIN: '1.96.1'
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+      - name: Terminal core and image preview
+        shell: pwsh
+        run: cargo test -p rio-vt -p automexia-image --locked --no-fail-fast
+      - name: Clone, drop, paste, link and folder tests in the app
+        if: always()
+        shell: pwsh
+        run: cargo test -p automexia-terminal --locked --no-fail-fast -- context:: session_metadata paste_image path_text picture_paste file_link hints
