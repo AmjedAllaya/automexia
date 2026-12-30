@@ -875,6 +875,7 @@ impl Grid<Square> {
                             // that lost its second half goes with it.
                             if !reflow
                                 && columns > 0
+                                && row.len() == columns
                                 && matches!(row[Column(columns - 1)].wide(), Wide::Wide)
                             {
                                 row[Column(columns - 1)] = Square::default();
