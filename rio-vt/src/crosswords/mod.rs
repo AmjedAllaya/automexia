@@ -5229,6 +5229,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let lines = std::cmp::min(self.grid.screen_lines() - origin.0 as usize, lines);
 
         if lines > 0 && self.scroll_region.contains(&origin) {
+            self.grid.cursor.should_wrap = false;
             self.scroll_up_relative(origin, lines);
             self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Up);
         }
@@ -5262,6 +5263,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn erase_chars(&mut self, count: Column) {
         self.prepare_text_destination_row();
+        self.grid.cursor.should_wrap = false;
         let start = self.grid.cursor.pos.col;
         let end = std::cmp::min(start + count, Column(self.grid.columns()));
 
@@ -5283,15 +5285,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn delete_chars(&mut self, count: usize) {
         self.prepare_text_destination_row();
+        self.grid.cursor.should_wrap = false;
+        // The row ends in blanks now, so it no longer runs into the next one.
+        self.end_soft_wrap(self.grid.cursor.pos.row);
         let columns = self.grid.columns();
         let bg = self.grid.template_style().bg;
         let blank = self.grid.blank_with_bg(bg);
 
-        // Ensure deleting within terminal bounds.
-        let count = std::cmp::min(count, columns);
-
         let start = self.grid.cursor.pos.col.0;
-        let end = std::cmp::min(start + count, columns - 1);
+        // Only the cells from the cursor on can be deleted. A larger count
+        // must not reach the text left of the cursor.
+        let count = std::cmp::min(count, columns.saturating_sub(start));
+        let end = start + count;
         let num_cells = columns - end;
 
         let line = self.grid.cursor.pos.row;
@@ -5325,6 +5330,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn insert_blank_lines(&mut self, lines: usize) {
         let origin = self.grid.cursor.pos.row;
         if self.scroll_region.contains(&origin) {
+            self.grid.cursor.should_wrap = false;
             self.scroll_down_relative(origin, lines);
             self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Down);
         }
@@ -5333,6 +5339,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn insert_blank(&mut self, count: usize) {
         self.prepare_text_destination_row();
+        self.grid.cursor.should_wrap = false;
         let bg = self.grid.template_style().bg;
         let blank = self.grid.blank_with_bg(bg);
 
@@ -5366,6 +5373,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn reverse_index(&mut self) {
+        self.grid.cursor.should_wrap = false;
         // If cursor is at the top.
         if self.grid.cursor.pos.row == self.scroll_region.start {
             self.scroll_down(1);
@@ -6742,8 +6750,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 let cursor = self.grid.cursor.pos;
                 self.prepare_text_destination_row();
 
-                // If clearing more than one line.
-                if cursor.row > 1 {
+                // Fully clear every row above the cursor's.
+                if cursor.row > 0 {
                     // Fully clear all lines before the current line.
                     self.grid.reset_region(..cursor.row);
                 }
@@ -6908,6 +6916,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 active.context_row_open = false;
             }
         }
+        // A wrap left pending by the last column does not follow the cursor to
+        // the next row, or the next character would skip one more.
+        self.grid.cursor.should_wrap = false;
         self.linefeed_inner();
     }
 
@@ -8660,9 +8671,15 @@ mod cursor_style_tests;
 #[cfg(test)]
 mod damage_burst_tests;
 #[cfg(test)]
+mod delete_chars_tests;
+#[cfg(test)]
+mod erase_above_tests;
+#[cfg(test)]
 mod kitty_upload_tests;
 #[cfg(test)]
 mod pending_wrap_mark_tests;
+#[cfg(test)]
+mod pending_wrap_reset_tests;
 #[cfg(test)]
 mod reflow_cursor_tests;
 #[cfg(test)]
