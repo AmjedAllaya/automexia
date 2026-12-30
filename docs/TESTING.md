@@ -166,6 +166,20 @@ release profile on the same runner, so the launch policy is closer to, but not t
 as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
 comes from unoptimized code and not from a code regression.
 
+## Test build optimization
+
+`cargo test` and `cargo nextest` build the text, rasterizer, hashing and PNG
+crates at `opt-level = 2`, set by `[profile.test.package.*]` in the root
+`Cargo.toml`. The settings and drawing tests run that code on the CPU, and
+unoptimized it dominated their time. Assertions and overflow checks stay on and
+the application crate stays unoptimized. The captured frames were byte-identical
+with and without the setting on Linux x86-64. A change to `sugarloaf` takes
+longer to compile for tests in return. Add a crate to the list only with its test
+time before and after.
+
+A test rasterizer that fills rectangles visits `visual_quality::pixel_span` for
+each one, not the whole canvas, and keeps its own pixel-centre test.
+
 ## Idle title tick
 
 The two-second title tick used to request a frame every time, so an idle window
