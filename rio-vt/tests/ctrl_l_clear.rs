@@ -385,7 +385,9 @@ fn native_wsl_bash_ctrl_l_preserves_partial_input() {
     );
     terminal.set_resize_policy(ResizePolicy::Conpty);
     let mut parser = Processor::default();
-    read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
+    // A cold distribution can stay silent longer than the quiet window, and
+    // input typed before Bash is ready is only echoed. Wait for the prompt.
+    read_until_quiet(&mut pty, &mut terminal, &mut parser, Some(b"bash-"));
 
     pty.writer()
         .write_all(b"printf 'WSL-CLEAR-ROW\\n%.0s' {1..40}\r")
