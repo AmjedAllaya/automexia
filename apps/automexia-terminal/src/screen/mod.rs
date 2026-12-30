@@ -18,6 +18,7 @@ mod git_screen;
 mod grid_lifecycle;
 pub mod hint;
 mod ime;
+mod link_hover;
 mod paste_preview;
 mod picture_paste;
 mod settings;
@@ -995,6 +996,7 @@ pub struct Screen<'screen> {
     pub hint_state: HintState,
     hint_route: Option<usize>,
     image_preview: crate::image_preview::ImagePreview,
+    link_hover: link_hover::LinkHover,
     pub(crate) table_view: crate::table_view::TableView,
     pub(crate) settings_view: crate::settings_view::SettingsView,
     /// The color preview this window shows, and whether a saved choice sets
@@ -1297,6 +1299,7 @@ impl Screen<'_> {
             hint_state: HintState::new(config.hints.alphabet.clone()),
             hint_route: None,
             image_preview: crate::image_preview::ImagePreview::default(),
+            link_hover: link_hover::LinkHover::default(),
             table_view: crate::table_view::TableView::default(),
             settings_view: crate::settings_view::SettingsView::default(),
             color_preview: None,
@@ -7386,6 +7389,7 @@ impl Screen<'_> {
             );
         }
         crate::hints::preview::draw(&mut self.sugarloaf, &self.hint_state, table_theme);
+        self.draw_link_address(table_theme);
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);
         let has_animation = self.renderer.needs_redraw();

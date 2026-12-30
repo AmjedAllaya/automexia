@@ -2259,6 +2259,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     };
                 let preview_changed = route.path == RoutePath::Terminal
                     && route.window.screen.update_image_preview_hover();
+                if route.path == RoutePath::Terminal
+                    && route.window.screen.update_link_hover()
+                {
+                    route.request_redraw();
+                }
                 if highlight_changed || preview_changed {
                     let cursor = if route.window.screen.highlighted_hint().is_some() {
                         CursorIcon::Pointer
@@ -2922,6 +2927,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 if route.window.screen.clear_close_button_hover()
                     | route.window.screen.clear_chrome_action_hover()
                     | route.window.screen.dismiss_image_preview_hover()
+                    | route.window.screen.clear_link_hover()
                 {
                     route.request_redraw();
                 }
@@ -2957,6 +2963,13 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 route.window.screen.mouse.x = x;
                 route.window.screen.mouse.y = y;
                 route.window.screen.mouse.raw_y = position.y;
+                // Before any overlay claims the move, so a pointer that left
+                // the terminal text takes the link address with it.
+                if route.path == RoutePath::Terminal
+                    && route.window.screen.update_link_hover()
+                {
+                    route.request_redraw();
+                }
 
                 if route.window.screen.renderer.confirm_quit.is_active() {
                     let scale = route.window.screen.sugarloaf.scale_factor();
