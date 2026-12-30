@@ -660,11 +660,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         #[cfg(not(target_os = "windows"))]
         let shell_pid = *pty.child.pid.clone() as u32;
         #[cfg(target_os = "windows")]
-        let shell_pid = pty
-            .child_watcher()
-            .pid()
-            .map(std::num::NonZeroU32::get)
-            .unwrap_or(0);
+        let shell_pid = {
+            pty.set_owner_window(window_id.into());
+            pty.child_watcher()
+                .pid()
+                .map(std::num::NonZeroU32::get)
+                .unwrap_or(0)
+        };
 
         let machine = Machine::new(
             Arc::clone(&terminal),
@@ -1071,6 +1073,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     return Err(Box::new(err));
                 }
             };
+            pty.set_owner_window(window_id.into());
             shell_pid = pty
                 .child_watcher()
                 .pid()

@@ -38,6 +38,15 @@ pub struct Pty {
     managed_owned_tree: bool,
 }
 
+impl Pty {
+    /// Name the terminal window that shows this session, so that windows its
+    /// programs open appear in front of it. `window` is its native handle.
+    pub fn set_owner_window(&self, window: u64) {
+        self.backend
+            .set_owner_window(window as usize as windows_sys::Win32::Foundation::HWND);
+    }
+}
+
 impl Drop for Pty {
     fn drop(&mut self) {
         // Backend drops first and may wait for conout. A live reader alone is
