@@ -53,7 +53,8 @@ editing does not authorize claiming historical repaint rows. See
 For mixed-axis native resizing, column reflow precedes height reduction so live
 text is not prematurely archived. Printed-space fill below the cursor uses the
 native content predicate; former seam fragments retain soft wraps and non-content
-padding even after moving entirely into history.
+padding even after moving entirely into history. Erasing above the cursor
+clears every visible row above it, including the first.
 For managed ConPTY sessions, the PTY worker commits native and grid dimensions
 from the same coalesced resize. UI requests update cell metrics without reflowing
 ahead of that transaction. Renderer snapshots use the last committed grid and
