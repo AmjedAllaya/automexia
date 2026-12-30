@@ -62,18 +62,29 @@ Avoid:
 
 ## Application chrome
 
-Automexia retains blue-black surfaces, cool readable text and its cyan, purple,
-blue, lime, amber and coral vector-icon vocabulary. Passive card borders are
-subdued; brighter cyan marks keyboard input and palette selection. Ordinary
-labels remain regular-weight, with bold reserved for headings and active titles.
-Palette key labels use 11 logical pixels and fit within a bounded trailing area.
+Application chrome is calm and flat: graphite surfaces, hairline borders, one
+accent per context, and a single type scale. The terminal, its prompt and its
+output remain the visual priority. The palette, tab bar, Connection Hub and quit
+confirmation share one set of renderer tokens:
 
-The palette, Connection Hub and quit confirmation share the renderer's existing
-surface tokens. Tab and caption plates add static upper reflections and soft
-edges through existing renderer primitives. Modal cards, controls and keycaps
-use a restrained rounded hierarchy; danger controls retain their distinct warning
-treatment. No blur,
-new motion, font download or terminal-colour override is introduced.
+- surfaces step up in small, even increments (card, surface, raised) instead of
+  heavy outlines or tinted panels;
+- the accent comes from the active terminal palette, so focus, selection and the
+  active tab follow the theme you choose; the fallback accent is a cool sky blue;
+- success, warning and danger colors describe state only, and always appear with
+  text or a symbol;
+- radii follow four roles: cards 12 px, popovers 10 px, controls 8 px and keycaps
+  5 px;
+- type uses five steps (11, 12, 13.5, 15 and 17 logical pixels) in the configured
+  font. Bold marks titles and the active item. Sentence case is the default;
+  uppercase is kept for short status words and pane scope labels;
+- floating surfaces cast one soft offset shadow, lighter for popovers than for
+  dialogs;
+- there are no gradients, glows, reflections, blur, or idle animation.
+
+Palette key labels and the smallest captions (badges, counters, scope pills and
+footers) share the 11-pixel step and fit within bounded areas. Text on filled
+badges derives its colour from the fill, so light themes keep it readable.
 Settings and Customizations use compact navigation rows with trailing chevrons,
 inline controls that stack in narrow panes, and content-sized confirmations.
 Repeated section/source labels stay out of the visual list; complete setting
