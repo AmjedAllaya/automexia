@@ -900,10 +900,21 @@ try {
     Set-Acl -LiteralPath $profilePath -AclObject $ownRuleAcl
     $profileAcl = (Get-Acl -LiteralPath $profilePath).GetSecurityDescriptorSddlForm(
         [Security.AccessControl.AccessControlSections]::Access)
+    # A profile that an earlier install left with a copy of every inherited rule.
+    $copiedProfile = Join-Path $installerFixture 'OneDrive\Documents\WindowsPowerShell\Copied_profile.ps1'
+    [IO.File]::WriteAllText($copiedProfile, "# existing copied`r`n", [Text.UTF8Encoding]::new($false))
+    $copiedAcl = Get-Acl -LiteralPath $copiedProfile
+    $inheritedOnly = $copiedAcl.GetSecurityDescriptorSddlForm(
+        [Security.AccessControl.AccessControlSections]::Access)
+    foreach ($rule in @($copiedAcl.GetAccessRules($false, $true, [Security.Principal.SecurityIdentifier]))) {
+        $copiedAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $rule.IdentityReference, $rule.FileSystemRights, $rule.AccessControlType))
+    }
+    Set-Acl -LiteralPath $copiedProfile -AclObject $copiedAcl
     $installerArguments = @{
         SkipWsl = $true
         Quiet = $true
-        PowerShellProfilePathOverride = @($profilePath, $unicodeProfile)
+        PowerShellProfilePathOverride = @($profilePath, $unicodeProfile, $copiedProfile)
     }
     & $installerPath @installerArguments
     $installedRoot = Join-Path $installerFixture 'Automexia\shell-integration'
@@ -933,6 +944,11 @@ try {
             (Get-Acl -LiteralPath $profilePath).GetSecurityDescriptorSddlForm(
                 [Security.AccessControl.AccessControlSections]::Access)))) {
         throw 'Windows installer did not preserve a profile rule of its own'
+    }
+    if (-not (Test-AutomexiaEquivalentFileAccess $inheritedOnly (
+            (Get-Acl -LiteralPath $copiedProfile).GetSecurityDescriptorSddlForm(
+                [Security.AccessControl.AccessControlSections]::Access)))) {
+        throw 'Windows installer did not repair copied profile rules'
     }
     $installedCmdBytes = [IO.File]::ReadAllBytes($installedCmd)
     if (($installedCmdBytes | Where-Object { $_ -gt 127 } | Select-Object -First 1) -or

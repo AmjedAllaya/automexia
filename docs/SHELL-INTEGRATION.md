@@ -158,7 +158,8 @@ because shells use it to repaint rows of a prompt that is already on screen.
 The Windows installer and uninstaller add and remove one marked block in the
 PowerShell profile files. They keep each file's encoding and permissions. A
 profile that only inherits permissions from its folder still only inherits them
-afterwards, and rules of its own stay.
+afterwards, and rules of its own stay. A profile with exactly one copy of every
+inherited rule, which earlier versions left behind, inherits them again.
 
 ### Native command completion
 
