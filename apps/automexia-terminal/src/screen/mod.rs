@@ -3741,6 +3741,20 @@ impl Screen<'_> {
         clipboard.set(ty, text);
     }
 
+    /// Copy what a finished pointer gesture selected: to the primary selection,
+    /// where a middle click reads it (only Linux has one), and with
+    /// `copy-on-select` to the clipboard too.
+    pub fn copy_finished_selection(
+        &mut self,
+        copy_on_select: bool,
+        clipboard: &mut Clipboard,
+    ) {
+        self.copy_selection(ClipboardType::Selection, clipboard);
+        if copy_on_select {
+            self.copy_selection(ClipboardType::Clipboard, clipboard);
+        }
+    }
+
     #[inline]
     pub fn select_all(&mut self) {
         let current = self.context_manager.current_mut();
@@ -3804,14 +3818,7 @@ impl Screen<'_> {
     }
 
     #[inline]
-    fn start_selection(
-        &mut self,
-        ty: SelectionType,
-        point: Pos,
-        side: Side,
-        clipboard: &mut Clipboard,
-    ) {
-        self.copy_selection(ClipboardType::Selection, clipboard);
+    fn start_selection(&mut self, ty: SelectionType, point: Pos, side: Side) {
         let current = self.context_manager.current_mut();
         let mut terminal = current.terminal.lock();
         let selection = Selection::new(ty, point, side);
@@ -3847,7 +3854,7 @@ impl Screen<'_> {
             _ => {
                 let pos = terminal.vi_mode_cursor.pos;
                 drop(terminal);
-                self.start_selection(ty, pos, side, clipboard)
+                self.start_selection(ty, pos, side)
             }
         }
 
@@ -5435,8 +5442,9 @@ impl Screen<'_> {
     }
 
     #[inline]
-    pub fn on_left_click(&mut self, point: Pos, clipboard: &mut Clipboard) {
+    pub fn on_left_click(&mut self, point: Pos) {
         let side = self.mouse.square_side;
+        self.mouse.selection_gesture = self.mouse.click_state != ClickState::None;
 
         match self.mouse.click_state {
             ClickState::Click => {
@@ -5448,27 +5456,17 @@ impl Screen<'_> {
 
                     // Start new empty selection.
                     if self.modifiers.state().control_key() {
-                        self.start_selection(
-                            SelectionType::Block,
-                            point,
-                            side,
-                            clipboard,
-                        );
+                        self.start_selection(SelectionType::Block, point, side);
                     } else {
-                        self.start_selection(
-                            SelectionType::Simple,
-                            point,
-                            side,
-                            clipboard,
-                        );
+                        self.start_selection(SelectionType::Simple, point, side);
                     }
                 }
             }
             ClickState::DoubleClick => {
-                self.start_selection(SelectionType::Semantic, point, side, clipboard);
+                self.start_selection(SelectionType::Semantic, point, side);
             }
             ClickState::TripleClick => {
-                self.start_selection(SelectionType::Lines, point, side, clipboard);
+                self.start_selection(SelectionType::Lines, point, side);
             }
             ClickState::None => (),
         };
@@ -5690,7 +5688,7 @@ impl Screen<'_> {
             // Create a selection for the focused match.
             let start = *focused_match.start();
             let end = *focused_match.end();
-            self.start_selection(SelectionType::Simple, start, Side::Left, clipboard);
+            self.start_selection(SelectionType::Simple, start, Side::Left);
             self.update_selection(end, Side::Right);
             self.copy_selection(ClipboardType::Selection, clipboard);
         }
