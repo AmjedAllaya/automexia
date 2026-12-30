@@ -385,6 +385,8 @@ mod tests {
 
         let finisher = copy.finisher_folder().unwrap();
         fs::write(finisher.join("automexia-update-helper.exe"), b"copy").unwrap();
+        // Windows refuses to remove a package while it is held.
+        drop(held);
         // A new download clears packages, not the folder of a running copy.
         download(&copy, NAME, b"again").keep().unwrap();
         assert!(finisher.join("automexia-update-helper.exe").is_file());

@@ -895,7 +895,11 @@ if grep -rnE '38;[25];' "$root/shell-integration/bash" "$root/shell-integration/
 fi
 grep -qF "AUTOMEXIA_SHELL_INTEGRATION" "$root/shell-integration/bash/automexia.bash"
 grep -qF '\xCE\xBB' "$root/shell-integration/bash/automexia.bash"
-[[ $PS1 == *$'\u03BB'* ]]
+# A locale without UTF-8 splits the glyph's two bytes across \[ \] so that
+# readline counts one column, so compare the text with those markers removed.
+prompt_text=${PS1//'\['/}
+prompt_text=${prompt_text//'\]'/}
+[[ $prompt_text == *$'\xCE\xBB'* ]]
 [[ $PS1 != *'\w'* ]]
 # Leave native explicit syntax colors authoritative; plain input starts in the
 # default foreground so the shared command/option accent can be displayed.
@@ -1005,11 +1009,12 @@ done
 
 badge_filter="$root/shell-integration/posix/automexia-eza-filter.pl"
 [[ -r $badge_filter ]]
-badge_input=$'\e[38;5;39m\uE5FF \e[1mconfig\e[0m  \e[38;5;39m\uE5FF \e[1mrio-vt\e[0m  \e[38;5;39m\uE5FF \e[1mordinary\e[0m'
+# UTF-8 bytes rather than \u escapes, which a locale without UTF-8 leaves as text.
+badge_input=$'\e[38;5;39m\xEE\x97\xBF \e[1mconfig\e[0m  \e[38;5;39m\xEE\x97\xBF \e[1mrio-vt\e[0m  \e[38;5;39m\xEE\x97\xBF \e[1mordinary\e[0m'
 badge_output=$(printf '%s\n' "$badge_input" | perl -CS "$badge_filter")
-[[ $badge_output == *$'\U000F107F \e[1mconfig'* ]]
-[[ $badge_output == *$'\U000F19F6 \e[1mrio-vt'* ]]
-[[ $badge_output == *$'\uE5FF \e[1mordinary'* ]]
+[[ $badge_output == *$'\xF3\xB1\x81\xBF \e[1mconfig'* ]]
+[[ $badge_output == *$'\xF3\xB1\xA7\xB6 \e[1mrio-vt'* ]]
+[[ $badge_output == *$'\xEE\x97\xBF \e[1mordinary'* ]]
 [[ $badge_output == *$'\e[33m'* ]]
 [[ $badge_output == *$'\e[36m'* ]]
 
