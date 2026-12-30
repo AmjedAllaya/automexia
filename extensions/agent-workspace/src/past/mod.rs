@@ -184,11 +184,18 @@ pub struct Found {
     pub helper: bool,
 }
 
+/// Whether Automexia can read the sessions this agent saves. The others keep
+/// their history in formats it does not know.
+pub const fn reads(agent: AgentKind) -> bool {
+    matches!(agent, AgentKind::ClaudeCode | AgentKind::Codex)
+}
+
 /// Every session file below the agent's own folder, newest first.
 pub fn find(agent: AgentKind, home: &Path) -> Vec<Found> {
     let roots: &[&str] = match agent {
         AgentKind::ClaudeCode => &["projects"],
         AgentKind::Codex => &["sessions", "archived_sessions"],
+        AgentKind::QwenCode | AgentKind::Copilot => &[],
     };
     let mut found = Vec::new();
     let mut seen = 0;
@@ -270,6 +277,7 @@ pub fn read(agent: AgentKind, found: &Found, want: Want) -> io::Result<Session> 
             match agent {
                 AgentKind::ClaudeCode => claude::line(&mut builder, &value),
                 AgentKind::Codex => codex::line(&mut builder, &value),
+                AgentKind::QwenCode | AgentKind::Copilot => {}
             }
         }
         true
@@ -287,8 +295,8 @@ pub fn folder_of(agent: AgentKind, found: &Found) -> Option<String> {
         let value = serde_json::from_slice::<Value>(line).ok();
         folder = value.as_ref().and_then(|value| {
             let holder = match agent {
-                AgentKind::ClaudeCode => value,
                 AgentKind::Codex => &value["payload"],
+                _ => value,
             };
             holder["cwd"].as_str().map(str::to_owned)
         });
@@ -305,6 +313,7 @@ fn about_spending(agent: AgentKind, line: &[u8]) -> bool {
     match agent {
         AgentKind::ClaudeCode => line.contains("\"usage\""),
         AgentKind::Codex => line.contains("token_count") || line.contains("session_meta"),
+        AgentKind::QwenCode | AgentKind::Copilot => false,
     }
 }
 

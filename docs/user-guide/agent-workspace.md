@@ -1,8 +1,9 @@
 # Agent workspace
 
 Automexia can follow the AI coding agents that run in your panes. It supports
-Claude Code and Codex. For each agent pane it shows whether the agent is
-working, waiting for you, finished or failed. When an agent wants to run
+Claude Code, Codex, Qwen Code and GitHub Copilot CLI (see
+[which agents do what](#which-agents-do-what)). For each agent pane it shows
+whether the agent is working, waiting for you, finished or failed. When an agent wants to run
 something risky, you approve or deny it in one place instead of hunting for the
 right pane. A rule file can answer common cases for you, and an append-only
 audit log records what each agent ran.
@@ -46,7 +47,7 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent setup
    ```
 
-   It looks for Claude Code and Codex on your `PATH`, lists exactly what it
+   It looks for the supported agents on your `PATH`, lists exactly what it
    would change (the hooks it would add to each agent's settings file, and a
    starter rule file if you have none), and asks before it writes anything.
    `--dry-run` only shows the list. `--yes` applies without asking, which is what
@@ -63,11 +64,12 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent hooks preview --agent claude-code
    automexia agent hooks install --agent claude-code
    automexia agent hooks install --agent codex
+   automexia agent hooks install --agent qwen-code
+   automexia agent hooks install --agent copilot
    ```
 
-   Restart running Claude Code sessions to load the hooks. Codex asks you to
-   review new hooks before it runs them: start Codex and run `/hooks` to trust
-   them.
+   Restart running sessions to load the hooks. Codex asks you to review new
+   hooks before it runs them: start Codex and run `/hooks` to trust them.
 
 3. Optionally write a starter rule file, check it, and edit it:
 
@@ -82,7 +84,28 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent board
    ```
 
-5. Start Claude Code or Codex in any pane that Automexia opened after step 1.
+5. Start your agent in any pane that Automexia opened after step 1.
+
+## Which agents do what
+
+| Agent | Command | Approve and deny on cards | Waiting for you | Finished and failed | Earlier sessions and tokens |
+|---|---|---|---|---|---|
+| Claude Code | `claude-code` | Yes, plans too | Yes | Both | Yes |
+| Codex | `codex` | Yes | For approvals only | Finished only | Yes |
+| Qwen Code | `qwen-code` | Yes, plans too | Yes | Both | Not yet |
+| GitHub Copilot CLI | `copilot` | Yes | Yes | Finished only | Not yet |
+
+Checkpoints and deny rules work for all four.
+
+- Your rule file uses Claude Code's tool names (`Bash`, `Edit`, `Write`,
+  `Read`) for every agent. Qwen Code's own names are read as those.
+- Copilot CLI asks Automexia before it looks at its own allow rules. A call you
+  already allowed in Copilot can therefore still raise a card. Add an `allow`
+  rule in Automexia for it, or set `default = "defer"` so that only your `ask`
+  rules raise cards and Copilot handles the rest.
+- Copilot keeps Automexia's hooks in a file of their own,
+  `hooks/automexia.json` in `~/.copilot` or in the folder `COPILOT_HOME` names.
+  Qwen Code's are added to `settings.json` in `~/.qwen` or in `QWEN_HOME`.
 
 ## The board
 
@@ -329,7 +352,7 @@ automexia agent checkpoint restore 2 --yes  # do it
 saves what is there now, so `automexia agent checkpoint restore 1 --yes` undoes
 it. Use `--repo <DIR>` to work in another folder.
 
-It is on whenever the agent workspace is, for Claude Code and Codex in panes
+It is on whenever the agent workspace is, for every supported agent in panes
 opened by Automexia, and needs no board. To turn it off, add
 `checkpoints = false` under `[agents]` and open a new pane. An agent waits for
 the copy before it starts, usually well under a second; after ten seconds it
@@ -364,8 +387,8 @@ distribution, which therefore needs Git.
 
 ## Earlier sessions
 
-Claude Code and Codex each keep a file for every session. To read them, also for
-sessions that ran outside Automexia:
+Claude Code and Codex each keep a file for every session. Automexia reads these
+two, also for sessions that ran outside Automexia:
 
 ```
 automexia agent history
