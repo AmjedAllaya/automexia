@@ -326,6 +326,9 @@ pub struct Config {
     /// Whether programs may replace the clipboard with OSC 52. Never a read.
     #[serde(default = "bool::default", rename = "program-clipboard-write")]
     pub program_clipboard_write: bool,
+    /// Whether the shell integration leaves the person's own prompt in place.
+    #[serde(default = "bool::default", rename = "keep-shell-prompt")]
+    pub keep_shell_prompt: bool,
     #[serde(
         default = "bool::default",
         rename = "hide-mouse-cursor-when-typing",
@@ -967,6 +970,7 @@ impl Default for Config {
             confirm_before_quit: true,
             copy_on_select: false,
             program_clipboard_write: false,
+            keep_shell_prompt: false,
             hide_cursor_when_typing: false,
             draw_bold_text_with_light_colors: false,
             hints: Hints::default(),

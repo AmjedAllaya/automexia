@@ -62,10 +62,32 @@ set "AUTOMEXIA_CMD_IDENTITY=%AUTOMEXIA_ESC%]1337;SetUserVar=automexia_env_pendin
 set "AUTOMEXIA_CMD_DONE=%AUTOMEXIA_ESC%]133;D%AUTOMEXIA_ESC%\"
 <nul set /p "=%AUTOMEXIA_CMD_IDENTITY%"
 
+if not "%AUTOMEXIA_KEEP_PROMPT%"=="1" goto :automexia_cmd_prompt
+
+rem The keep-shell-prompt setting keeps your own PROMPT, or CMD's default, and
+rem only adds the command marks around it. A nested CMD inherits an already
+rem marked PROMPT, so the unmarked one is remembered.
+if not defined PROMPT goto :automexia_cmd_saved_prompt
+set PROMPT | findstr /L /C:"automexia_" >nul 2>nul
+if errorlevel 1 set "AUTOMEXIA_CMD_USER_PROMPT=%PROMPT%"
+:automexia_cmd_saved_prompt
+if not defined AUTOMEXIA_CMD_USER_PROMPT set "AUTOMEXIA_CMD_USER_PROMPT=$P$G"
+<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=automexia_prompt_style=b3du%AUTOMEXIA_ESC%\"
+rem A PROMPT this long would not fit beside the marks within CMD's limit, so it
+rem is left exactly as it is.
+set "AUTOMEXIA_CMD_LONG_PROMPT=%AUTOMEXIA_CMD_USER_PROMPT:~80,1%"
+if defined AUTOMEXIA_CMD_LONG_PROMPT set "PROMPT=%AUTOMEXIA_CMD_USER_PROMPT%"
+if defined AUTOMEXIA_CMD_LONG_PROMPT goto :automexia_cmd_prompt_ready
+set "PROMPT=%AUTOMEXIA_CMD_IDENTITY%%AUTOMEXIA_CMD_DONE%$E]2;CMD - $P$E\$E]7;file:///$P$E\$E]1337;SetUserVar=automexia_prompt_active=MQ==$E\$E]133;A$E\%AUTOMEXIA_CMD_USER_PROMPT%$E]133;B$E\"
+goto :automexia_cmd_prompt_ready
+
+:automexia_cmd_prompt
+<nul set /p "=%AUTOMEXIA_ESC%]1337;SetUserVar=automexia_prompt_style=%AUTOMEXIA_ESC%\"
 rem CMD expands $P every time it paints a prompt, so OSC 7, the window title,
 rem and the complete semantic path update immediately after every `cd`. The
 rem first blank row and path row are terminal-owned; CMD owns only lambda/input.
 set "PROMPT=%AUTOMEXIA_CMD_IDENTITY%%AUTOMEXIA_CMD_DONE%$E]2;CMD - $P$E\$E]7;file:///$P$E\$E]1337;SetUserVar=automexia_prompt_active=MQ==$E\$E]133;A$E\$S$_$E]133;P;k=c$E\$E[34m$P$E[0m$_$E]133;P;k=c$E\$E[36m%AUTOMEXIA_CMD_PROMPT_GLYPH%$E[0m$S$E]133;B$E\"
+:automexia_cmd_prompt_ready
 
 rem CMD has no object formatting system. These interactive DOSKEY macros call
 rem a display-only PowerShell helper and leave built-in DIR and cmd /c intact.
@@ -78,6 +100,7 @@ set "AUTOMEXIA_ESC="
 set "AUTOMEXIA_CMD_IDENTITY="
 set "AUTOMEXIA_CMD_DONE="
 set "AUTOMEXIA_CMD_PROMPT_GLYPH="
+set "AUTOMEXIA_CMD_LONG_PROMPT="
 rem CP3.1 aliases are verified once as a complete immutable generation, then
 rem DOSKEY loads the exact reviewed macro file. No per-alias process is created.
 set "AUTOMEXIA_ALIAS_CONFIG_ROOT=%AUTOMEXIA_CONFIG_HOME%"

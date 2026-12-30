@@ -399,6 +399,8 @@ pub struct ContextManagerConfig {
     pub scrollback_history_limit: usize,
     /// Whether panes let programs replace the clipboard with OSC 52.
     pub program_clipboard_write: bool,
+    /// Whether new sessions keep the person's own shell prompt.
+    pub keep_shell_prompt: bool,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -894,6 +896,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 config.use_fork,
             )
         };
+
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        {
+            use crate::automexia::shell_integration as integration;
+            integration::apply_prompt_preference(
+                &mut launch_environment,
+                config.keep_shell_prompt,
+                std::env::var_os(integration::KEEP_PROMPT_ENV).is_some(),
+            );
+        }
 
         // Let any extension that offers a pane environment add its variables,
         // for example so an agent started here can find the agent workspace.
@@ -2325,6 +2337,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        self.config.keep_shell_prompt = config.keep_shell_prompt;
         if self.config.program_clipboard_write != config.program_clipboard_write {
             self.config.program_clipboard_write = config.program_clipboard_write;
             // Every live terminal, including hidden local tabs and closed tabs
@@ -3012,6 +3025,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
             program_clipboard_write: config.program_clipboard_write,
+            keep_shell_prompt: config.keep_shell_prompt,
         };
 
         let current = self.current();

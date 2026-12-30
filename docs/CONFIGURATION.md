@@ -158,6 +158,7 @@ blinking = false
 | `confirm-before-quit` | bool / `true` | Confirm destructive application quit when required; intermediate OS-window close remains window-scoped. |
 | `copy-on-select` | bool / `false` | Copy selection automatically. Selection-aware `Ctrl+C` works independently. |
 | `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |
+| `keep-shell-prompt` | bool / `false` | Show your shell's own prompt instead of Automexia's in Bash, Zsh, PowerShell and Command Prompt. Applies to new sessions. See [Keeping your own prompt](user-guide/commands-and-shell.md#keeping-your-own-prompt). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |

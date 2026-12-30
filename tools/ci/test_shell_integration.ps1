@@ -258,6 +258,46 @@ if ($nativeCmdResult -ne 'AUTOMEXIA_CMD_NATIVE_OK') {
     throw 'Explicit cmd /c behavior was changed by Automexia integration'
 }
 
+# keep-shell-prompt leaves the person's own prompt in place. The integration
+# loads once per process, so a fresh host of the same kind runs this.
+$keptPromptScript = Join-Path ([IO.Path]::GetTempPath()) "automexia-kept-prompt-$PID.ps1"
+@'
+param([string]$Integration)
+$ErrorActionPreference = 'Stop'
+$env:TERM_PROGRAM = 'Automexia'
+function global:prompt { "OWN[$?]> " }
+$captured = New-Object System.IO.StringWriter
+$original = [Console]::Out
+try {
+    [Console]::SetOut($captured)
+    . $Integration
+    Get-Item -LiteralPath (Join-Path $Integration 'missing') -ErrorAction SilentlyContinue
+    $failed = prompt
+    $null = 1
+    $succeeded = prompt
+} finally {
+    [Console]::SetOut($original)
+}
+$esc = [char]27
+$bel = [char]7
+$expectedFailed = [regex]::Escape("$esc]133;A;aid=1$($bel)OWN[False]> $esc]133;B")
+$expectedSucceeded = [regex]::Escape("$esc]133;A;aid=2$($bel)OWN[True]> $esc]133;B")
+if ($failed -notmatch "^$expectedFailed") { throw "kept prompt after a failure: $failed" }
+if ($succeeded -notmatch "^$expectedSucceeded") { throw "kept prompt after success: $succeeded" }
+if (-not $captured.ToString().Contains("SetUserVar=automexia_prompt_style=b3du$bel")) {
+    throw 'the kept prompt was not reported to the terminal'
+}
+'@ | Set-Content -LiteralPath $keptPromptScript -Encoding UTF8
+$hostExecutable = (Get-Process -Id $PID).Path
+try {
+    $env:AUTOMEXIA_KEEP_PROMPT = '1'
+    & $hostExecutable -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $keptPromptScript $integration
+    if ($LASTEXITCODE -ne 0) { throw 'PowerShell did not keep the user''s own prompt' }
+} finally {
+    Remove-Item Env:AUTOMEXIA_KEEP_PROMPT -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $keptPromptScript -Force -ErrorAction SilentlyContinue
+}
+
 $samplePath = "D:\cloud project\$([char]0x00E9)\automexia-terminal"
 $styledPath = Format-AutomexiaPromptPath -Path $samplePath
 $escape = [char]27

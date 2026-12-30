@@ -14,6 +14,11 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
     $script:AutomexiaCachedPromptPath = $null
     $script:AutomexiaCachedStyledPromptPath = ''
     $script:AutomexiaWrappedNativeExitCode = $null
+    # The keep-shell-prompt setting: leave the person's own prompt in place and
+    # only add the command marks around it. Their profile has already run.
+    $script:AutomexiaKeepPrompt = $env:AUTOMEXIA_KEEP_PROMPT -eq '1'
+    $script:AutomexiaPromptStyle = if ($script:AutomexiaKeepPrompt) { 'b3du' } else { '' }
+    $script:AutomexiaUserPrompt = if ($script:AutomexiaKeepPrompt) { ${function:prompt} }
 
     $env:COLORTERM = 'truecolor'
     $env:TERM_PROGRAM = 'Automexia'
@@ -306,6 +311,8 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_os_name=$script:AutomexiaOsName$script:AutomexiaBel")
         Publish-AutomexiaLocationHints
         Publish-AutomexiaSelectorHints
+        # Who draws the prompt. The empty value clears an outer shell's answer.
+        [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_prompt_style=$script:AutomexiaPromptStyle$script:AutomexiaBel")
         [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_shell=MQ==$script:AutomexiaBel")
         [Console]::Write("$script:AutomexiaEsc]1337;SetUserVar=automexia_env_pending=MA==$script:AutomexiaBel")
     }
@@ -485,6 +492,17 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         $start = "$script:AutomexiaEsc]133;A;aid=$script:AutomexiaPromptGeneration$script:AutomexiaBel"
         $continuation = "$script:AutomexiaEsc]133;P;k=c;aid=$script:AutomexiaPromptGeneration$script:AutomexiaBel"
         $input = "$script:AutomexiaEsc]133;B$script:AutomexiaWslInputOption$script:AutomexiaBel"
+        if ($script:AutomexiaKeepPrompt) {
+            [Console]::Write($done + $osc7 + $title + $ready)
+            # Their prompt reads $? itself, to show that a command failed.
+            if ($exitCode -ne 0) { Write-Error 'failed' -ErrorAction Ignore }
+            $userOutput = @(if ($script:AutomexiaUserPrompt) { & $script:AutomexiaUserPrompt })
+            # PowerShell shows only the first value a prompt returns.
+            $userText = if ($userOutput.Count -gt 0) { [string]$userOutput[0] } else { '' }
+            if (-not $userText) { $userText = 'PS> ' }
+            # Both marks are in the returned text, so a redraw repeats them.
+            return $start + $userText + $input
+        }
         $pathPrompt = Format-AutomexiaPromptPath -Path $promptPath
         $lambdaColor = if ($exitCode -eq 0) { '32' } else { '31' }
         $lambdaGlyph = [char]0x03BB

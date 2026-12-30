@@ -12,6 +12,7 @@ font-size = 19.0
 cursor-shape = "Underline"
 copy-on-select = true
 program-clipboard-write = true
+keep-shell-prompt = true
 confirm-before-quit = false
 hide-cursor-when-typing = true
 selection-foreground = true

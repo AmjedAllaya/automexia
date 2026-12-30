@@ -59,6 +59,10 @@ if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! (( ${+aliases[ssh]} || ${+functions[ssh]}
 fi
 typeset -gi __automexia_prompt_generation=${__automexia_prompt_generation:-0}
 typeset -gi __automexia_prompt_is_active=0
+# The keep-shell-prompt setting: leave the person's own PROMPT in place and only
+# add the command marks around it.
+typeset -g __automexia_keep_prompt=
+[[ ${AUTOMEXIA_KEEP_PROMPT:-} != 1 ]] || __automexia_keep_prompt=1
 
 autoload -Uz add-zsh-hook
 
@@ -267,6 +271,9 @@ __automexia_publish_static_metadata() {
   # base64("1") and base64("zsh") are constant.
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=enNo\a'
+  # Who draws the prompt. The empty value clears an outer shell's answer.
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_prompt_style='
+  __automexia_identity_frame+=${__automexia_keep_prompt:+b3du}$'\a'
 }
 __automexia_publish_static_metadata
 unfunction __automexia_publish_static_metadata 2>/dev/null || true
@@ -520,6 +527,22 @@ __automexia_print_colored_path() {
   printf '%s' "$reset_color"
 }
 
+# Keep the person's prompt and mark where it starts and where input begins. ZLE
+# redraws the whole PROMPT, so both marks live inside it; earlier start marks
+# are removed before the new one is added.
+__automexia_mark_own_prompt() {
+  # Without percent escapes the marks would print as text.
+  [[ -o prompt_percent ]] || return 0
+  emulate -L zsh
+  local start=$'%{\e]133;A;aid=' stop=$'\a%}' finish=$'%{\e]133;B\a%}' tail
+  while [[ $PROMPT == *"$start"* ]]; do
+    tail=${PROMPT#*"$start"}
+    PROMPT=${PROMPT%%"$start"*}${tail#*"$stop"}
+  done
+  [[ $PROMPT == *"$finish"* ]] || PROMPT+=$finish
+  PROMPT=$start$__automexia_prompt_generation$stop$PROMPT
+}
+
 __automexia_precmd() {
   # `status` is a read-only special parameter in Zsh; use a private name so
   # the hook works under both interactive Zsh and the non-interactive tests.
@@ -547,6 +570,11 @@ __automexia_precmd() {
   printf '\e]2;%s@%s: %s\a' "$title_user" "$title_host" "$title_directory"
   ((__automexia_prompt_generation += 1))
   __automexia_prompt_is_active=1
+  if [[ -n $__automexia_keep_prompt ]]; then
+    printf '\e]1337;SetUserVar=automexia_prompt_active=MQ==\a'
+    __automexia_mark_own_prompt
+    return 0
+  fi
   # Automexia owns the stable context spacer and complete path rows. ZLE owns
   # only the lambda, editable command, and cursor row, so its delayed SIGWINCH
   # repaint cannot erase or duplicate the terminal-owned path.
@@ -571,11 +599,13 @@ __automexia_preexec() {
 }
 add-zsh-hook precmd __automexia_precmd
 add-zsh-hook preexec __automexia_preexec
-setopt PROMPT_SUBST
-
 # `precmd` emits the stable context and complete path rows. ZLE owns only the
-# editable lambda row.
-PROMPT=''
+# editable lambda row. A kept prompt stays exactly as the person set it,
+# including whether it is expanded.
+if [[ -z $__automexia_keep_prompt ]]; then
+  setopt PROMPT_SUBST
+  PROMPT=''
+fi
 
 # Completion is independently removable and never calls `compinit`; the user's
 # existing compsys setup remains authoritative.
