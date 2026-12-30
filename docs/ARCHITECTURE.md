@@ -38,6 +38,9 @@ before PTY allocation. Explicit environment batches are checked before wide
 copies and use native ordinal name identity with last-override precedence;
 see [ADR 0071](adr/0071-validated-windows-launch-boundaries.md).
 
+Screen edits follow the VT rules around the cursor. Deleting characters moves and
+blanks only cells at and right of the cursor, however large the count.
+
 The native PTY adapter selects the core grid's resize policy before output is
 served. ConPTY (including WSL on Windows) retains its history-free mutable
 viewport origin; Unix PTYs retain their native reflow behavior. Wrapped history
