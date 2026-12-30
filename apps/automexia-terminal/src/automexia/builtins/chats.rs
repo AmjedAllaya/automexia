@@ -45,6 +45,7 @@ pub fn registration() -> Registration {
             folder,
             files: FILES,
         })),
+        decisions: None,
     }
 }
 

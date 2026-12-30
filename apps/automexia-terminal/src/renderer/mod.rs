@@ -7,6 +7,7 @@ pub mod compatibility_inspector;
 pub mod confirm_quit;
 pub mod connection_hub;
 pub mod custom_cursor;
+pub(crate) mod decision_card;
 pub mod devops_status;
 pub mod helpers;
 #[cfg(test)]
@@ -1114,6 +1115,10 @@ pub struct Renderer {
     pub(crate) ignore_selection_fg_color: bool,
     pub search: search::SearchOverlay,
     pub suggestions: suggestions::SuggestionOverlay,
+    /// Questions extensions ask, drawn above the terminal.
+    pub(crate) decision_cards: decision_card::DecisionCards,
+    /// Set for a frame in which another overlay covers the window.
+    pub(crate) decision_cards_covered: bool,
     pub assistant: assistant::AssistantOverlay,
     pub confirm_quit: confirm_quit::ConfirmQuit,
     pub scrollbar: scrollbar::Scrollbar,
@@ -1145,6 +1150,34 @@ impl Renderer {
         self.island
             .as_ref()
             .is_some_and(|island| island.is_visible(num_tabs))
+    }
+
+    /// Where the approval card goes in this window, if one waits. `margin_top`
+    /// is the physical height of the chrome above the terminal.
+    pub(crate) fn decision_layout(
+        &self,
+        sugarloaf: &mut Sugarloaf,
+        margin_top: f32,
+    ) -> Option<decision_card::Layout> {
+        if self.decision_cards.is_empty() {
+            return None;
+        }
+        let size = sugarloaf.window_size();
+        let scale = sugarloaf.scale_factor();
+        let theme = ui_theme::UiTheme::from_colors(&self.named_colors);
+        let advance = sugarloaf
+            .text_mut()
+            .measure("0", &decision_card::code_options(theme));
+        decision_card::Layout::new(
+            &self.decision_cards,
+            decision_card::Frame {
+                width: size.width,
+                height: size.height,
+                scale,
+                top: margin_top / scale.max(0.1),
+                advance,
+            },
+        )
     }
 
     /// Final modal producer for both terminal and Welcome frames. A problem
@@ -1250,6 +1283,8 @@ impl Renderer {
             window_bg_alpha: target_bg_alpha,
             search: search::SearchOverlay::default(),
             suggestions: suggestions::SuggestionOverlay::default(),
+            decision_cards: decision_card::DecisionCards::default(),
+            decision_cards_covered: false,
             assistant: assistant::AssistantOverlay::default(),
             confirm_quit: confirm_quit::ConfirmQuit::default(),
             scrollbar: scrollbar::Scrollbar::new(config.enable_scroll_bar),
@@ -2454,6 +2489,22 @@ impl Renderer {
             sugarloaf.begin_modal_layer();
             self.suggestions.render(sugarloaf, &self.named_colors);
             sugarloaf.end_modal_layer();
+        }
+
+        // Approval cards sit above the terminal and are hidden while anything
+        // else covers the window.
+        if !self.decision_cards_covered {
+            let top = context_manager.get_current_grid_scaled_margin().top;
+            if let Some(layout) = self.decision_layout(sugarloaf, top) {
+                layout.render(
+                    sugarloaf,
+                    ui_theme,
+                    &self.decision_cards,
+                    self.command_palette.effective_shortcut(
+                        command_palette::PaletteAction::ReviewApproval,
+                    ),
+                );
+            }
         }
 
         let modal_dimensions = (window_size.width, window_size.height, scale_factor);

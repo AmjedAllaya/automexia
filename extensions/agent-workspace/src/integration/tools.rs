@@ -163,9 +163,15 @@ fn collect_facts(host: &HostFacts, args: &DoctorArgs) -> Facts {
     let spool_dir = args.spool.clone().or_else(|| host.spool_dir());
     let (board, spool) = match &spool_dir {
         Some(dir) => (
-            match Spool::new(dir).host(HOST_STALE_AFTER) {
-                Some(info) => BoardFact::Running { pid: info.pid },
-                None => BoardFact::NotRunning,
+            {
+                let spool = Spool::new(dir);
+                match spool.host(HOST_STALE_AFTER) {
+                    Some(info) if spool.is_window_host(info.pid) => {
+                        BoardFact::Window { pid: info.pid }
+                    }
+                    Some(info) => BoardFact::Running { pid: info.pid },
+                    None => BoardFact::NotRunning,
+                }
             },
             gather_spool(dir),
         ),

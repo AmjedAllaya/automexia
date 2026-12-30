@@ -4,6 +4,7 @@ use crate::router::{routes::RoutePath, Router};
 use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::screen::touch::on_touch;
 use crate::watcher::configuration_file_updates;
+use automexia_extension_api::decision::DecisionAnswer;
 #[cfg(all(
     feature = "audio",
     not(target_os = "macos"),
@@ -35,6 +36,7 @@ use crate::automexia::preferences::{
 };
 
 mod color_preview;
+mod decisions;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -324,6 +326,8 @@ pub struct Application<'a> {
     wsl_setup: wsl_setup::WslSetup,
     update_checks: Option<updates::UpdateChecks>,
     wsl_resources: wsl_resources::WslResources,
+    /// The questions extensions ask, watched on their own thread.
+    decisions: decisions::Decisions,
     pending_theme: Option<themes::PendingTheme>,
     theme_preview: Option<themes::ThemeTarget>,
     prepared_font: Option<(
@@ -441,6 +445,20 @@ impl Application<'_> {
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
             update_checks: updates::UpdateChecks::new(event_proxy.clone()),
             wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
+            decisions: {
+                let proxy = event_proxy.clone();
+                decisions::Decisions::new(
+                    crate::automexia::extension_host::host()
+                        .decision_providers()
+                        .collect(),
+                    move || {
+                        proxy.send_event(
+                            RioEventType::Rio(RioEvent::DecisionsChanged),
+                            rio_backend::event::WindowId::from(0),
+                        );
+                    },
+                )
+            },
             theme_preview: None,
             prepared_font: None,
             base_config,
@@ -1922,6 +1940,21 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ExtensionInventoryChanged) => {
                 self.extension_inventory_changed();
             }
+            RioEventType::Rio(RioEvent::DecisionsChanged) => {
+                self.show_decision_cards();
+            }
+            RioEventType::Rio(RioEvent::DecisionAnswered {
+                provider,
+                card,
+                allow,
+            }) => {
+                let answer = if allow {
+                    DecisionAnswer::Allow
+                } else {
+                    DecisionAnswer::Deny
+                };
+                self.decisions.answer(provider, card, answer);
+            }
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
@@ -2110,6 +2143,36 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             {
                 route.request_redraw();
             }
+            return;
+        }
+
+        // The Welcome screen draws no card, so none may take its input.
+        if route.path == RoutePath::Terminal
+            && route
+                .window
+                .screen
+                .handle_decision_card_window_event(&event)
+        {
+            if let WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button,
+                ..
+            } = &event
+            {
+                finish_overlay_pointer_release(
+                    &mut self.scheduler,
+                    &mut route.window.screen,
+                    *button,
+                );
+            }
+            if !matches!(event, WindowEvent::KeyboardInput { .. }) {
+                route
+                    .window
+                    .winit_window
+                    .set_cursor(route.window.screen.decision_cursor());
+                route.window.winit_window.set_cursor_visible(true);
+            }
+            route.request_redraw();
             return;
         }
 
@@ -3914,6 +3977,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_theme_work(event_loop);
         self.finish_profile_work(event_loop);
         self.finish_update_checks(event_loop);
+        // Reads the providers' settings from memory only.
+        self.decisions.follow();
         #[cfg(windows)]
         self.finish_wsl_setup();
         // Also covers switches that no window event follows, such as a pane
@@ -4021,6 +4086,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         crate::automexia::wsl::keep_warm::request_shutdown();
         if let Some(checks) = &self.update_checks {
             checks.request_shutdown();
+        }
+        // Waiting approvals go back to their agents before the panes close.
+        self.decisions.request_shutdown();
+        if !self.decisions.finish_shutdown() {
+            tracing::warn!("approval cards did not close before shutdown");
         }
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");

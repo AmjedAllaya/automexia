@@ -231,6 +231,12 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
+/// The keys that give the keyboard to a waiting approval card.
+const SHORTCUT_APPROVAL: &str = if cfg!(target_os = "macos") {
+    "Cmd+Shift+Y"
+} else {
+    "Ctrl+Shift+Y"
+};
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
     ["Cmd+Shift+G", "Cmd+Shift+R"]
@@ -323,6 +329,7 @@ enum CommandIcon {
     SshConnect,
     GitBranch,
     Review,
+    Approval,
     Extension,
     Font,
     TabColor,
@@ -682,6 +689,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::Review,
             accent: UiAccent::Cyan,
         },
+        ReviewApproval => RowPresentation {
+            icon: CommandIcon::Approval,
+            accent: UiAccent::Warning,
+        },
         OpenConnections => RowPresentation {
             icon: CommandIcon::Connections,
             accent: UiAccent::Blue,
@@ -981,6 +992,11 @@ const COMMANDS: &[Command] = &[
         title: "Reviews",
         shortcut: SCREEN_SHORTCUTS[1],
         action: PaletteAction::OpenReviews,
+    },
+    Command {
+        title: "Answer a waiting approval",
+        shortcut: SHORTCUT_APPROVAL,
+        action: PaletteAction::ReviewApproval,
     },
     Command {
         title: "Connection Hub",
@@ -2311,6 +2327,17 @@ fn draw_command_icon(
             canvas.line(7.0, 9.5, 10.0, 12.5);
             canvas.line(10.0, 12.5, 15.0, 6.5);
         }
+        // A shield with a tick: something that waits to be allowed.
+        CommandIcon::Approval => {
+            canvas.line(11.0, 2.0, 18.5, 5.0);
+            canvas.line(18.5, 5.0, 18.5, 11.0);
+            canvas.line(18.5, 11.0, 11.0, 20.0);
+            canvas.line(11.0, 20.0, 3.5, 11.0);
+            canvas.line(3.5, 11.0, 3.5, 5.0);
+            canvas.line(3.5, 5.0, 11.0, 2.0);
+            canvas.line(7.5, 10.0, 10.0, 12.5);
+            canvas.line(10.0, 12.5, 14.5, 7.5);
+        }
         CommandIcon::Connections => {
             canvas.outline(2.0, 3.0, 18.0, 6.0, 2.5);
             canvas.dot(5.0, 5.0, 2.0);
@@ -2505,6 +2532,12 @@ impl CommandPalette {
             };
             self.registry_shortcuts.push((command.action, label));
         }
+    }
+
+    /// The keys that run `action` now, if any do.
+    pub(crate) fn effective_shortcut(&self, action: PaletteAction) -> Option<&str> {
+        let command = COMMANDS.iter().find(|command| command.action == action)?;
+        Some(self.command_shortcut(command)).filter(|shortcut| *shortcut != "Enter")
     }
 
     fn command_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {

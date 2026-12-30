@@ -162,6 +162,10 @@ pub enum BoardFact {
     Running {
         pid: u32,
     },
+    /// An Automexia window answers approvals.
+    Window {
+        pid: u32,
+    },
     NotRunning,
     /// No folder for the spool could be chosen on this machine.
     NoStateDirectory,
@@ -425,12 +429,19 @@ pub fn diagnose(facts: &Facts) -> Report {
             format!("Process {pid} answers approvals."),
             None,
         ),
+        BoardFact::Window { pid } => check(
+            "board",
+            Severity::Ok,
+            "The Automexia window answers approvals.",
+            format!("Process {pid} shows each request as a card."),
+            None,
+        ),
         BoardFact::NotRunning if enabled => check(
             "board",
             Severity::Warn,
             "No board is running.",
-            "Hooks stay silent without a board, so agents ask in their own prompts and Automexia records nothing.",
-            Some("run `automexia agent board` in a pane of its own"),
+            "Without an Automexia window or a board, hooks stay silent, so agents ask in their own prompts and Automexia records nothing.",
+            Some("open Automexia (keep `cards` on), or run `automexia agent board` in a pane of its own"),
         ),
         BoardFact::NotRunning => check(
             "board",

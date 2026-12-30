@@ -7,9 +7,10 @@ something risky, you approve or deny it in one place instead of hunting for the
 right pane. A rule file can answer common cases for you, and an append-only
 audit log records what each agent ran.
 
-This is the first version. It runs in a terminal pane (`automexia agent board`)
-and does not draw cards inside the window yet. The agents' own approval prompts
-keep working exactly as before whenever Automexia is not involved.
+Approvals appear as [cards inside the window](#approvals-in-the-window), and a
+[board](#the-board) in a terminal pane (`automexia agent board`) lists every agent
+pane in one place. The agents' own approval prompts keep working exactly as
+before whenever Automexia is not involved.
 
 ## What it is and is not
 
@@ -76,13 +77,54 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent rules check
    ```
 
-4. Open the board in a pane of its own and leave it running:
+4. Start Claude Code or Codex in any pane that Automexia opened after step 1.
+   Approvals appear as cards in the window. To see every agent in one place, or
+   to work from the keyboard of a pane, also open the board and leave it running:
 
    ```text
    automexia agent board
    ```
 
-5. Start Claude Code or Codex in any pane that Automexia opened after step 1.
+## Approvals in the window
+
+While Automexia is open and the workspace is on, a request that needs your
+answer appears as a card at the top right of the window. Nothing else has to
+run. The card shows which agent asks, the folder it works in and what it wants:
+the whole command with its line breaks, the plan, or the files. A high-risk
+command and a plan carry a warning. Secrets are hidden as on the board.
+
+- **Allow** or **Deny** answers the request. A card that has just appeared
+  ignores clicks and `Enter` for a moment, so a press that was already on its
+  way cannot answer it, and a button acts when you release it.
+- **Show pane** takes you to the pane that asks, without answering.
+- **Later** shrinks the cards to a small "1 approval waiting" button and keeps
+  them waiting. A new request opens in full again.
+
+Typing keeps going to the terminal until you ask for the card: press
+`Ctrl+Shift+Y` (`Cmd+Shift+Y` on macOS) or choose **Answer a waiting approval**
+in the command palette. The keyboard starts on **Later**. `Tab` and the arrow
+keys choose a button, `Enter` presses it, `Page Up`, `Page Down`, `Up` and
+`Down` scroll a long command, and `Escape` returns to the terminal. A screen
+reader announces the card.
+
+The rule file, the timeout and the audit log work exactly as with the board. A
+request nobody answers in time goes back to the agent's own prompt. A command
+longer than 16 KiB is cut and the card says so; check it in the agent's pane
+before you answer. A window too small to show the command offers only the small
+button, so make the window larger or answer in the agent's pane.
+
+Only one place answers at a time. While `automexia agent board` runs, requests
+appear there and not in the window; quitting the board brings the cards back. A
+request that was already waiting in the window when the board started goes back
+to the agent's own prompt. With several Automexia windows, a card appears in the
+window that holds the asking pane.
+
+To answer only on the board or in the agent, turn the cards off:
+
+```toml
+[agents]
+cards = false
+```
 
 ## The board
 
@@ -524,7 +566,7 @@ you to trust the changed hooks again.
 | Every call asks, even ones your rules allow | A managed policy is present but cannot be trusted. `automexia agent policy verify` says why; ask your administrator to sign it again. |
 | The board shows no panes | Is the agent workspace turned on (Extensions in the command palette, or `[agents] enabled = true`), and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
 | A pane stays `working` after you pressed Esc in the agent | The hooks were installed before interrupts were reported. Run `automexia agent doctor`, then `automexia agent hooks install` for that agent, and restart it. |
-| An agent asks in its own prompt as before | That is the safe default: the board is not running, the question timed out, or a rule said `defer`. |
+| An agent asks in its own prompt as before | That is the safe default: no window card or board was there to answer (Automexia closed, or `cards = false` with no board), the question timed out, or a rule said `defer`. |
 | `another board is already running` | One board serves one machine. Close the other, or wait ten seconds if it stopped. |
 | `the audit log ... cannot be opened` | The log failed verification or is in use. Move it aside, or start the board with `--no-audit`. |
 | Every call is blocked when no board runs | `[agents] on-error = "deny"` is set. Use `"defer"` unless you want that. |

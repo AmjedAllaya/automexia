@@ -173,8 +173,9 @@ would approve a command. The line plus Enter stays the deliberate confirmation.
 
 A card drawn by Automexia itself, outside any pane, would need a new hosting
 point in the extension API, a renderer overlay with keyboard, mouse and
-accessibility handling, and the footer exception ADR 0008 forbids. It is still
-open and still needs native rendering evidence; see Follow-ups.
+accessibility handling, and the footer exception ADR 0008 forbids. Later,
+[ADR 0129](0129-approval-cards-in-the-window.md) added it as an overlay outside
+the footer.
 
 ## 2026-12-22 amendment: guided setup
 
@@ -276,7 +277,6 @@ copied instead of guessing which agent should get it.
 
 ## Follow-ups
 
-An approval card inside the window needs a decision about the footer, which is
-read-only by ADR 0008, and native rendering evidence. The library already
-publishes a state snapshot that such a surface can read. Detecting agents by
-process name alone, for agents without hooks, can reuse `AgentKind::detect`.
+[ADR 0129](0129-approval-cards-in-the-window.md) covers approval cards inside
+the window; native rendering evidence beyond Linux is still to be gathered.
+Detecting agents by process name alone, for agents without hooks, can reuse `AgentKind::detect`.

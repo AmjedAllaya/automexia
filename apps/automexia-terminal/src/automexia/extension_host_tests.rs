@@ -92,6 +92,7 @@ fn host_with(provider: Offer) -> ExtensionHost {
         extension_id: "example.one",
         environment: Some(Box::new(provider)),
         command: None,
+        decisions: None,
     }])
     .unwrap()
 }
@@ -282,11 +283,13 @@ fn two_extensions_each_contribute_and_share_one_wslenv() {
                 "p",
             )])))),
             command: None,
+            decisions: None,
         },
         Registration {
             extension_id: "example.two",
             environment: Some(Box::new(second)),
             command: None,
+            decisions: None,
         },
     ])
     .unwrap();
@@ -328,6 +331,7 @@ fn clearing_removes_inherited_assigned_variables_and_keeps_the_persons_switch() 
             panes: Arc::default(),
         })),
         command: None,
+        decisions: None,
     }])
     .unwrap();
     std::env::set_var("AUTOMEXIA_TEST_CLEAR_ASSIGNED", "outer");
@@ -354,6 +358,7 @@ fn command_host(commands: Vec<Serves>) -> ExtensionHost {
                 extension_id: ["example.a", "example.b", "example.c"][index],
                 environment: None,
                 command: Some(Box::new(command)),
+                decisions: None,
             })
             .collect(),
     )
@@ -498,6 +503,7 @@ fn environment_only(id: &'static str, owned: &'static [OwnedVariable]) -> Regist
             panes: Arc::default(),
         })),
         command: None,
+        decisions: None,
     }
 }
 
@@ -562,11 +568,13 @@ fn two_extensions_cannot_serve_the_same_command() {
             extension_id: "example.one",
             environment: None,
             command: Some(Box::new(Serves::new("same", 0))),
+            decisions: None,
         },
         Registration {
             extension_id: "example.two",
             environment: None,
             command: Some(Box::new(Serves::new("same", 0))),
+            decisions: None,
         },
     ];
     assert_eq!(
@@ -582,6 +590,7 @@ fn a_badly_named_command_is_refused() {
             extension_id: "example.one",
             environment: None,
             command: Some(Box::new(Serves::new(name, 0))),
+            decisions: None,
         }];
         assert!(
             matches!(refused(registrations), RegistrationError::Contract(_)),
