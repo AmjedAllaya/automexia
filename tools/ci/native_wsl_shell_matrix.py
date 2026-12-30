@@ -21,6 +21,9 @@ import time
 
 import qa_process
 
+# Guest scripts the behavioural suites read from outside the two staged folders.
+SUITE_INPUTS = ("apps/automexia-terminal/src/automexia/wsl/setup_probe.sh",
+                "apps/automexia-terminal/src/automexia/wsl/install_bash.sh")
 ROOT = Path(__file__).resolve().parents[2]
 SHELLS = ("bash", "zsh", "fish")
 
@@ -135,6 +138,7 @@ def source_digest(root: Path) -> str:
     files = sorted(path for relative in ("shell-integration", "tools/ci")
                    for path in (root / relative).rglob("*")
                    if path.is_file() and "__pycache__" not in path.parts)
+    files += [root / name for name in SUITE_INPUTS if (root / name).is_file()]
     if not files or len(files) > 4096:
         raise ValueError("WSL source manifest file bound failed")
     total = 0
@@ -170,6 +174,11 @@ def guest(shells: list[str], samples: int) -> dict:
                 raise ValueError("WSL fixture sources must not contain links")
             shutil.copytree(source_tree, native_root / relative,
                             ignore=shutil.ignore_patterns("__pycache__"))
+        for relative in SUITE_INPUTS:
+            if (ROOT / relative).is_symlink():
+                raise ValueError("WSL fixture sources must not contain links")
+            (native_root / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / relative, native_root / relative)
         if str(ROOT).startswith("/mnt/"):
             # Re-enter from the staged tree so the QA supervisor and Python
             # imports also use Linux storage during measured iterations.

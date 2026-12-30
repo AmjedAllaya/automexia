@@ -280,3 +280,31 @@ An approval card inside the window needs a decision about the footer, which is
 read-only by ADR 0008, and native rendering evidence. The library already
 publishes a state snapshot that such a surface can read. Detecting agents by
 process name alone, for agents without hooks, can reuse `AgentKind::detect`.
+
+## 2026-12-29 amendment: Qwen Code and Copilot CLI
+
+Two more agents report through documented hooks that can answer an approval, so
+each is one more adapter and nothing else in the domain changes.
+
+- **Qwen Code** uses Claude Code's hook file shape and answers. Its tool names
+  are mapped to Claude Code's, so one rule file covers both. Its hooks are
+  cancelled after 60 seconds unless told otherwise, so the approval hook asks
+  for 600.
+- **GitHub Copilot CLI** reads a file of its own under `hooks/`, lists handlers
+  without matcher groups and states a format version. The events are registered
+  under their `PascalCase` names, which makes the payload match Claude Code's;
+  the answers are Copilot's (`behavior`, `permissionDecision`). Its default hook
+  limit is 30 seconds, so the approval hook asks for 600. It asks the approval
+  hook before its own allow rules, so it can raise a card for a call Copilot
+  would have allowed. That is stated in the user guide instead of being hidden
+  by answering differently from the other agents.
+- Saved sessions are read only for Claude Code and Codex. History and usage
+  leave the others out, and refuse them by name, so that nothing reads as "no
+  sessions".
+- Gemini CLI was not added: its hooks can block a call but cannot approve one.
+- An older host rejects a request from an agent it does not know and counts it,
+  and the hook has already answered "no opinion".
+
+The formats were checked against both vendors' documentation and are covered by
+unit tests only. No real session of either agent has been run.
+

@@ -2,19 +2,23 @@
 //! nothing else: it turns a hook payload into a [`HookEvent`] and an
 //! [`Outcome`] back into the answer the agent expects.
 //!
-//! Formats here were checked against the vendors' hook documentation on
-//! 2026-12-22. They change quickly, so every field is read defensively: an
+//! Formats here were checked against the vendors' hook documentation in
+//! December 2026. They change quickly, so every field is read defensively: an
 //! unexpected shape yields an error, and the hook process then stays silent so
 //! the agent continues with its own prompts.
 
 mod claude;
 mod codex;
+mod copilot;
+mod qwen;
 mod wire;
 
 use std::fmt;
 
 pub use claude::ClaudeCodeAdapter;
 pub use codex::CodexAdapter;
+pub use copilot::CopilotAdapter;
+pub use qwen::QwenCodeAdapter;
 
 use crate::agent::AgentKind;
 use crate::event::{HookEvent, Outcome};
@@ -60,6 +64,15 @@ impl HookRegistration {
     }
 }
 
+/// How an agent's hook file lists the hooks of one event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HookLayout {
+    /// Matcher groups, each with its own list of handlers.
+    Grouped,
+    /// The handlers themselves, in a file that states its format version.
+    Flat { version: u32 },
+}
+
 /// Where an agent keeps the user-level file that holds its hooks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SettingsLocation {
@@ -88,6 +101,11 @@ pub trait AgentAdapter: Send + Sync {
     /// The agent's user-level hook file.
     fn settings_location(&self) -> SettingsLocation;
 
+    /// How that file lists hooks.
+    fn layout(&self) -> HookLayout {
+        HookLayout::Grouped
+    }
+
     /// What the user must still do, after the hooks are written, for the agent
     /// to run them.
     fn activation_note(&self) -> &'static str;
@@ -98,6 +116,8 @@ pub fn adapter_for(kind: AgentKind) -> &'static dyn AgentAdapter {
     match kind {
         AgentKind::ClaudeCode => &ClaudeCodeAdapter,
         AgentKind::Codex => &CodexAdapter,
+        AgentKind::QwenCode => &QwenCodeAdapter,
+        AgentKind::Copilot => &CopilotAdapter,
     }
 }
 
