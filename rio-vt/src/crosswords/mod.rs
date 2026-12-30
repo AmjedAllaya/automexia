@@ -5699,6 +5699,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             PromptInputShell, SemanticInput, SemanticPrompt,
         };
 
+        // Set for the first B of an owned prompt, before its input was claimed.
+        let first_input_id = self.active_semantic_prompt.as_ref().and_then(|active| {
+            (active.phase == ActivePromptPhase::Context)
+                .then_some(active.id)
+                .flatten()
+        });
         if let Some(active) = self.active_semantic_prompt.as_mut() {
             active.phase = ActivePromptPhase::Input;
             active.context_row_open = false;
@@ -5753,6 +5759,20 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 != Some("fish")
         };
         let row = self.grid.cursor.pos.row;
+        // Input typed before the editor started is echoed below the context
+        // rows, so the editor can draw its prompt on a row no mark has claimed.
+        if let Some(id) = first_input_id.filter(|id| {
+            precise_input
+                && !self.mode.contains(Mode::ALT_SCREEN)
+                && self.grid[row].semantic_prompt == SemanticPrompt::None
+                && self
+                    .active_prompt_rows(*id, false)
+                    .iter()
+                    .any(|owned| *owned < row)
+        }) {
+            self.grid[row]
+                .set_semantic_prompt(SemanticPrompt::PromptContinuation, Some(id));
+        }
         if precise_input
             && self.active_semantic_prompt.is_some()
             && !self.mode.contains(Mode::ALT_SCREEN)
@@ -8609,6 +8629,8 @@ mod device_status_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+#[cfg(test)]
+mod typed_ahead_prompt_tests;
 
 #[cfg(test)]
 mod in_band_size_reports_tests;
