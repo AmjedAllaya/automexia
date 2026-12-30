@@ -33,6 +33,8 @@ mod alt_screen_tests;
 #[cfg(test)]
 mod device_report_tests;
 #[cfg(test)]
+mod reply_echo_tests;
+#[cfg(test)]
 mod report_queries_tests;
 #[cfg(test)]
 mod user_var_chronology_tests;
@@ -920,6 +922,12 @@ impl<U: EventListener> Crosswords<U> {
         if self.wsl_start.is_some() && printed.any(|c| c != ' ') {
             self.wsl_start = None;
         }
+    }
+
+    /// Whether a shell integration mark says a command is still running. A
+    /// prompt drawn since then means it has ended.
+    pub fn command_running(&self) -> bool {
+        self.semantic_command_started.is_some() && self.active_semantic_prompt.is_none()
     }
 
     pub fn session_activity(&self) -> SessionActivity {

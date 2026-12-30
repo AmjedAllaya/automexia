@@ -2044,8 +2044,8 @@ fn process_xtgettcap_request(buffer: &[u8]) -> String {
         };
         debug!("XTGETTCAP query decoded ({} bytes)", capability_name.len());
 
-        let hex_name = encode_hex_string(&capability_name);
         if let Some(value) = get_termcap_capability(&capability_name) {
+            let hex_name = encode_hex_string(&capability_name);
             if value.is_empty() {
                 // Boolean capability
                 response.push_str(&format!("\x1bP1+r{hex_name}\x1b\\"));
@@ -2057,7 +2057,9 @@ fn process_xtgettcap_request(buffer: &[u8]) -> String {
                 response.push_str(&format!("\x1bP1+r{hex_name}={hex_value}\x1b\\"));
             }
         } else {
-            response.push_str(&format!("\x1bP0+r{hex_name}\x1b\\"));
+            // The name came from the program's output, and the reply reaches
+            // the program's input, so an unknown one is not repeated.
+            response.push_str("\x1bP0+r\x1b\\");
         }
     }
 
@@ -3529,9 +3531,9 @@ mod tests {
         assert!(response.starts_with("\x1bP1+r"));
         assert!(response.contains("436F="));
 
-        // Test invalid capability — gets its own DCS 0+r response with hex name
+        // An unknown capability is refused without its name
         let response = process_xtgettcap_request(b"5858"); // "XX"
-        assert_eq!(response, "\x1bP0+r5858\x1b\\");
+        assert_eq!(response, "\x1bP0+r\x1b\\");
 
         // Test invalid hex — skipped, empty response
         let response = process_xtgettcap_request(b"ZZ");
@@ -3552,9 +3554,9 @@ mod tests {
         let response = process_xtgettcap_request(b"524742"); // "RGB"
         assert_eq!(response, "\x1bP1+r524742=382F382F38\x1b\\");
 
-        // Test invalid capability — returns 0+r with hex-encoded name
+        // An unknown capability is refused without its name
         let response = process_xtgettcap_request(b"5858"); // "XX"
-        assert_eq!(response, "\x1bP0+r5858\x1b\\");
+        assert_eq!(response, "\x1bP0+r\x1b\\");
     }
 
     #[test]

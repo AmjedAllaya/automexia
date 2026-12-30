@@ -788,3 +788,24 @@ fn command_actions_result_id_reuse_retires_old_generation() {
         "second"
     );
 }
+
+#[test]
+fn a_command_runs_from_its_start_mark_until_the_next_prompt() {
+    let mut t = terminal();
+    assert!(!t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
+    feed(&mut t, "sleep 60\r\n\x1b]133;C\x07");
+    assert!(t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;D;0\x07");
+    assert!(!t.command_running());
+
+    // A shell that replaced itself never ends the command; the next prompt does.
+    feed(
+        &mut t,
+        "\x1b]133;A;aid=2\x07> \x1b]133;B\x07exec sh\r\n\x1b]133;C\x07",
+    );
+    assert!(t.command_running());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
+}
