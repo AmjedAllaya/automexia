@@ -1251,8 +1251,8 @@ impl Raster {
             let alpha = color[3].clamp(0.0, 1.0);
             let source = [color[0], color[1], color[2]]
                 .map(|channel| channel.clamp(0.0, 1.0) * 255.0);
-            for y in 0..height {
-                for x in 0..width {
+            for y in crate::visual_quality::pixel_span(*top, *h, self.scale, height) {
+                for x in crate::visual_quality::pixel_span(*left, *w, self.scale, width) {
                     let px = (x as f32 + 0.5) / self.scale;
                     let py = (y as f32 + 0.5) / self.scale;
                     if px >= *left && px < left + w && py >= *top && py < top + h {
