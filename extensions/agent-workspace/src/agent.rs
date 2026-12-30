@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub enum AgentKind {
     ClaudeCode,
     Codex,
+    QwenCode,
+    Copilot,
 }
 
 /// Launchers that run an agent distributed as a script package.
@@ -21,13 +23,20 @@ const LAUNCHERS: [&str; 7] = ["node", "nodejs", "bun", "deno", "npx", "bunx", "p
 const MAX_ARGS_SCANNED: usize = 8;
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Codex];
+    pub const ALL: [AgentKind; 4] = [
+        AgentKind::ClaudeCode,
+        AgentKind::Codex,
+        AgentKind::QwenCode,
+        AgentKind::Copilot,
+    ];
 
     /// Stable identifier used in files, flags and the audit log.
     pub const fn id(self) -> &'static str {
         match self {
             AgentKind::ClaudeCode => "claude-code",
             AgentKind::Codex => "codex",
+            AgentKind::QwenCode => "qwen-code",
+            AgentKind::Copilot => "copilot",
         }
     }
 
@@ -35,6 +44,8 @@ impl AgentKind {
         match self {
             AgentKind::ClaudeCode => "Claude Code",
             AgentKind::Codex => "Codex",
+            AgentKind::QwenCode => "Qwen Code",
+            AgentKind::Copilot => "GitHub Copilot CLI",
         }
     }
 
@@ -43,6 +54,8 @@ impl AgentKind {
         match id.trim().to_ascii_lowercase().as_str() {
             "claude-code" | "claude" => Some(AgentKind::ClaudeCode),
             "codex" | "codex-cli" => Some(AgentKind::Codex),
+            "qwen-code" | "qwen" => Some(AgentKind::QwenCode),
+            "copilot" | "copilot-cli" => Some(AgentKind::Copilot),
             _ => None,
         }
     }
@@ -69,6 +82,10 @@ impl AgentKind {
                     Some(AgentKind::ClaudeCode)
                 } else if normalized.contains("@openai/codex") {
                     Some(AgentKind::Codex)
+                } else if normalized.contains("@qwen-code/qwen-code") {
+                    Some(AgentKind::QwenCode)
+                } else if normalized.contains("@github/copilot") {
+                    Some(AgentKind::Copilot)
                 } else {
                     Self::from_id(&executable_name(arg))
                 }
@@ -96,7 +113,9 @@ pub struct UnknownAgent;
 
 impl fmt::Display for UnknownAgent {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("unknown agent; supported agents are claude-code and codex")
+        formatter.write_str(
+            "unknown agent; supported agents are claude-code, codex, qwen-code and copilot",
+        )
     }
 }
 

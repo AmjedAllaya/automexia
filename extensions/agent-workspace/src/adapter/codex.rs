@@ -28,8 +28,6 @@ const REGISTRATIONS: [HookRegistration; 7] = [
     HookRegistration::new("SessionEnd").within(SHORT_EVENT_SECONDS),
 ];
 
-const MAX_PATCH_PATHS: usize = 32;
-
 impl AgentAdapter for CodexAdapter {
     fn kind(&self) -> AgentKind {
         AgentKind::Codex
@@ -69,26 +67,10 @@ fn codex_tool(name: &str, input: &Value) -> ToolCall {
         .get("command")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let mut paths = Vec::new();
-    for line in patch.lines() {
-        let target = [
-            "*** Add File: ",
-            "*** Update File: ",
-            "*** Delete File: ",
-            "*** Move to: ",
-        ]
-        .iter()
-        .find_map(|prefix| line.strip_prefix(prefix));
-        if let Some(path) = target.map(str::trim).filter(|path| !path.is_empty()) {
-            if paths.len() < MAX_PATCH_PATHS {
-                paths.push(wire::bounded(path, crate::MAX_FIELD_BYTES));
-            }
-        }
-    }
     ToolCall {
         name: name.to_owned(),
         command: None,
-        paths,
+        paths: wire::patch_paths(patch),
         plan: None,
         echo: None,
     }
