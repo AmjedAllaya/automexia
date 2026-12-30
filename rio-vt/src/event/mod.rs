@@ -362,6 +362,9 @@ pub enum RioEvent {
         cp: u32,
     },
     Paste,
+    /// A worker finished saving the clipboard picture a pane asked to paste.
+    /// Carries nothing: the window holds the result.
+    ClipboardPictureSaved,
     Copy(String),
     UpdateFontSize(FontSizeRequest),
     /// Notification only: the application retains the bounded edit request.
@@ -390,6 +393,15 @@ pub enum RioEvent {
     #[cfg(any(windows, test))]
     WslShutdown,
     ExtensionInventoryChanged,
+    /// The questions extensions ask changed. Carries nothing: the application
+    /// reads them from its worker.
+    DecisionsChanged,
+    /// The person answered a question shown in this window.
+    DecisionAnswered {
+        provider: usize,
+        card: u64,
+        allow: bool,
+    },
     PreferencesWritten,
     Scroll(Scroll),
     ToggleFullScreen,
@@ -477,6 +489,10 @@ pub enum RioEvent {
 
     /// Terminal bell ring.
     Bell,
+
+    /// What the pane of `route_id` shows for OSC 7501 may have changed. Read
+    /// it with `Crosswords::take_program_status`, which arms the next event.
+    ProgramStatus(usize),
 
     /// Desktop notification from OSC 9 or OSC 777.
     DesktopNotification {
@@ -583,6 +599,9 @@ impl Debug for RioEvent {
             }
             RioEvent::Scroll(scroll) => write!(f, "Scroll {scroll:?}"),
             RioEvent::Bell => write!(f, "Bell"),
+            RioEvent::ProgramStatus(route_id) => {
+                write!(f, "ProgramStatus(route={route_id})")
+            }
             RioEvent::DesktopNotification { title, body } => {
                 write!(f, "DesktopNotification({title}, {body})")
             }
@@ -638,6 +657,11 @@ impl Debug for RioEvent {
             RioEvent::Noop => write!(f, "Noop"),
             RioEvent::Copy(_) => write!(f, "Copy"),
             RioEvent::Paste => write!(f, "Paste"),
+            RioEvent::DecisionsChanged => write!(f, "DecisionsChanged"),
+            RioEvent::DecisionAnswered { allow, .. } => {
+                write!(f, "DecisionAnswered(allow: {allow})")
+            }
+            RioEvent::ClipboardPictureSaved => write!(f, "ClipboardPictureSaved"),
             RioEvent::UpdateFontSize(action) => write!(f, "UpdateFontSize({action:?})"),
             RioEvent::UpdateGraphics { route_id, .. } => {
                 write!(f, "UpdateGraphics({route_id})")

@@ -197,6 +197,7 @@ fn registration_of(integration: Integration) -> Registration {
         extension_id: ID,
         environment: Some(integration.environment_provider()),
         command: Some(integration.command_provider()),
+        decisions: Some(integration.decision_provider()),
     }
 }
 
@@ -256,7 +257,8 @@ mod tests {
                 Settings {
                     enabled: true,
                     on_error: ErrorMode::Deny,
-                    checkpoints: true
+                    checkpoints: true,
+                    cards: true
                 },
                 None
             )

@@ -5,24 +5,28 @@
 //! This module is the one layer that does, and it does so through
 //! [`HostFacts`], so the extension names no other part of Automexia.
 //!
-//! It offers the application two things through the extension API:
+//! It offers the application three things through the extension API:
 //!
 //! * a [`PaneEnvironmentProvider`]: a new pane receives a handful of
 //!   `AUTOMEXIA_AGENT_*` variables when the user has turned the workspace on,
 //!   so an agent started there can find this Automexia;
 //! * a [`CommandProvider`]: the `automexia agent` command line, with its own
-//!   parsing, help and exit codes.
+//!   parsing, help and exit codes;
+//! * a [`DecisionProvider`]: waiting approvals as cards the window shows, so
+//!   they can be answered without a board.
 //!
 //! Nothing here runs on the input, PTY or renderer paths. The hook an agent
 //! starts and the board a user opens are separate processes that talk through
-//! the spool directory.
+//! the spool directory; the window looks at it from a worker thread.
 //!
 //! The application publishes the user's [`Settings`] into a [`SettingsHandle`]
 //! and the extension reads the latest value from memory.
 //!
 //! [`PaneEnvironmentProvider`]: automexia_extension_api::integration::PaneEnvironmentProvider
 //! [`CommandProvider`]: automexia_extension_api::integration::CommandProvider
+//! [`DecisionProvider`]: automexia_extension_api::decision::DecisionProvider
 
+mod cards;
 mod checkpoints;
 mod command;
 mod configuration;
@@ -37,6 +41,7 @@ mod tools;
 use std::ffi::OsString;
 use std::sync::{Arc, OnceLock};
 
+use automexia_extension_api::decision::DecisionProvider;
 use automexia_extension_api::integration::{
     CommandProvider, CommandSurface, OwnedVariable, PaneContext, PaneEnvironment,
     PaneEnvironmentProvider,
@@ -83,6 +88,11 @@ impl Integration {
     /// The pane environment this extension offers.
     pub fn environment_provider(&self) -> Box<dyn PaneEnvironmentProvider> {
         Box::new(Environment(Arc::clone(&self.shared)))
+    }
+
+    /// The approvals this extension asks the window to show.
+    pub fn decision_provider(&self) -> Box<dyn DecisionProvider> {
+        Box::new(cards::Provider(Arc::clone(&self.shared)))
     }
 
     /// The `automexia agent` command this extension serves.

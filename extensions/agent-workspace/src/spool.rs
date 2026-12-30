@@ -11,6 +11,8 @@
 //! <dir>/req/<id>.json one request, written by a hook process, removed by the host
 //! <dir>/res/<id>.json the answer, written by the host, removed by the hook process
 //! <dir>/state.json    the latest snapshot for viewers
+//! <dir>/window-host   the process id of a host that is an Automexia window
+//! <dir>/takeover      `agent board` asks that window to let it host instead
 //! ```
 //!
 //! Files appear atomically (write to `.tmp`, then rename). Identifiers are
@@ -36,6 +38,10 @@ const REQUESTS: &str = "req";
 const RESPONSES: &str = "res";
 const HOST: &str = "host.json";
 const STATE: &str = "state.json";
+const WINDOW_HOST: &str = "window-host";
+const TAKEOVER: &str = "takeover";
+/// A takeover request older than this was left by a board that never started.
+const TAKEOVER_STALE_AFTER: Duration = Duration::from_secs(10);
 const PANES: &str = "panes";
 /// A note about an agent that ended without saying so is swept after this.
 const STALE_NOTE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
@@ -173,6 +179,44 @@ impl Spool {
     /// Remove the host announcement so hook processes stop waiting at once.
     pub fn retire(&self) {
         let _ = fs::remove_file(self.dir.join(HOST));
+    }
+
+    /// Say that the host with process id `pid` is an Automexia window, which
+    /// steps back when `agent board` asks to host.
+    pub fn mark_window_host(&self, pid: u32) -> io::Result<()> {
+        write_atomic(&self.dir, WINDOW_HOST, pid.to_string().as_bytes())
+    }
+
+    /// Whether the host with process id `pid` is an Automexia window.
+    pub fn is_window_host(&self, pid: u32) -> bool {
+        let mut text = String::new();
+        File::open(self.dir.join(WINDOW_HOST))
+            .and_then(|file| file.take(MAX_NOTE_BYTES).read_to_string(&mut text))
+            .is_ok()
+            && text.trim().parse() == Ok(pid)
+    }
+
+    pub fn clear_window_host(&self) {
+        let _ = fs::remove_file(self.dir.join(WINDOW_HOST));
+    }
+
+    /// Ask the window that hosts to step back.
+    pub fn request_takeover(&self) -> io::Result<()> {
+        write_atomic(&self.dir, TAKEOVER, b"board")
+    }
+
+    /// Whether a board asked to host and is still likely to be waiting.
+    pub fn takeover_requested(&self) -> bool {
+        fs::metadata(self.dir.join(TAKEOVER))
+            .and_then(|found| found.modified())
+            .is_ok_and(|time| {
+                time.elapsed()
+                    .map_or(true, |age| age < TAKEOVER_STALE_AFTER)
+            })
+    }
+
+    pub fn clear_takeover(&self) {
+        let _ = fs::remove_file(self.dir.join(TAKEOVER));
     }
 
     /// Take up to `limit` requests, oldest first, deleting each file.

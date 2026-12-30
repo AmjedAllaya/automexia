@@ -54,6 +54,10 @@ general.recovery_history <- false
 configuration.session-recovery: shown only
 general.copy_on_select <- true
   + general.copy-on-select = true
+general.paste_images <- false
+  + general.paste-images = false
+general.right_click_menu <- false
+  + general.right-click-menu = false
 general.hide_cursor_when_typing <- true
   + general.hide-cursor-when-typing = true
 general.alt_escape <- true

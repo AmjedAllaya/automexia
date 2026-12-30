@@ -246,6 +246,7 @@ function Remove-MarkedBlock([string]$Path) {
         [IO.File]::Replace(
             $stage.Path, $Path,
             [Management.Automation.Language.NullString]::Value)
+        Remove-AutomexiaCopiedAccessRules $Path $acl
     } finally {
         Remove-AutomexiaStage $stage
     }

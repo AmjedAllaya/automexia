@@ -7,7 +7,7 @@ use automexia_ui_model::accessibility::{
 use rio_backend::crosswords::style::StyleFlags;
 
 impl Screen<'_> {
-    pub(crate) fn accessibility_frame(&self, welcome: bool) -> (Vec<Element>, Key) {
+    pub(crate) fn accessibility_frame(&mut self, welcome: bool) -> (Vec<Element>, Key) {
         let size = self.sugarloaf.window_size();
         let bounds = Rect::new(0.0, 0.0, size.width as f64, size.height as f64);
         let mut root = Node::new(Role::Window);
@@ -36,6 +36,8 @@ impl Screen<'_> {
             ))
         } else if self.renderer.confirm_quit.is_active() {
             Some((2, self.renderer.confirm_quit.accessibility_summary()))
+        } else if self.renderer.context_menu.is_open() {
+            Some((11, self.renderer.context_menu.accessibility_summary()))
         } else if self.renderer.assistant.is_active() {
             Some((3, "Diagnostic dialog. Escape closes. Keyboard focus remains in this dialog.".into()))
         } else if self.renderer.compatibility_inspector.is_active() {
@@ -246,6 +248,15 @@ impl Screen<'_> {
                 node: composition,
             });
         }
-        (elements, key)
+        // The approval card is not modal; it takes the focus only while it has
+        // the keyboard.
+        let mut focus = key;
+        if let Some(surface) = self.decision_card_accessibility().filter(|_| !welcome) {
+            if self.renderer.decision_cards.focused().is_some() {
+                focus = surface.focus;
+            }
+            elements.extend(surface.elements);
+        }
+        (elements, focus)
     }
 }

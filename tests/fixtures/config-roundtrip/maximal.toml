@@ -7,6 +7,7 @@
 # when one here is no longer read, and when one only repeats the default.
 
 confirm-before-close = false
+paste-images = false
 confirm-before-quit = false
 copy-on-select = true
 draw-bold-text-with-light-colors = true
@@ -19,6 +20,7 @@ line-height = 1.5
 margin = [4.0]
 option-as-alt = "both"
 program-clipboard-write = true
+right-click-menu = false
 scrollback-history-limit = 20000
 theme = "obsidian-mist"
 use-fork = false

@@ -79,6 +79,8 @@ listed or summarized here.
 | [0124](adr/0124-merge-requests-through-glab.md) | GitLab merge requests in the same review screen, read through the GitLab CLI |
 | [0125](adr/0125-azure-devops-through-az.md) | Azure DevOps pull requests in the same review screen, reached through the Azure CLI |
 | [0126](adr/0126-ai-app-connector.md) | AI apps read reviews, draft comments and save chats through a server that cannot post |
+| [0127](adr/0127-program-status-osc-7501.md) | Programs report their status with OSC 7501, and the app only shows it |
+| [0129](adr/0129-approval-cards-in-the-window.md) | Approval cards inside the window through one generic decision hosting point |
 
 ## When an ADR is required
 

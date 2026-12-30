@@ -1,6 +1,7 @@
 use crate::ansi::glyph_protocol;
 use crate::ansi::iterm2_image_protocol;
 use crate::ansi::kitty_graphics_protocol;
+use crate::ansi::program_status::{self, ProgramStatusRequest};
 use crate::ansi::CursorShape;
 use crate::ansi::{sixel, KeyboardModes, KeyboardModesApplyBehavior};
 use crate::config::colors::{AnsiColor, ColorRgb, NamedColor};
@@ -302,6 +303,10 @@ pub trait Handler {
 
     /// Desktop notification (OSC 9 / OSC 777).
     fn desktop_notification(&mut self, _title: String, _body: String) {}
+
+    /// Program status report or support query (OSC 7501). `terminator` is
+    /// what the query ended with, so the answer can end the same way.
+    fn program_status(&mut self, _: ProgramStatusRequest, _terminator: &str) {}
 
     /// Substitute char under cursor.
     fn substitute(&mut self) {}
@@ -1399,6 +1404,12 @@ impl<U: Handler> Perform for Performer<'_, U> {
                     }
                 }
             }
+
+            // OSC 7501 - program status.
+            b"7501" => match program_status::parse(params) {
+                Some(request) => self.handler.program_status(request, terminator),
+                None => unhandled(params),
+            },
 
             // OSC 777 - rxvt notification.
             b"777" if params.len() >= 4 && params[1] == b"notify" => {

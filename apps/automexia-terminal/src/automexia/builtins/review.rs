@@ -101,6 +101,7 @@ pub fn registration() -> Registration {
             files: FILES,
             chats: CHATS,
         })),
+        decisions: None,
     }
 }
 
