@@ -7,6 +7,7 @@
 // which is licensed under MIT license.
 
 use crate::context::ContextManager;
+use crate::renderer::agent_status::{self, Marker};
 use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
 use crate::renderer::tab_menu::{self, TabMenuLayout, TabMenuTarget};
@@ -562,7 +563,7 @@ struct TabDrag {
     started: bool,
 }
 
-fn fit_title_to_width<'a>(
+pub(crate) fn fit_title_to_width<'a>(
     sugarloaf: &mut Sugarloaf,
     title: &'a str,
     max_width: f32,
@@ -797,6 +798,22 @@ fn island_rect(
 /// `window_width` is physical, as `render` receives it, while everything
 /// drawn is logical, the same conversion `tab_strip_layout` makes.
 #[inline]
+/// Where a tab's status marker sits: on the corner of its profile icon, or at
+/// the top of a tab too narrow to show one.
+fn tab_marker_center(
+    tab_x: f32,
+    tab_width: f32,
+    layout: &TabStripLayout,
+    header_height: f32,
+) -> [f32; 2] {
+    let x = if tab_width >= 42.0 {
+        tab_x + layout.tab_padding_x - 8.0 + layout.profile_icon_size
+    } else {
+        tab_x + tab_width / 2.0 + layout.profile_icon_size / 2.0
+    };
+    [x, (header_height - layout.profile_icon_size) / 2.0]
+}
+
 fn single_title_budget(window_width: f32, scale_factor: f32, left_margin: f32) -> f32 {
     ((window_width / scale_factor)
         - left_margin
@@ -1918,6 +1935,20 @@ impl Island {
                 );
             }
 
+            let marker = context_manager
+                .tab_program_status(tab_index)
+                .and_then(Marker::of);
+            if let Some(marker) = marker.filter(|_| !hidden_by_drag) {
+                agent_status::draw(
+                    sugarloaf,
+                    tab_marker_center(tab_x, tab_width, &layout, metrics.header_height),
+                    marker,
+                    theme,
+                    opaque_over(bg_color, fill),
+                    5,
+                );
+            }
+
             // Nothing is drawn behind a lone title.
             if single {
                 x_position += tab_width;
@@ -1940,6 +1971,11 @@ impl Island {
             let radius = appearance
                 .tab_radius
                 .map_or(radius, |v| v.get().min(iw / 2.0).min(ih / 2.0));
+            let outline = if marker == Some(Marker::Blocked) {
+                Some(Marker::Blocked.color(theme))
+            } else {
+                fills.outline
+            };
             draw_island(
                 sugarloaf,
                 ix,
@@ -1948,7 +1984,7 @@ impl Island {
                 ih,
                 radius,
                 fill,
-                fills.outline,
+                outline,
                 Some(bg_color),
                 2,
             );
@@ -2106,6 +2142,24 @@ impl Island {
                     false,
                     metrics.header_height / 2.0,
                     12,
+                );
+            }
+            if let Some(marker) = context_manager
+                .tab_program_status(drag_idx)
+                .and_then(Marker::of)
+            {
+                agent_status::draw(
+                    sugarloaf,
+                    tab_marker_center(
+                        floating_x,
+                        tab_width,
+                        &layout,
+                        metrics.header_height,
+                    ),
+                    marker,
+                    theme,
+                    opaque_over(bg_color, fill),
+                    13,
                 );
             }
 
@@ -2950,6 +3004,19 @@ fn draw_pane_local_tab_rails(
                     tab.y + (tab.height - icon_size) * 0.5 - 1.0,
                     icon,
                     &icon_opts,
+                );
+            }
+            let marker = context
+                .and_then(|context| context.program_status.as_ref())
+                .and_then(Marker::of);
+            if let Some(marker) = marker {
+                agent_status::draw(
+                    sugarloaf,
+                    [tab.x + 10.0 + metrics.local_tab_icon_size, tab.y + 7.0],
+                    marker,
+                    theme,
+                    crate::renderer::ui_theme::over(rail_fill, fill),
+                    25,
                 );
             }
 

@@ -98,6 +98,8 @@ pub enum Action {
 pub enum AgentArg {
     ClaudeCode,
     Codex,
+    QwenCode,
+    Copilot,
 }
 
 impl From<AgentArg> for AgentKind {
@@ -105,6 +107,8 @@ impl From<AgentArg> for AgentKind {
         match value {
             AgentArg::ClaudeCode => AgentKind::ClaudeCode,
             AgentArg::Codex => AgentKind::Codex,
+            AgentArg::QwenCode => AgentKind::QwenCode,
+            AgentArg::Copilot => AgentKind::Copilot,
         }
     }
 }

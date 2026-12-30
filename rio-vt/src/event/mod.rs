@@ -481,6 +481,10 @@ pub enum RioEvent {
     /// Terminal bell ring.
     Bell,
 
+    /// What the pane of `route_id` shows for OSC 7501 may have changed. Read
+    /// it with `Crosswords::take_program_status`, which arms the next event.
+    ProgramStatus(usize),
+
     /// Desktop notification from OSC 9 or OSC 777.
     DesktopNotification {
         title: String,
@@ -586,6 +590,9 @@ impl Debug for RioEvent {
             }
             RioEvent::Scroll(scroll) => write!(f, "Scroll {scroll:?}"),
             RioEvent::Bell => write!(f, "Bell"),
+            RioEvent::ProgramStatus(route_id) => {
+                write!(f, "ProgramStatus(route={route_id})")
+            }
             RioEvent::DesktopNotification { title, body } => {
                 write!(f, "DesktopNotification({title}, {body})")
             }

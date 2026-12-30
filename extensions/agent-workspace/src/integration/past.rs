@@ -62,8 +62,25 @@ fn home_of(agent: AgentKind) -> Option<PathBuf> {
         .or_else(|| dirs::home_dir().map(|home| home.join(location.home_directory)))
 }
 
+/// The chosen agents whose saved sessions can be read.
 fn agents(only: Option<AgentArg>) -> Vec<AgentKind> {
     only.map_or_else(|| AgentKind::ALL.to_vec(), |agent| vec![agent.into()])
+        .into_iter()
+        .filter(|agent| past::reads(*agent))
+        .collect()
+}
+
+/// Asking for the history of an agent whose files are not read is an error, so
+/// that an empty answer is never taken to mean that there was no session.
+fn readable(only: Option<AgentArg>) -> Result<(), Box<dyn Error>> {
+    match only.map(AgentKind::from) {
+        Some(agent) if !past::reads(agent) => Err(format!(
+            "Automexia cannot read {}'s saved sessions yet",
+            agent.display_name()
+        )
+        .into()),
+        _ => Ok(()),
+    }
 }
 
 /// The session files of the chosen agents, newest first.
@@ -85,6 +102,7 @@ pub(super) fn run_history(
     host: &HostFacts,
     args: &HistoryArgs,
 ) -> Result<(), Box<dyn Error>> {
+    readable(args.agent)?;
     let files = session_files(args.agent);
     let width = (host.terminal_width)();
     let now = SystemClock.now_ms();
@@ -183,6 +201,7 @@ fn named(files: &[(AgentKind, Found)], wanted: &str) -> Result<Session, Box<dyn 
 }
 
 pub(super) fn run_usage(args: &UsageArgs) -> Result<(), Box<dyn Error>> {
+    readable(args.agent)?;
     let now = SystemClock.now_ms();
     let since = now.saturating_sub(WEEK_MS);
     let mut spending = Spending::default();
