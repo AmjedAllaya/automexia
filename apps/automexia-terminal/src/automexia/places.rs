@@ -521,7 +521,7 @@ fn snapshot(session: &ToolSession) -> io::Result<Snapshot> {
 /// `C:\Users\Example\Desktop` becomes `/mnt/c/Users/Example/Desktop`. This uses
 /// the default automount location, the same documented assumption as the Git
 /// badge. A network or device path has no drive, so it has no guest spelling.
-fn guest_path_from_windows(path: &str) -> Option<String> {
+pub(crate) fn guest_path_from_windows(path: &str) -> Option<String> {
     let bytes = path.as_bytes();
     if !valid_text(path)
         || bytes.len() < 3

@@ -55,6 +55,7 @@ pub fn registration() -> Registration {
             open_file,
             practice_home,
         })),
+        decisions: None,
     }
 }
 

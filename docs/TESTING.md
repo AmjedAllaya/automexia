@@ -166,6 +166,20 @@ release profile on the same runner, so the launch policy is closer to, but not t
 as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
 comes from unoptimized code and not from a code regression.
 
+## Test build optimization
+
+`cargo test` and `cargo nextest` build the text, rasterizer, hashing and PNG
+crates at `opt-level = 2`, set by `[profile.test.package.*]` in the root
+`Cargo.toml`. The settings and drawing tests run that code on the CPU, and
+unoptimized it dominated their time. Assertions and overflow checks stay on and
+the application crate stays unoptimized. The captured frames were byte-identical
+with and without the setting on Linux x86-64. A change to `sugarloaf` takes
+longer to compile for tests in return. Add a crate to the list only with its test
+time before and after.
+
+A test rasterizer that fills rectangles visits `visual_quality::pixel_span` for
+each one, not the whole canvas, and keeps its own pixel-centre test.
+
 ## Idle title tick
 
 The two-second title tick used to request a frame every time, so an idle window
@@ -705,7 +719,9 @@ Python 3, Git, Bash, Zsh and Fish inside each selected distro. Use `--shells bas
 for a deliberately narrower run; missing requested shells fail. It runs the
 existing shell behavior suites, checks real prompt identity and directory
 markers, and records 30 startup-plus-first-hook samples after three warmups.
-Sources used for measurements are staged on the Linux filesystem. The report
+Sources used for measurements are staged on the Linux filesystem: `shell-integration/`,
+`tools/ci/` and the two WSL guest scripts under `apps/` that the Bash suite reads. A unit test
+fails when a suite starts reading a file that is not staged. The report
 includes the QA supervisor's process overhead; it is not input-to-pixel latency
 or a baseline/candidate speedup claim. Existing adapter and alias-reload
 performance budgets still apply for all three shells. A timing failure does
@@ -814,6 +830,10 @@ than reducing repetitions or hiding it behind test serialization.
 repaint fragmentation, exact logical output, intentional blank lines, Unicode,
 pre-existing selection, bidirectional search, navigation, snapshots and separate
 screen/history clears. It covers both Unix reflow and ConPTY viewport policies.
+
+The opt-in Ctrl+L tests (`cargo test -p rio-vt --test ctrl_l_clear --locked -- --ignored`)
+type only after the shell has drawn its prompt. A WSL distribution that is still starting can
+stay silent longer than the quiet window, and input sent before Bash is ready is only echoed.
 
 `cargo test -p rio-vt --test live_resize --locked` keeps actual shells alive while
 alternating narrow/wide and short/tall sizes. Windows runs PowerShell and CMD;
@@ -1437,6 +1457,11 @@ packaging, and credential integration as applicable. Cross-compilation and
 mock adapters are supporting evidence only. Unrun platforms remain explicit
 external gates and are never reported as passing.
 
+Pull request checks compile the workspace on Windows and run only the updater
+tests there. A test that compares paths or quoted words must still hold with
+Windows separators: build the expected word with the same quoting function, or
+use a fixed path, instead of writing quotes around a temporary folder by hand.
+
 ## Terminal conformance
 
 Terminal tests cover:
@@ -1774,6 +1799,11 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
+`tools/ci/test_shell_integration.ps1` runs on Windows only, under both `pwsh`
+and `powershell`. Pull request CI does not run it, nor the application and
+workspace tests on Windows, so run them on a disposable Windows runner after
+changing shell integration, the installer or a Windows path.
+
 Bash, Zsh and Fish on Linux read the `os-release` identity in their own process
 (`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
 `awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
@@ -1815,6 +1845,12 @@ the encoder to RFC 4648 on the same inputs, and the identity parity files above 
 A hosted Linux run measured the total load at 14.8 ms before and 6.6 ms after, and a hosted
 macOS run 29.8 ms before and 16.0 ms after. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
+
+The Bash behavior checks in that script pass in any locale. Without UTF-8, the integration
+splits the two bytes of the prompt's λ across `\[` and `\]` so that Readline counts one column,
+so the check compares the prompt with those markers removed, and the listing badge checks spell
+their glyphs as UTF-8 bytes. `LC_ALL=POSIX bash tools/ci/test_shell_integration.sh` repeats that
+case, which is what a WSL guest started by the hosted Windows runner gets.
 
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
 resolution, bounds and the drive mapping, and the places of `amx.toml` (validation,

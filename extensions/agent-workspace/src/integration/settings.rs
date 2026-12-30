@@ -20,6 +20,10 @@ pub struct Settings {
     /// unless the user says otherwise; nothing is saved while the workspace is
     /// off.
     pub checkpoints: bool,
+    /// Whether the Automexia window shows waiting approvals as cards and
+    /// answers them. On unless the user says otherwise; nothing watches while
+    /// the workspace is off.
+    pub cards: bool,
 }
 
 impl Default for Settings {
@@ -28,6 +32,7 @@ impl Default for Settings {
             enabled: false,
             on_error: ErrorMode::Defer,
             checkpoints: true,
+            cards: true,
         }
     }
 }
@@ -98,11 +103,13 @@ mod tests {
             enabled: true,
             on_error: ErrorMode::Deny,
             checkpoints: true,
+            cards: true,
         };
         let configured_off = Settings {
             enabled: false,
             on_error: ErrorMode::Deny,
             checkpoints: false,
+            cards: false,
         };
         assert_eq!(configured_on.with_switch(None), configured_on);
         assert_eq!(configured_off.with_switch(None), configured_off);
@@ -111,7 +118,8 @@ mod tests {
             Settings {
                 enabled: false,
                 on_error: ErrorMode::Deny,
-                checkpoints: true
+                checkpoints: true,
+                cards: true
             },
             "turning it off in the extension list beats `enabled = true`"
         );
@@ -120,7 +128,8 @@ mod tests {
             Settings {
                 enabled: true,
                 on_error: ErrorMode::Deny,
-                checkpoints: false
+                checkpoints: false,
+                cards: false
             },
             "turning it on keeps the configured `on-error` and `checkpoints`"
         );
@@ -135,6 +144,7 @@ mod tests {
             enabled: true,
             on_error: ErrorMode::Deny,
             checkpoints: false,
+            cards: false,
         };
         writer.publish(published);
         assert_eq!(reader.get(), published);
@@ -157,6 +167,7 @@ mod tests {
             enabled: true,
             on_error: ErrorMode::Deny,
             checkpoints: false,
+            cards: false,
         });
         assert_eq!(handle.get(), Settings::default(), "never half-updated");
     }

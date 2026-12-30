@@ -329,6 +329,7 @@ impl From<String> for Action {
             "opensshpicker" => Some(Action::OpenSshPicker),
             "opengitscreen" => Some(Action::OpenGitScreen),
             "openreviews" => Some(Action::OpenReviews),
+            "reviewapproval" => Some(Action::ReviewApproval),
             "openactioncenter" => Some(Action::OpenActionCenter),
             "openextensionmarketplace" => Some(Action::OpenExtensionMarketplace),
             "openfontbrowser" => Some(Action::OpenFontBrowser),
@@ -596,6 +597,9 @@ pub enum Action {
     OpenGitScreen,
     /// Open Reviews, the pull requests waiting for you, in a new tab.
     OpenReviews,
+
+    /// Give the keyboard to the waiting approval card.
+    ReviewApproval,
 
     /// Open the application-owned action search and review surface.
     OpenActionCenter,
@@ -1380,6 +1384,7 @@ fn automexia_macos_key_bindings(
         "h", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "r", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
+        "y", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1495,6 +1500,7 @@ fn automexia_windows_key_bindings(
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
+        "y", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1604,6 +1610,7 @@ fn automexia_unix_key_bindings(
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
         "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
+        "y", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -2351,6 +2358,7 @@ mod tests {
             ("OpenSshPicker", Action::OpenSshPicker),
             ("OpenGitScreen", Action::OpenGitScreen),
             ("OpenReviews", Action::OpenReviews),
+            ("ReviewApproval", Action::ReviewApproval),
             ("OpenActionCenter", Action::OpenActionCenter),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
@@ -3188,6 +3196,30 @@ mod tests {
         }
     }
 
+    /// Agents run full screen, so the approval shortcut must reach the card
+    /// from the alternate screen too.
+    fn assert_approval_binding(
+        bindings: &[KeyBinding],
+        primary_modifier: ModifiersState,
+    ) {
+        let modifiers = primary_modifier | ModifiersState::SHIFT;
+        let trigger = BindingKey::Keycode {
+            key: Key::Character("y".into()),
+            location: KeyLocation::Standard,
+        };
+        let binding = bindings
+            .iter()
+            .find(|binding| {
+                binding.trigger == trigger && binding.action == Action::ReviewApproval
+            })
+            .expect("approval binding");
+        assert!(binding.is_triggered_by(BindingMode::empty(), modifiers, &trigger));
+        assert!(binding.is_triggered_by(BindingMode::ALT_SCREEN, modifiers, &trigger));
+        for mode in [BindingMode::SEARCH, BindingMode::VI] {
+            assert!(!binding.is_triggered_by(mode, modifiers, &trigger));
+        }
+    }
+
     fn assert_command_jump_bindings(
         bindings: &[KeyBinding],
         primary_modifier: ModifiersState,
@@ -3394,6 +3426,7 @@ mod tests {
         assert_no_overlapping_shortcuts("Windows", &bindings);
         assert_no_cross_table_overlaps("Windows", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::CONTROL);
+        assert_approval_binding(&bindings, ModifiersState::CONTROL);
         assert_command_jump_bindings(&bindings, ModifiersState::CONTROL);
         assert_action_binding(
             &bindings,
@@ -3483,6 +3516,7 @@ mod tests {
         let bindings = automexia_unix_key_bindings(true, true);
         assert_no_cross_table_overlaps("Unix", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::CONTROL);
+        assert_approval_binding(&bindings, ModifiersState::CONTROL);
         assert_command_jump_bindings(&bindings, ModifiersState::CONTROL);
         assert_action_binding(
             &bindings,
@@ -3581,6 +3615,7 @@ mod tests {
             automexia_macos_key_bindings(true, true, ConfigKeyboard::default());
         assert_no_cross_table_overlaps("macOS", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::SUPER);
+        assert_approval_binding(&bindings, ModifiersState::SUPER);
         assert_command_jump_bindings(&bindings, ModifiersState::SUPER);
         assert_action_binding(
             &bindings,

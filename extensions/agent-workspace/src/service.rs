@@ -21,8 +21,10 @@ use crate::policy::{self, Decision, RuleSet, TimeoutAction, Verdict};
 use crate::protocol::{HookRequest, HookResponse, RequestId, PROTOCOL_VERSION};
 use crate::registry::{AgentPane, AgentRegistry, Overlap};
 
-/// Command text kept in the audit log and on cards, in bytes.
+/// Command text kept in the audit log and on the board, in bytes.
 const MAX_RECORDED_COMMAND_BYTES: usize = 1024;
+/// Command text a card in the window may show, in bytes.
+const MAX_SHOWN_COMMAND_BYTES: usize = 16 * 1024;
 const MAX_RECORDED_PATHS: usize = 8;
 /// A pane that sends nothing for this long is assumed to be gone.
 const PANE_SILENCE_TTL_MS: u64 = 6 * 60 * 60 * 1000;
@@ -277,18 +279,23 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
             Decision::Defer => Outcome::Defer,
             Decision::Ask => {
                 let assessment = policy::assess(&tool);
+                let command = tool.command.as_deref().map(recorded_command);
+                let full_command =
+                    full_command(tool.command.as_deref(), command.as_deref());
                 let fields = ApprovalFields {
                     request_id: id.clone(),
                     pane: pane.clone(),
                     agent: event.agent,
                     tool: tool.name.clone(),
-                    command: tool.command.as_deref().map(recorded_command),
+                    command,
+                    full_command,
                     paths: tool
                         .paths
                         .iter()
                         .take(MAX_RECORDED_PATHS)
                         .cloned()
                         .collect(),
+                    more_paths: tool.paths.len().saturating_sub(MAX_RECORDED_PATHS),
                     plan: tool.plan.as_deref().map(recorded_plan),
                     cwd: event.cwd.clone(),
                     risk: assessment.risk,
@@ -509,11 +516,33 @@ fn recorded_plan(plan: &str) -> String {
     lines.join("\n")
 }
 
-/// Redacted and bounded command text for cards and the audit log.
+/// Redacted and bounded command text for the board and the audit log.
 fn recorded_command(command: &str) -> String {
-    let mut text = command::redact(command);
-    if text.len() > MAX_RECORDED_COMMAND_BYTES {
-        let mut end = MAX_RECORDED_COMMAND_BYTES;
+    bounded_command(command::redact(command), MAX_RECORDED_COMMAND_BYTES)
+}
+
+/// The command as a card in the window shows it: redacted like the recorded
+/// one, but long enough to be read before it is approved, and with its own line
+/// breaks. `None` when the recorded text already reads the same, so that an
+/// ordinary command is redacted only once.
+fn full_command(command: Option<&str>, recorded: Option<&str>) -> Option<String> {
+    let command = command?;
+    let laid_out = command.starts_with(' ')
+        || command.ends_with(' ')
+        || command.contains("  ")
+        || command.chars().any(|c| c != ' ' && c.is_whitespace());
+    let cut = recorded.is_some_and(|recorded| recorded.ends_with('…'));
+    (laid_out || cut).then(|| {
+        bounded_command(
+            command::redact_keeping_layout(command),
+            MAX_SHOWN_COMMAND_BYTES,
+        )
+    })
+}
+
+fn bounded_command(mut text: String, limit: usize) -> String {
+    if text.len() > limit {
+        let mut end = limit;
         while !text.is_char_boundary(end) {
             end -= 1;
         }

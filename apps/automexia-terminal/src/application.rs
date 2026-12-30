@@ -4,6 +4,7 @@ use crate::router::{routes::RoutePath, Router};
 use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::screen::touch::on_touch;
 use crate::watcher::configuration_file_updates;
+use automexia_extension_api::decision::DecisionAnswer;
 #[cfg(all(
     feature = "audio",
     not(target_os = "macos"),
@@ -35,6 +36,7 @@ use crate::automexia::preferences::{
 };
 
 mod color_preview;
+mod decisions;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -324,6 +326,8 @@ pub struct Application<'a> {
     wsl_setup: wsl_setup::WslSetup,
     update_checks: Option<updates::UpdateChecks>,
     wsl_resources: wsl_resources::WslResources,
+    /// The questions extensions ask, watched on their own thread.
+    decisions: decisions::Decisions,
     pending_theme: Option<themes::PendingTheme>,
     theme_preview: Option<themes::ThemeTarget>,
     prepared_font: Option<(
@@ -441,6 +445,20 @@ impl Application<'_> {
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
             update_checks: updates::UpdateChecks::new(event_proxy.clone()),
             wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
+            decisions: {
+                let proxy = event_proxy.clone();
+                decisions::Decisions::new(
+                    crate::automexia::extension_host::host()
+                        .decision_providers()
+                        .collect(),
+                    move || {
+                        proxy.send_event(
+                            RioEventType::Rio(RioEvent::DecisionsChanged),
+                            rio_backend::event::WindowId::from(0),
+                        );
+                    },
+                )
+            },
             theme_preview: None,
             prepared_font: None,
             base_config,
@@ -1484,6 +1502,16 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 #[cfg(windows)]
                 self.finish_wsl_install(window_id, route_id, raw_status);
                 self.recovery_child_exited(window_id);
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    if route
+                        .window
+                        .screen
+                        .context_manager
+                        .end_program_status(route_id)
+                    {
+                        route.request_overlay_redraw();
+                    }
+                }
                 let notification =
                     self.router.routes.get_mut(&window_id).and_then(|route| {
                         route
@@ -1564,6 +1592,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     if let Some(island) = &mut route.window.screen.renderer.island {
                         island.set_progress_report(report);
                         route.request_redraw();
+                    }
+                }
+            }
+            RioEventType::Rio(RioEvent::ProgramStatus(route_id)) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    let context_manager = &mut route.window.screen.context_manager;
+                    if context_manager.refresh_program_status(route_id) {
+                        route.request_overlay_redraw();
                     }
                 }
             }
@@ -1922,6 +1958,21 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ExtensionInventoryChanged) => {
                 self.extension_inventory_changed();
             }
+            RioEventType::Rio(RioEvent::DecisionsChanged) => {
+                self.show_decision_cards();
+            }
+            RioEventType::Rio(RioEvent::DecisionAnswered {
+                provider,
+                card,
+                allow,
+            }) => {
+                let answer = if allow {
+                    DecisionAnswer::Allow
+                } else {
+                    DecisionAnswer::Deny
+                };
+                self.decisions.answer(provider, card, answer);
+            }
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
@@ -1936,6 +1987,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::PreferencesWritten) => {
                 self.finish_shortcut_writes();
                 self.report_preference_write_failure();
+            }
+            RioEventType::Rio(RioEvent::ClipboardPictureSaved) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    route.window.screen.finish_picture_paste();
+                    route.request_redraw();
+                }
             }
             RioEventType::Rio(RioEvent::ToggleAppearanceTheme) => {
                 use rio_backend::config::theme::AppearanceTheme;
@@ -2110,6 +2167,49 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             {
                 route.request_redraw();
             }
+            return;
+        }
+
+        // The menu is painted above the approval card, so it answers first: a
+        // click on one of its entries must never reach the card underneath.
+        if route
+            .window
+            .screen
+            .handle_context_menu_window_event(&event, &mut self.router.clipboard)
+        {
+            // A covered pane's resize/selection cursor must not leak into the view.
+            route.window.winit_window.set_cursor(CursorIcon::Default);
+            route.request_overlay_redraw();
+            return;
+        }
+
+        // The Welcome screen draws no card, so none may take its input.
+        if route.path == RoutePath::Terminal
+            && route
+                .window
+                .screen
+                .handle_decision_card_window_event(&event)
+        {
+            if let WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button,
+                ..
+            } = &event
+            {
+                finish_overlay_pointer_release(
+                    &mut self.scheduler,
+                    &mut route.window.screen,
+                    *button,
+                );
+            }
+            if !matches!(event, WindowEvent::KeyboardInput { .. }) {
+                route
+                    .window
+                    .winit_window
+                    .set_cursor(route.window.screen.decision_cursor());
+                route.window.winit_window.set_cursor_visible(true);
+            }
+            route.request_redraw();
             return;
         }
 
@@ -2628,6 +2728,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         };
                         if selected_new_panel {
                             route.request_redraw();
+                        }
+
+                        if button == MouseButton::Right
+                            && route.window.screen.right_press_opens_menu()
+                            && route.window.screen.open_context_menu()
+                        {
+                            route.request_redraw();
+                            return;
                         }
 
                         if button == MouseButton::Left
@@ -3743,8 +3851,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
 
-                let path = crate::platform::shell_escape(&path.to_string_lossy());
-                route.window.screen.paste(&(path + " "), true);
+                route.window.screen.paste_dropped_file(&path);
             }
 
             WindowEvent::Resized(new_size) => {
@@ -3914,6 +4021,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_theme_work(event_loop);
         self.finish_profile_work(event_loop);
         self.finish_update_checks(event_loop);
+        // Reads the providers' settings from memory only.
+        self.decisions.follow();
         #[cfg(windows)]
         self.finish_wsl_setup();
         // Also covers switches that no window event follows, such as a pane
@@ -4021,6 +4130,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         crate::automexia::wsl::keep_warm::request_shutdown();
         if let Some(checks) = &self.update_checks {
             checks.request_shutdown();
+        }
+        // Waiting approvals go back to their agents before the panes close.
+        self.decisions.request_shutdown();
+        if !self.decisions.finish_shutdown() {
+            tracing::warn!("approval cards did not close before shutdown");
         }
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");

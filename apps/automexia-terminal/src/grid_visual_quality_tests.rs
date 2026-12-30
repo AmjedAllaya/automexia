@@ -330,7 +330,6 @@ fn visual_quality_unicode_fallback_golden_matrix() {
             );
         }
         drop(library);
-        let hashes = crate::visual_quality::font_hashes(&fonts);
         crate::visual_quality::export_with_fonts(
             &format!("unicode-fallback-{}", (scale * 100.0) as u32),
             "correct",
@@ -339,7 +338,7 @@ fn visual_quality_unicode_fallback_golden_matrix() {
             scale,
             "aurora-night",
             vec![("viewport", [0.0, 0.0, size[0] as f32, size[1] as f32])],
-            &hashes,
+            &fonts,
         );
     }
 }

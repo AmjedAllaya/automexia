@@ -223,7 +223,7 @@ shows it.
 
 These commands are served by the optional agent workspace extension, which
 parses its own arguments and prints its own help. They follow AI coding agents
-(Claude Code and Codex) that run in your panes and let you answer their
+(Claude Code, Codex, Qwen Code and GitHub Copilot CLI) that run in your panes and let you answer their
 approvals in one place. They do nothing until you turn the extension on (in
 Extensions in the command palette, or with `[agents] enabled = true`); see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
 flow. Write `agent` as the first argument, as the installed hooks do.
@@ -231,13 +231,13 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 | Command | Behavior |
 |---|---|
 | `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>] [--no-alerts]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny, with any words after it sent to the agent as the reason). A proposed plan shows on its card and `v` shows it whole. It warns when two agents change the same file. When an approval starts to wait it also puts the count in the window title, rings the bell and asks for a desktop notification, unless `--no-alerts` is given. Follows the rule file while it runs and appends to the audit log. |
-| `automexia agent setup [--agent <claude-code\|codex>]... [--settings-file <FILE>] [--shell <posix\|powershell>] [--rules <FILE> \| --no-rules] [--dry-run \| --yes]` | Connect the agents found on this machine in one guided step: list the hooks it would add to each agent's settings and the starter rule file it would write, ask, then apply with the same backups as `hooks install`. `--agent` connects an agent that is not found, and with one agent `--settings-file` names a file elsewhere, such as inside WSL. Without a terminal it needs `--yes` or `--dry-run`. |
+| `automexia agent setup [--agent <claude-code\|codex\|qwen-code\|copilot>]... [--settings-file <FILE>] [--shell <posix\|powershell>] [--rules <FILE> \| --no-rules] [--dry-run \| --yes]` | Connect the agents found on this machine in one guided step: list the hooks it would add to each agent's settings and the starter rule file it would write, ask, then apply with the same backups as `hooks install`. `--agent` connects an agent that is not found, and with one agent `--settings-file` names a file elsewhere, such as inside WSL. Without a terminal it needs `--yes` or `--dry-run`. |
 | `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
-| `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
+| `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex\|qwen-code\|copilot> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
 | `automexia agent rules <init [--force] [--path <FILE>]\|check [--path <FILE>]\|path>` | Write a commented starter rule file, check one and report what it contains, or print where it lives. |
 | `automexia agent audit <verify [--path <FILE>]\|path>` | Check that the audit log has not been changed, reordered or cut, or print where it lives. |
 | `automexia agent audit export [--path <FILE>] [--out <FILE> [--force]] [--format <jsonl\|csv>] [--since <TIME>] [--until <TIME>] [--agent <ID>] [--decision <D>] [--event <E>] [--pane <ID>] [--no-verify]` | Verify the log, then write its records, oldest first, as JSON lines (the log's own lines) or CSV. Times are `YYYY-MM-DD`, RFC 3339 or unix milliseconds. Filters produce a selection that cannot be verified as a chain. |
-| `automexia agent doctor [--json] [--agent <claude-code\|codex>]... [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE>] [--managed-dir <DIR>]` | Report what is and is not connected, in words, with the command that fixes each problem. Exits with an error only when something is broken. |
+| `automexia agent doctor [--json] [--agent <claude-code\|codex\|qwen-code\|copilot>]... [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE>] [--managed-dir <DIR>]` | Report what is and is not connected, in words, with the command that fixes each problem. Exits with an error only when something is broken. |
 | `automexia agent history [<SESSION>] [--agent <claude-code\|codex>] [--here] [--limit <N>]` | List the sessions Claude Code and Codex saved, newest first, or give the end of an id to see one: task, plan, changed files, commands, tokens and how to continue it. |
 | `automexia agent usage [--agent <claude-code\|codex>]` | Add up the tokens in the saved sessions over the last day and week, and show the limits Codex recorded. |
 | `automexia agent checkpoint list [--repo <DIR>]` | List the copies of the project saved before each prompt, newest first, with how many files changed after each. |
@@ -248,7 +248,7 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 | `automexia agent policy keygen --out-dir <DIR> [--name <NAME>] [--force]` | Make a signing key for managed policies: a private secret file and a trust file. |
 | `automexia agent policy sign --policy <FILE> --key <FILE> --out-dir <DIR> [--user-allow-rules <keep\|ignore>]` | Sign a rule file and write `policy.toml`, `manifest.json` and `trusted-keys.toml` to deploy to machines. |
 | `automexia agent policy <verify [--managed-dir <DIR>]\|path>` | Check a managed policy folder the way the board does, or print the system-wide folder. |
-| `automexia agent hook --agent <claude-code\|codex>` | Run by an agent as its hook command. It reads the event from standard input and always exits successfully, so a missing or older Automexia never blocks an agent. |
+| `automexia agent hook --agent <claude-code\|codex\|qwen-code\|copilot>` | Run by an agent as its hook command. It reads the event from standard input and always exits successfully, so a missing or older Automexia never blocks an agent. |
 
 ## Shell integration maintenance
 

@@ -100,21 +100,22 @@ ownership. Configuration recovery, keyboard/focus, responsive rendering and
 platform-specific appearance evidence remain subject to the existing
 [testing](TESTING.md) and [release principles](#release-principles).
 
-### Public Linux distribution status
+### Public distribution status
 
-Repository support exists for x64 and Arm64 Linux package formats, manifests,
-checksums, release policy, and verification. A source-complete release path is
-not evidence that a public package exists.
+Alpha releases for Windows, Linux and macOS are published on
+[GitHub Releases](https://github.com/AmjedAllaya/automexia/releases).
+[Releasing](../RELEASING.md) describes how they are built and verified, and
+[Platforms](PLATFORMS.md) lists what runs where.
 
 | Status | Feature | Remaining requirement |
 |---|---|---|
-| **Fully done (source and policy)** | Six-package x64/Arm64 DEB, RPM, and portable archive allowlist; source-owned nFPM revision; bounded manifest; checksums; SBOMs; Minisign; create-once immutable-release and attestation verification; fail-closed website handoff | Preserve the exact package, permission, immutability, and no-activation-before-verification contracts. |
-| **Fully done (unsigned native rehearsal)** | Exact commit `09ae5d2723542a447947b8cf1d2ddd405d7a7a9e` passed quality without retry, both native package/install lifecycles, aggregation, and independent byte-for-byte manifest reconstruction at SHA-256 `4edcd25c4bf44a97bf774acbbeb679f645052b89f40c3dff546133fbd0914b97` in hosted run `33994146068`; PR CI run `33994118326` passed and correctly skipped stable-only jobs | Repeat after any source, dependency, toolchain, package, or workflow change. The rehearsal is intentionally non-distributable. |
-| **Fully done (signed GitHub publication)** | Official v0.4.0 Linux Early Access publication | Run `34035788913` passed on source `6d3fcf6910155fde1f582e56be87141526e9a660`. All six packages and ten evidence files are public and immutable. Independent anonymous downloads, hashes, trusted Minisign signature, release attestation, all sixteen asset attestations and generated handoff identity passed. Website activation and offline backup remain separate responsibilities. |
-| **Not done** | Public download activation | Consume only the workflow-generated activation handoff, verify every live asset from a signed-out client, then enable the landing-page routes. |
+| **Fully done (published alphas)** | Windows, Linux and macOS packages with checksums signed by the release key, software bills of materials and immutable GitHub prereleases; one-line installers | Keep the package allowlist, the signed checksums and the immutable-release checks. |
+| **Partially done (built, not submitted)** | winget, Homebrew, Scoop and AUR manifests, generated and install-tested for each published release | Submit each with the owner's approval; see [Package channels](PACKAGE-CHANNELS.md). |
+| **Not done** | Windows code signing and macOS notarization | Alpha builds are unsigned; signing waits for the owner's accounts. See [Release trust](RELEASE-TRUST.md). |
+| **Not done** | APT and RPM repositories | Not built; DEB and RPM files are downloaded from each release. |
 
-This table is a record of v0.4.0. The publisher that produced it has since been
-removed; new packages come from the workflows in [Releasing](../RELEASING.md).
+The earlier 0.4.0 Linux Early Access packages came from a publisher that has
+since been removed. [Release trust](RELEASE-TRUST.md) keeps how to verify them.
 
 ### Build and CI performance status
 

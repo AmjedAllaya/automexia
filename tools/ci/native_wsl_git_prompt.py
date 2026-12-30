@@ -23,6 +23,11 @@ def git(directory: Path, *arguments: str) -> bytes:
                 "-c", "core.hooksPath=" + str(directory / "home"), *arguments], environment=environment)
 
 
+def reply(branch: str | None, kubernetes: dict | None) -> dict:
+    """The helper's whole reply when no Docker, cloud or Terraform read is asked for."""
+    return {"git_branch": branch, "kubernetes": kubernetes, "docker": None}
+
+
 def guest(action: str, value: str | None) -> None:
     if action == "create":
         directory = Path(tempfile.mkdtemp(prefix="automexia-git-fixture-", dir="/tmp"))
@@ -82,7 +87,7 @@ def verify(binary: Path, distro: str, report: Path) -> None:
                          operation=f"Git prompt check {checks + 1}")
             result = json.loads(output)
             expected_kube = {"context": "fixture", "namespace": "sandbox"} if kube else None
-            if result != {"git_branch": expected, "kubernetes": expected_kube}:
+            if result != reply(expected, expected_kube):
                 raise ValueError("Native WSL Git projection mismatch")
             measurement["status"] = "passed"
             checks += 1
@@ -144,7 +149,7 @@ def verify_console_entrypoint(binary: Path) -> None:
                    "git": False, "kubernetes": False}
         result = run([str(copied), "--internal-prompt-context-v2", json.dumps(request)],
                      timeout=5, operation="Console prompt entrypoint")
-        if json.loads(result) != {"git_branch": None, "kubernetes": None}:
+        if json.loads(result) != reply(None, None):
             raise ValueError("Console prompt entrypoint did not serve the bounded protocol")
 
 

@@ -154,6 +154,8 @@ cpal = { version = "0.18", optional = true }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 accesskit_unix = "=0.24.0"
+# Text goes through rio-backend's provider; this reads clipboard pictures.
+x11-clipboard = { version = "0.9.3", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = "=0.27.1"
@@ -168,10 +170,13 @@ poly1305 = { version = "0.9.1", features = ["zeroize"] }
 
 [target.'cfg(windows)'.dependencies]
 accesskit_windows = "=0.35.1"
+# Text goes through rio-backend's provider; this reads clipboard pictures.
+clipboard-win = "5.4.3"
 ahash = { version = "0.8.12", default-features = false, features = ["std"] }
 dunce = "1.0.5"
 rfd = { workspace = true, features = ["common-controls-v6"] }
 tinyvec = { version = "1.8.1", features = ["alloc"] }
+winreg = { workspace = true }
 windows-sys = { workspace = true, features = [
     "Win32_System_Com",
     "Win32_System_Console",
@@ -227,7 +232,8 @@ visual-test-hooks = ["native-gui-test-hooks"]
 audio = ["cpal"]
 x11 = [
     "rio-backend/x11",
-    "rio-window/x11"
+    "rio-window/x11",
+    "dep:x11-clipboard"
 ]
 wayland = [
     "rio-backend/wayland",

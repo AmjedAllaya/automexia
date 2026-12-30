@@ -33,7 +33,15 @@ pub struct ApprovalFields {
     pub agent: AgentKind,
     pub tool: String,
     pub command: Option<String>,
+    /// The whole command, redacted and bounded, for a person who reads it
+    /// before they answer. Kept in memory only: the state file and the audit
+    /// log keep the shorter `command`.
+    #[serde(skip)]
+    pub full_command: Option<String>,
     pub paths: Vec<String>,
+    /// How many paths `paths` leaves out.
+    #[serde(skip)]
+    pub more_paths: usize,
     /// A proposed plan, for the person to read before answering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
@@ -224,6 +232,8 @@ mod tests {
             agent: AgentKind::Codex,
             tool: "Bash".into(),
             command: Some("ls".into()),
+            full_command: None,
+            more_paths: 0,
             paths: Vec::new(),
             plan: None,
             cwd: None,

@@ -26,6 +26,7 @@ pub mod style;
 pub mod vi_mode;
 
 mod integration_scope;
+mod program_status;
 pub use integration_scope::IntegrationScopeInfo;
 
 #[cfg(test)]
@@ -872,6 +873,9 @@ where
     /// When the last bell event was emitted; see [`MIN_BELL_INTERVAL`].
     last_bell: Option<crate::time::Instant>,
 
+    /// OSC 7501 records of the programs running here.
+    program_status: program_status::ProgramStatusState,
+
     /// Whether DECRQCRA is answered. Off unless the host opts in, because
     /// checksumming one cell at a time reads the screen back to the program.
     checksum_reports: bool,
@@ -1022,6 +1026,7 @@ impl<U: EventListener> Crosswords<U> {
             pending_semantic_command_boundary: None,
             damage_event_in_flight: false,
             last_bell: None,
+            program_status: Default::default(),
             checksum_reports: false,
             checksum_default: crate::ansi::checksum::ChecksumFlags::empty(),
             checksum_flags: crate::ansi::checksum::ChecksumFlags::empty(),
@@ -5427,6 +5432,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.active_semantic_prompt = None;
         self.shell_clear_deadline = None;
         self.shell_clear_rehome_deadline = None;
+        self.reset_program_status();
         self.semantic_command_candidate = None;
         self.semantic_command_started = None;
         #[cfg(any(windows, test))]
@@ -5591,6 +5597,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
             .send_event(RioEvent::ProgressReport(report), self.window_id);
     }
 
+    fn program_status(
+        &mut self,
+        request: crate::ansi::program_status::ProgramStatusRequest,
+        terminator: &str,
+    ) {
+        self.apply_program_status(request, terminator);
+    }
+
     fn set_current_directory(&mut self, path: std::path::PathBuf) {
         if self.integration_scope_active() {
             return;
@@ -5630,6 +5644,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // Before anything below moves the cursor.
         if starts_line {
             self.end_soft_wrap_into_cursor_line();
+        }
+        if mark == crate::crosswords::grid::row::SemanticPrompt::Prompt {
+            self.program_status_at_prompt();
         }
         let prompt_id = self.scope_prompt_identity(
             prompt_id,
@@ -5725,6 +5742,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             PromptInputShell, SemanticInput, SemanticPrompt,
         };
 
+        // Set for the first B of an owned prompt, before its input was claimed.
+        let first_input_id = self.active_semantic_prompt.as_ref().and_then(|active| {
+            (active.phase == ActivePromptPhase::Context)
+                .then_some(active.id)
+                .flatten()
+        });
         if let Some(active) = self.active_semantic_prompt.as_mut() {
             active.phase = ActivePromptPhase::Input;
             active.context_row_open = false;
@@ -5779,6 +5802,20 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 != Some("fish")
         };
         let row = self.grid.cursor.pos.row;
+        // Input typed before the editor started is echoed below the context
+        // rows, so the editor can draw its prompt on a row no mark has claimed.
+        if let Some(id) = first_input_id.filter(|id| {
+            precise_input
+                && !self.mode.contains(Mode::ALT_SCREEN)
+                && self.grid[row].semantic_prompt == SemanticPrompt::None
+                && self
+                    .active_prompt_rows(*id, false)
+                    .iter()
+                    .any(|owned| *owned < row)
+        }) {
+            self.grid[row]
+                .set_semantic_prompt(SemanticPrompt::PromptContinuation, Some(id));
+        }
         if precise_input
             && self.active_semantic_prompt.is_some()
             && !self.mode.contains(Mode::ALT_SCREEN)
@@ -5800,6 +5837,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let _wsl_setup =
             self.accept_wsl_command_start(_accepted_bare_wsl, std::time::Instant::now);
         self.complete_command_input_boundary();
+        self.program_status_at_command();
         self.release_active_prompt_follow();
         self.active_semantic_prompt = None;
         self.shell_clear_deadline = None;
@@ -8639,6 +8677,8 @@ mod device_status_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+#[cfg(test)]
+mod typed_ahead_prompt_tests;
 
 #[cfg(test)]
 mod in_band_size_reports_tests;

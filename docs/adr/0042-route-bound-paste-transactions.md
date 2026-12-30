@@ -49,6 +49,19 @@ gaps and active search/palette ownership cannot become paste destinations.
 Host-consumed secondary presses also consume their releases after mode/modifier
 changes. Terminal mouse reporting retains its Shift override.
 
+## Clipboard pictures
+
+A later change pastes a picture as the path of a saved file when the clipboard
+holds no text. It keeps the transaction above: the pane is captured before the
+clipboard is read, and the finished path is delivered to that pane only, or to
+none. Because converting a screenshot and asking WSL for a path take time, one
+worker per window does them and wakes the window when it is done. The file is
+the only new stored data: PNG files in a folder of the user's cache that only
+that account can read, limited to 32 files and 24 hours. A pane on another
+machine is refused, because the path would not exist there. The path is quoted
+for the pane's shell and nothing adds Enter. `paste-images = false` turns the
+behavior off.
+
 ## Placement and alternatives
 
 Extend host context, layout, screen and existing diagnostic owners. An optional

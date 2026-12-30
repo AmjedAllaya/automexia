@@ -87,6 +87,11 @@ Automexia offers two different split behaviors.
 A clone starts a separate session with its own PTY and process tree.
 It copies launch context, not live terminal state.
 
+A clone never takes the program to start from terminal output. If you typed
+`cmd` in a PowerShell pane, the clone starts the Command Prompt that comes with
+Windows. For the shell of a WSL pane, see
+[the WSL guide](remote-and-wsl.md#wsl).
+
 ### Use a pane-local tab when a region needs alternatives
 
 Use pane-local tabs to switch sessions in one pane without changing the others.

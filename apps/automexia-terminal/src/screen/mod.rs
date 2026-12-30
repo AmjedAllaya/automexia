@@ -12,12 +12,15 @@ mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod context_menu;
+mod decision_card;
 mod file_link;
 mod git_screen;
 mod grid_lifecycle;
 pub mod hint;
 mod ime;
 mod paste_preview;
+mod picture_paste;
 mod settings;
 pub(crate) mod suggestions;
 pub mod touch;
@@ -1001,6 +1004,12 @@ pub struct Screen<'screen> {
     /// The cell a color pick waits to read from the next drawn frame.
     pub(crate) pending_cell_pick: Option<crate::layout::CellPick>,
     paste_preview: Option<paste_preview::PastePreview>,
+    /// The clipboard picture being saved, and the pane that asked for it.
+    picture_paste: Option<picture_paste::PendingPicturePaste>,
+    /// Set while a performable binding runs where only the worker can tell
+    /// whether the clipboard holds a picture. Its key is passed on when there
+    /// is no text, so no picture may arrive later as well.
+    paste_text_only: bool,
     #[cfg(windows)]
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
     profile_base_config: rio_backend::config::Config,
@@ -1294,6 +1303,8 @@ impl Screen<'_> {
             color_preview: None,
             pending_cell_pick: None,
             paste_preview: None,
+            picture_paste: None,
+            paste_text_only: false,
             #[cfg(windows)]
             wsl_setup: None,
             profile_base_config: config.clone(),
@@ -2199,6 +2210,9 @@ impl Screen<'_> {
         if self.handle_wsl_setup_key(key) {
             return;
         }
+        if self.handle_decision_card_key(key) {
+            return;
+        }
         if self.handle_paste_preview_key(key) {
             return;
         }
@@ -3095,6 +3109,7 @@ impl Screen<'_> {
                     Act::OpenSshPicker => self.open_ssh_picker(),
                     Act::OpenGitScreen => self.open_git_screen(),
                     Act::OpenReviews => self.open_reviews(),
+                    Act::ReviewApproval => self.focus_decision_card(),
                     Act::ViewTableOutput => {
                         if !key.repeat {
                             self.open_table_view(true);
@@ -6308,6 +6323,9 @@ impl Screen<'_> {
             self.paste(&content, true);
             return !content.is_empty();
         }
+        if content.is_empty() && source == ClipboardType::Clipboard {
+            return self.paste_clipboard_picture(target, destination);
+        }
         let Some(paste) = crate::event::PasteRequest::from_clipboard(content) else {
             self.report_paste_rejected();
             return false;
@@ -6564,6 +6582,7 @@ impl Screen<'_> {
             PaletteAction::OpenSshPicker => self.open_ssh_picker(),
             PaletteAction::OpenGitScreen => self.open_git_screen(),
             PaletteAction::OpenReviews => self.open_reviews(),
+            PaletteAction::ReviewApproval => self.focus_decision_card(),
             PaletteAction::OpenConnections => {
                 self.open_connection_hub();
             }
@@ -7040,6 +7059,7 @@ impl Screen<'_> {
                 .renderable_content
                 .command_rows
                 .pending_scroll();
+        self.renderer.decision_cards_covered = !self.decision_cards_usable();
         let (window_update, any_panel_dirty) = self
             .renderer
             .run(&mut self.sugarloaf, &mut self.context_manager);
