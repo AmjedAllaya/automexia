@@ -8,6 +8,8 @@ mod signals;
 use passwd::get_pw_entry;
 #[cfg(test)]
 mod boundary_tests;
+mod foreground;
+pub use foreground::foreground;
 
 extern crate libc;
 
