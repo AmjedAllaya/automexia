@@ -66,6 +66,8 @@ configuration.bindings: shown only
 configuration.option-as-alt: shown only
 general.confirm_before_quit <- false
   + general.confirm-before-quit = false
+general.confirm_before_close <- false
+  + general.confirm-before-close = false
 general.hide_single_tab <- true: refused (Unavailable)
 general.window_width <- 1281
   + general.window-width = 1281
