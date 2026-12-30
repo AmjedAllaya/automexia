@@ -152,6 +152,10 @@ pub struct Navigation {
     pub use_terminal_title: bool,
     #[serde(default = "default_hide_if_single", rename = "hide-if-single")]
     pub hide_if_single: bool,
+    /// List the tabs, and the programs in them that report a status, down the
+    /// left side instead of across the top.
+    #[serde(default = "bool::default", rename = "vertical-tabs")]
+    pub vertical_tabs: bool,
     #[serde(default = "default_bool_true", rename = "use-split")]
     pub use_split: bool,
     #[serde(default = "default_bool_true", rename = "open-config-with-split")]
@@ -189,6 +193,7 @@ impl Default for Navigation {
             current_working_directory: true,
             use_terminal_title: false,
             hide_if_single: default_hide_if_single(),
+            vertical_tabs: false,
             use_split: true,
             unfocused_split_opacity: default_unfocused_split_opacity(),
             unfocused_split_fill: None,

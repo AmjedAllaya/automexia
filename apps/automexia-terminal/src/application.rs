@@ -2580,6 +2580,15 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     }
                 }
 
+                // Only the left and right buttons act on the list of tabs;
+                // none of them pastes into the terminal from there.
+                if state == ElementState::Pressed
+                    && !matches!(button, MouseButton::Left | MouseButton::Right)
+                    && route.window.screen.over_tab_sidebar()
+                {
+                    return;
+                }
+
                 if state == ElementState::Pressed {
                     route.window.screen.mouse.set_clipboard_press(button, true);
                 }
@@ -2946,6 +2955,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             WindowEvent::CursorLeft { .. } => {
                 if route.window.screen.clear_close_button_hover()
                     | route.window.screen.clear_chrome_action_hover()
+                    | route.window.screen.clear_tab_sidebar_hover()
                     | route.window.screen.dismiss_image_preview_hover()
                 {
                     route.request_redraw();
@@ -3181,6 +3191,17 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
                 if route.window.screen.update_chrome_action_hover(x, y) {
                     route.request_redraw();
+                }
+                // A selection or a resize that started in a pane keeps the
+                // pointer while it passes over the list of tabs.
+                if route.window.screen.update_tab_sidebar_hover() {
+                    route.request_redraw();
+                }
+                if route.window.screen.mouse.left_button_state == ElementState::Released
+                    && route.window.screen.over_tab_sidebar()
+                {
+                    route.window.winit_window.set_cursor(CursorIcon::Default);
+                    return;
                 }
                 if route.window.screen.is_hovering_session_footer(x, y) {
                     route.window.winit_window.set_cursor(CursorIcon::Default);
@@ -3538,6 +3559,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         return;
                     }
                     WheelEventTarget::Terminal => {}
+                }
+                if route.window.screen.over_tab_sidebar() {
+                    let distance = match delta {
+                        MouseScrollDelta::LineDelta(_, lines) => lines * 32.0,
+                        MouseScrollDelta::PixelDelta(position) => logical_wheel_pixels(
+                            position.y,
+                            route.window.screen.sugarloaf.scale_factor(),
+                        )
+                            as f32,
+                    };
+                    if route.window.screen.scroll_tab_sidebar(distance) {
+                        route.request_redraw();
+                    }
+                    return;
                 }
                 // Focus the pane under the pointer before reading dimensions
                 // or delivering this same wheel event.

@@ -54,6 +54,7 @@ definitions! {
     keep_shell_prompt, "keep-shell-prompt", Shell, NewSession, "Keep my shell's prompt", "Show your own prompt, such as Starship or Oh My Posh, instead of Automexia's. Command marks still work.";
     inherit_directory, "navigation.current-working-directory", Shell, NewSession, "Inherit working directory", "New terminals may inherit the active terminal directory.";
     hide_single_tab, "navigation.hide-if-single", Window, Immediate, "Hide a single tab", "Hide a single tab when native window decorations provide the window controls.";
+    vertical_tabs, "navigation.vertical-tabs", Window, Immediate, "Vertical tabs", "List tabs, and the programs in them that report a status, down the left side of a wide window.";
     editor_split, "navigation.open-config-with-split", Shell, Immediate, "Open configuration in a split", "Choose a split when opening the configuration editor.";
     window_width, "window.width", Window, NewWindow, "Initial window width", "Initial width in logical pixels; explicit columns can take precedence.";
     window_height, "window.height", Window, NewWindow, "Initial window height", "Initial height in logical pixels; explicit rows can take precedence.";
@@ -271,7 +272,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 33);
+        assert_eq!(catalog.entries().len(), 34);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");

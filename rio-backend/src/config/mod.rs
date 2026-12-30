@@ -882,6 +882,9 @@ impl Config {
             if let Some(hide_if_single) = navigation_overwrite.hide_if_single {
                 self.navigation.hide_if_single = hide_if_single;
             }
+            if let Some(vertical_tabs) = navigation_overwrite.vertical_tabs {
+                self.navigation.vertical_tabs = vertical_tabs;
+            }
             if let Some(use_split) = navigation_overwrite.use_split {
                 self.navigation.use_split = use_split;
             }

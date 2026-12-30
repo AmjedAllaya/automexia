@@ -12,6 +12,7 @@ use crate::renderer::agent_status;
 use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
 use crate::renderer::tab_menu::{self, TabMenuLayout, TabMenuTarget};
+use crate::renderer::tab_sidebar::{self, TabEntry, TabSidebar};
 use crate::renderer::ui_theme::{
     color_u8 as theme_color_u8, draw_glass, glass_layers, over as opaque_over, UiTheme,
     CAPTION_FONT_SIZE, CONTROL_RADIUS, LABEL_FONT_SIZE, POPOVER_RADIUS,
@@ -960,6 +961,10 @@ pub struct Island {
     chrome_pressed: Option<ChromeAction>,
     window_maximized: bool,
     custom_chrome: bool,
+    /// Whether the tabs are asked for down the left side.
+    pub vertical_tabs: bool,
+    /// The list of tabs down the left side, while it is shown.
+    pub(crate) sidebar: TabSidebar,
 }
 
 impl Island {
@@ -997,11 +1002,68 @@ impl Island {
             chrome_pressed: None,
             window_maximized: false,
             custom_chrome,
+            vertical_tabs: false,
+            sidebar: TabSidebar::default(),
         }
     }
 
     pub fn is_visible(&self, num_tabs: usize) -> bool {
-        !(self.hide_if_single && num_tabs == 1 && !self.custom_chrome)
+        !self.hide_if_single || num_tabs != 1 || self.custom_chrome || self.vertical_tabs
+    }
+
+    /// Width of the list of tabs down the left side, in logical pixels; zero
+    /// when the tabs are across the top.
+    pub(crate) fn sidebar_width(&self, width: f32, scale: f32) -> f32 {
+        tab_sidebar::width(self.vertical_tabs, width / scale.max(f32::EPSILON))
+    }
+
+    fn sidebar_tabs(
+        &self,
+        context_manager: &ContextManager<EventProxy>,
+    ) -> Vec<TabEntry> {
+        let current = context_manager.current_index();
+        (0..context_manager.len())
+            .map(|index| TabEntry {
+                title: normalized_profile_title(
+                    &self.get_title_for_tab(context_manager, index),
+                )
+                .into_owned(),
+                color: context_manager.custom_color(index),
+                marker: context_manager.tab_marker(index),
+                current: index == current,
+                panes: context_manager.tab_panes(index),
+            })
+            .collect()
+    }
+
+    /// Where the menu of a tab opens: the tab's left edge and width, and the
+    /// menu's top. `None` when the tab is not on screen or the menu would not
+    /// fit.
+    fn menu_anchor(
+        &self,
+        tab: usize,
+        (width, height, scale): (f32, f32, f32),
+        count: usize,
+    ) -> Option<(f32, f32, f32)> {
+        let header = chrome_metrics(width, height, scale, self.appearance).header_height;
+        let logical_width = width / scale.max(f32::EPSILON);
+        let logical_height = height / scale.max(f32::EPSILON);
+        if tab >= count || !TabMenuLayout::fits(logical_width, logical_height, header) {
+            return None;
+        }
+        if self.sidebar_width(width, scale) > 0.0 {
+            // Under the row, moved up as far as needed to be seen whole.
+            let [x, y, row_width, row_height] = self.sidebar.tab_row(tab)?;
+            let menu = TabMenuLayout::new(x, row_width, header, logical_width).bounds[3];
+            let top = (y + row_height)
+                .min(logical_height - menu - 8.0)
+                .max(header);
+            return Some((x, row_width, top));
+        }
+        let layout =
+            self.tab_strip_layout(width, height, scale, count, self.max_tab_width);
+        let x = layout.left_margin + tab as f32 * layout.tab_width;
+        Some((x, layout.tab_width, header))
     }
 
     pub fn tab_strip_layout(
@@ -1013,6 +1075,12 @@ impl Island {
         max_width: f32,
     ) -> TabStripLayout {
         let metrics = chrome_metrics(width, height, scale, self.appearance);
+        // With the tabs down the side, the actions start where they would.
+        let count = if self.sidebar_width(width, scale) > 0.0 {
+            0
+        } else {
+            count
+        };
         let mut layout = tab_strip_layout_with_metrics(
             Viewport::from_physical(width, height, scale),
             metrics,
@@ -1788,8 +1856,10 @@ impl Island {
         fills.active = appearance.active_tab.map_or(fills.active, rgba);
         fills.inactive = appearance.inactive_tab.map_or(fills.inactive, rgba);
 
-        // Render each tab
-        for tab_index in 0..num_tabs {
+        // Render each tab, unless they are listed down the side.
+        let list_width = self.sidebar_width(window_width, scale_factor);
+        let strip_tabs = if list_width > 0.0 { 0 } else { num_tabs };
+        for tab_index in 0..strip_tabs {
             // The dragged tab floats — drawn after the loop instead.
             if Some(tab_index) == drag_index {
                 x_position += tab_width;
@@ -2209,23 +2279,31 @@ impl Island {
             }
         }
 
+        if list_width > 0.0 {
+            let tabs = self.sidebar_tabs(context_manager);
+            let logical_height = window_height / scale_factor.max(f32::EPSILON);
+            let area = [
+                0.0,
+                metrics.header_height,
+                list_width,
+                (logical_height - metrics.header_height).max(0.0),
+            ];
+            self.sidebar.render(sugarloaf, &tabs, area, theme);
+        } else {
+            self.sidebar.hide();
+        }
+
         // Render color picker if open
         if let Some(picker_tab) = self.color_picker_tab {
-            let logical_height = window_height / scale_factor.max(f32::EPSILON);
-            if picker_tab < num_tabs
-                && TabMenuLayout::fits(
-                    logical_width,
-                    logical_height,
-                    metrics.header_height,
-                )
+            if let Some((tab_x, tab_width, top)) =
+                self.menu_anchor(picker_tab, dimensions, num_tabs)
             {
-                let picker_tab_x = left_margin + picker_tab as f32 * tab_width;
                 self.render_color_picker(
                     sugarloaf,
                     PickerRenderContext {
-                        tab_x: picker_tab_x,
+                        tab_x,
                         tab_width,
-                        header_height: metrics.header_height,
+                        header_height: top,
                         logical_width,
                         theme: *theme,
                         current: context_manager.custom_color(picker_tab),
@@ -2421,38 +2499,20 @@ impl Island {
             None => return false,
         };
 
-        let (window_width, window_height, scale_factor) = dimensions;
+        let (window_width, _, scale_factor) = dimensions;
         let mouse_x_unscaled = mouse_x / scale_factor;
         let mouse_y_unscaled = mouse_y / scale_factor;
         let logical_width = window_width / scale_factor.max(f32::EPSILON);
-        let logical_height = window_height / scale_factor.max(f32::EPSILON);
-        let metrics =
-            chrome_metrics(window_width, window_height, scale_factor, self.appearance);
-        if picker_tab >= num_tabs
-            || !TabMenuLayout::fits(logical_width, logical_height, metrics.header_height)
-        {
+
+        // The same place as render() draws the picker.
+        let Some((tab_x, tab_width, top)) =
+            self.menu_anchor(picker_tab, dimensions, num_tabs)
+        else {
             self.color_picker_tab = None;
             self.rename_input.clear();
             return true;
-        }
-
-        // Compute the same tab layout as render()
-        let TabStripLayout {
-            left_margin,
-            tab_width,
-            ..
-        } = self.tab_strip_layout(
-            window_width,
-            window_height,
-            scale_factor,
-            num_tabs,
-            self.max_tab_width,
-        );
-        let tab_x = left_margin + picker_tab as f32 * tab_width;
-
-        // Picker is rendered just below the island
-        let layout =
-            TabMenuLayout::new(tab_x, tab_width, metrics.header_height, logical_width);
+        };
+        let layout = TabMenuLayout::new(tab_x, tab_width, top, logical_width);
         let [_, picker_y, _, picker_height] = layout.bounds;
 
         // Check if click is within picker vertical range

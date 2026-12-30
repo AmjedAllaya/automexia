@@ -97,6 +97,8 @@ pub struct PlatformNavigation {
     pub use_terminal_title: Option<bool>,
     #[serde(default = "Option::default", rename = "hide-if-single")]
     pub hide_if_single: Option<bool>,
+    #[serde(default = "Option::default", rename = "vertical-tabs")]
+    pub vertical_tabs: Option<bool>,
     #[serde(default = "Option::default", rename = "use-split")]
     pub use_split: Option<bool>,
     #[serde(default = "Option::default", rename = "open-config-with-split")]

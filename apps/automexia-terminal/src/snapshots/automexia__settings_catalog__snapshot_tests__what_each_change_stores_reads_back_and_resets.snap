@@ -77,6 +77,8 @@ general.confirm_before_quit <- false
 general.confirm_before_close <- false
   + general.confirm-before-close = false
 general.hide_single_tab <- true: refused (Unavailable)
+general.vertical_tabs <- true
+  + general.vertical-tabs = true
 general.window_width <- 1281
   + general.window-width = 1281
 general.window_height <- 761

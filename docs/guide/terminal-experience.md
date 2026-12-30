@@ -22,6 +22,24 @@ not alter unrelated sessions.
 Fresh splits use ordinary defaults. Clones copy only documented launch context
 and still create an independent PTY.
 
+### Vertical tabs
+
+Turn on **Vertical tabs** in Settings > Window, or set `vertical-tabs = true`
+under `[navigation]`, to list the tabs down the left side instead of across the
+top. Under each tab are its panes and local tabs that report a
+[program or agent status](#program-and-agent-status) or have an unseen alert,
+with what they say, such as `claude-code needs permission`, so you can see every
+agent in the window at once.
+
+Click a tab to open it, or a line under it to go straight to that pane. The close
+button appears on the current tab and the one under the pointer, and right-click
+opens the same colour and rename menu as on a tab. The wheel scrolls a long list.
+Keyboard shortcuts for tabs work as before.
+
+In a window narrower than 640 logical pixels the tabs stay across the top, so
+the terminal keeps its width. Tabs in the list cannot be reordered by dragging;
+use the move-tab shortcuts.
+
 ## Program and agent status
 
 A program in a pane can say that it is working, waiting for you, finished or

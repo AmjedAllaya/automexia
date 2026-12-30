@@ -30,6 +30,7 @@ pause-unfocused = true
 pause-occluded = true
 cpu-renderer = true
 inherit-directory = false
+vertical-tabs = true
 editor-split = false
 recovery-enabled = false
 recovery-history = false

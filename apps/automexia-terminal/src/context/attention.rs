@@ -3,6 +3,7 @@
 
 use super::{Context, ContextManager};
 use crate::layout::ContextGridItem;
+use crate::renderer::tab_sidebar::PaneEntry;
 use rio_backend::ansi::program_status::{BlockedKind, ProgramState, ProgramStatus};
 use rio_backend::event::EventListener;
 use std::borrow::Cow;
@@ -138,6 +139,31 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .flat_map(ContextGridItem::contexts)
             .filter_map(Context::marker)
             .max()
+    }
+
+    /// The panes and local tabs of a tab that report a status or have
+    /// something unseen, in on-screen order.
+    pub(crate) fn tab_panes(&self, index: usize) -> Vec<PaneEntry> {
+        let Some(grid) = self.contexts.get(index) else {
+            return Vec::new();
+        };
+        let focused = (index == self.current_index()).then(|| self.current().route_id);
+        grid.get_ordered_keys()
+            .into_iter()
+            .filter_map(|key| grid.contexts().get(&key))
+            .flat_map(ContextGridItem::contexts)
+            .filter_map(|context| {
+                let label = context
+                    .marker_label()
+                    .or_else(|| context.program_status.as_ref().map(status_label))?;
+                Some(PaneEntry {
+                    route_id: context.route_id,
+                    label: label.into_owned(),
+                    marker: context.marker(),
+                    focused: focused == Some(context.route_id),
+                })
+            })
+            .collect()
     }
 
     /// The pane, or local tab, to go to from the focused one, across all the
