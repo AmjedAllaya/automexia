@@ -235,12 +235,18 @@ impl Screen<'_> {
         // A native macOS tab is a window of its own, so the screen opens beside
         // the pane there.
         if config.navigation.is_native() {
+            let panes = self.context_manager.current_grid_len();
             self.split_right_with_config(config);
+            if self.context_manager.current_grid_len() > panes {
+                self.context_manager.current_mut().is_app_screen = true;
+            }
             return Ok(());
         }
         if !self.create_profile_tab(&config) {
             return Err(opened.no_tab);
         }
+        // The screen's own keys leave it; closing its tab asks nothing.
+        self.context_manager.current_mut().is_app_screen = true;
         let index = self.context_manager.current_index();
         self.context_manager
             .set_custom_title(index, Some(launch.name));

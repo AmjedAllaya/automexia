@@ -1,3 +1,4 @@
+pub mod activity;
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
@@ -192,6 +193,8 @@ pub struct Context<T: EventListener> {
     managed_session: Option<ManagedSessionGuard>,
     _io_thread: Option<PtyWorkerLease>,
     shutdown_requested: AtomicBool,
+    /// Runs one of Automexia's own screens, which is closed without asking.
+    pub(crate) is_app_screen: bool,
 }
 
 impl<T: rio_backend::event::EventListener> Drop for Context<T> {
@@ -512,6 +515,7 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         managed_session: None,
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
+        is_app_screen: false,
     }
 }
 
@@ -693,6 +697,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             }),
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
+            is_app_screen: false,
         })
     }
 
@@ -1110,6 +1115,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             managed_session: None,
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
+            is_app_screen: false,
         })
     }
 
