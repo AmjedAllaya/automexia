@@ -3830,8 +3830,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
 
-                let path = crate::platform::shell_escape(&path.to_string_lossy());
-                route.window.screen.paste(&(path + " "), true);
+                route.window.screen.paste_dropped_file(&path);
             }
 
             WindowEvent::Resized(new_size) => {
