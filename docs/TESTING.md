@@ -1816,6 +1816,12 @@ A hosted Linux run measured the total load at 14.8 ms before and 6.6 ms after, a
 macOS run 29.8 ms before and 16.0 ms after. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
 
+The Bash behavior checks in that script pass in any locale. Without UTF-8, the integration
+splits the two bytes of the prompt's λ across `\[` and `\]` so that Readline counts one column,
+so the check compares the prompt with those markers removed, and the listing badge checks spell
+their glyphs as UTF-8 bytes. `LC_ALL=POSIX bash tools/ci/test_shell_integration.sh` repeats that
+case, which is what a WSL guest started by the hosted Windows runner gets.
+
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
 resolution, bounds and the drive mapping, and the places of `amx.toml` (validation,
 precedence, native and guest expansion, an unusable file) beside the shared reader
