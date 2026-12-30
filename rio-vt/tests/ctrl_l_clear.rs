@@ -1,18 +1,37 @@
 #![cfg(all(windows, feature = "pty"))]
 
+use std::cell::RefCell;
 use std::io::{ErrorKind, Read, Write};
 use std::time::{Duration, Instant};
 
 use rio_vt::ansi::CursorShape;
 use rio_vt::crosswords::grid::row::SemanticPrompt;
 use rio_vt::crosswords::{Crosswords, CrosswordsSize, ResizePolicy};
-use rio_vt::event::{VoidListener, WindowId};
+use rio_vt::event::{EventListener, RioEvent, WindowId};
 use rio_vt::performer::handler::Processor;
 use teletypewriter::ProcessReadWrite;
 
+thread_local! {
+    static REPLIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps the terminal's answers to queries so they can be written back, as the
+/// application does. Newer console versions ask for the cursor position and hold
+/// further output until the answer arrives.
+#[derive(Clone, Copy)]
+struct Answering;
+
+impl EventListener for Answering {
+    fn send_event(&self, event: RioEvent, _: WindowId) {
+        if let RioEvent::PtyWrite(_, text) = event {
+            REPLIES.with_borrow_mut(|replies| replies.extend_from_slice(text.as_bytes()));
+        }
+    }
+}
+
 fn read_until_quiet(
     pty: &mut impl ProcessReadWrite,
-    terminal: &mut Crosswords<VoidListener>,
+    terminal: &mut Crosswords<Answering>,
     parser: &mut Processor,
     required: Option<&[u8]>,
 ) -> Vec<u8> {
@@ -27,6 +46,10 @@ fn read_until_quiet(
                 assert!(output.len() + count <= 128 * 1024, "bounded PTY output");
                 output.extend_from_slice(&buffer[..count]);
                 parser.advance(terminal, &buffer[..count]);
+                let replies = REPLIES.take();
+                if !replies.is_empty() {
+                    pty.writer().write_all(&replies).expect("terminal reply");
+                }
                 last_read = Instant::now();
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}
@@ -50,7 +73,7 @@ fn read_until_quiet(
     output
 }
 
-fn visible_fixture_rows(terminal: &Crosswords<VoidListener>) -> usize {
+fn visible_fixture_rows(terminal: &Crosswords<Answering>) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -64,7 +87,7 @@ fn visible_fixture_rows(terminal: &Crosswords<VoidListener>) -> usize {
         .count()
 }
 
-fn visible_rows_containing(terminal: &Crosswords<VoidListener>, needle: &str) -> usize {
+fn visible_rows_containing(terminal: &Crosswords<Answering>, needle: &str) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -78,7 +101,7 @@ fn visible_rows_containing(terminal: &Crosswords<VoidListener>, needle: &str) ->
         .count()
 }
 
-fn stale_background_cells(terminal: &Crosswords<VoidListener>) -> usize {
+fn stale_background_cells(terminal: &Crosswords<Answering>) -> usize {
     terminal
         .visible_rows()
         .iter()
@@ -87,7 +110,7 @@ fn stale_background_cells(terminal: &Crosswords<VoidListener>) -> usize {
         .count()
 }
 
-fn visible_text(terminal: &Crosswords<VoidListener>) -> String {
+fn visible_text(terminal: &Crosswords<Answering>) -> String {
     terminal
         .visible_rows()
         .iter()
@@ -96,7 +119,7 @@ fn visible_text(terminal: &Crosswords<VoidListener>) -> String {
         .collect()
 }
 
-fn result_markers(terminal: &Crosswords<VoidListener>) -> Vec<(usize, u64, Option<u64>)> {
+fn result_markers(terminal: &Crosswords<Answering>) -> Vec<(usize, u64, Option<u64>)> {
     terminal
         .visible_rows()
         .iter()
@@ -108,7 +131,7 @@ fn result_markers(terminal: &Crosswords<VoidListener>) -> Vec<(usize, u64, Optio
         .collect()
 }
 
-fn prompt_start_rows(terminal: &Crosswords<VoidListener>) -> Vec<(usize, Option<u64>)> {
+fn prompt_start_rows(terminal: &Crosswords<Answering>) -> Vec<(usize, Option<u64>)> {
     terminal
         .visible_rows()
         .iter()
@@ -192,7 +215,7 @@ fn native_powershell_first_ctrl_l_clears_visible_rows() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,
@@ -203,144 +226,7 @@ fn native_powershell_first_ctrl_l_clears_visible_rows() {
         &mut pty,
         &mut terminal,
         &mut parser,
-        Some(b"CLEAR-FIXTURE-READY"),
-    );
-    assert!(
-        visible_fixture_rows(&terminal) >= 8,
-        "fixture output is visible"
-    );
-    assert!(
-        stale_background_cells(&terminal) > 0,
-        "colored fixture rows are visible"
-    );
-    let initial_results = result_markers(&terminal);
-
-    terminal.begin_shell_clear();
-    pty.writer()
-        .write_all(b"\x0c")
-        .expect("first Ctrl+L form feed");
-    let first_output = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    let after_first = visible_fixture_rows(&terminal);
-    let first_stale_backgrounds = stale_background_cells(&terminal);
-    let first_stale_results = result_markers(&terminal);
-    let first_prompt_rows = prompt_start_rows(&terminal);
-    let first_visible_text = visible_text(&terminal);
-
-    let partial = b"Write-Output 'CLEAR_INPUT_727'";
-    pty.writer()
-        .write_all(partial)
-        .expect("partial PowerShell edit");
-    let echoed = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    eprintln!("first={:?}\necho={:?}\nvisible={:?}", String::from_utf8_lossy(&first_output), String::from_utf8_lossy(&echoed), visible_text(&terminal));
-    assert!(visible_text(&terminal).contains("CLEAR_INPUT_727"));
-
-    terminal.begin_shell_clear();
-    pty.writer()
-        .write_all(b"\x0c")
-        .expect("second Ctrl+L form feed");
-    let second_output = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    let after_second = visible_fixture_rows(&terminal);
-    let second_stale_backgrounds = stale_background_cells(&terminal);
-    let second_stale_results = result_markers(&terminal);
-    let second_prompt_rows = prompt_start_rows(&terminal);
-    let second_visible_text = visible_text(&terminal);
-
-    assert!(
-        !first_output.is_empty(),
-        "first Ctrl+L produced a shell redraw"
-    );
-    assert!(
-        !first_output
-            .windows(b"]133;C".len())
-            .any(|part| part == b"]133;C")
-            && !second_output
-                .windows(b"]133;C".len())
-                .any(|part| part == b"]133;C"),
-        "Ctrl+L accepted the unfinished command"
-    );
-    assert_eq!(
-        after_first, 0,
-        "first Ctrl+L left fixture rows; second left {after_second}"
-    );
-    assert_eq!(first_stale_backgrounds, 0, "first Ctrl+L left styled cells");
-    assert_eq!(
-        first_stale_backgrounds, second_stale_backgrounds,
-        "first Ctrl+L left extra styled cells"
-    );
-    assert_eq!(
-        first_stale_results, second_stale_results,
-        "first Ctrl+L left extra result metadata; initial {initial_results:?}"
-    );
-    assert_eq!(
-        first_prompt_rows.len(),
-        1,
-        "first Ctrl+L left extra prompt context; CSI {:?}; trace {:?}",
-        csi_commands(&first_output),
-        clear_control_trace(&first_output),
-    );
-    assert_eq!(second_prompt_rows.len(), 1, "second Ctrl+L prompt count");
-    assert!(
-        first_prompt_rows[0].0 <= 4,
-        "first prompt remained low in the pane: {first_prompt_rows:?}; trace {:?}",
-        clear_control_trace(&first_output)
-    );
-    assert!(
-        second_prompt_rows[0].0 <= 4,
-        "second prompt remained low in the pane: {second_prompt_rows:?}; trace {:?}",
-        clear_control_trace(&second_output)
-    );
-    assert_ne!(first_prompt_rows[0].1, second_prompt_rows[0].1);
-    assert!(!first_visible_text.contains("CLEAR_INPUT_727"));
-    assert!(second_visible_text.contains("CLEAR_INPUT_727"));
-    pty.writer()
-        .write_all(b"\r")
-        .expect("explicit PowerShell Enter");
-    let accepted = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    assert!(
-        accepted
-            .windows(b"]133;C".len())
-            .any(|part| part == b"]133;C"),
-        "PowerShell did not accept the preserved edit after Enter"
-    );
-    assert_eq!(after_second, 0, "second Ctrl+L left fixture rows");
-}
-
-#[test]
-#[ignore = "requires an installed PowerShell 7 and a native Windows ConPTY session"]
-fn probe_waits_for_prompt() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/ctrl-l-output.ps1");
-    let mut pty = teletypewriter::create_pty(
-        Some("pwsh.exe"),
-        vec![
-            "-NoLogo".into(),
-            "-NoProfile".into(),
-            "-NoExit".into(),
-            "-ExecutionPolicy".into(),
-            "RemoteSigned".into(),
-            "-File".into(),
-            fixture.to_string_lossy().into_owned(),
-        ],
-        &None,
-        None,
-        80,
-        24,
-    )
-    .expect("installed native PowerShell 7");
-    let mut terminal = Crosswords::new(
-        CrosswordsSize::new(80, 24),
-        CursorShape::Block,
-        VoidListener,
-        WindowId::from(0),
-        0,
-        2_000,
-    );
-    terminal.set_resize_policy(ResizePolicy::Conpty);
-    let mut parser = Processor::default();
-    read_until_quiet(
-        &mut pty,
-        &mut terminal,
-        &mut parser,
+        // The first integration prompt. Input typed before it is only echoed.
         Some(b"]133;A;aid="),
     );
     assert!(
@@ -368,8 +254,7 @@ fn probe_waits_for_prompt() {
     pty.writer()
         .write_all(partial)
         .expect("partial PowerShell edit");
-    let echoed = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    eprintln!("first={:?}\necho={:?}\nvisible={:?}", String::from_utf8_lossy(&first_output), String::from_utf8_lossy(&echoed), visible_text(&terminal));
+    read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
     assert!(visible_text(&terminal).contains("CLEAR_INPUT_727"));
 
     terminal.begin_shell_clear();
@@ -382,16 +267,6 @@ fn probe_waits_for_prompt() {
     let second_stale_results = result_markers(&terminal);
     let second_prompt_rows = prompt_start_rows(&terminal);
     let second_visible_text = visible_text(&terminal);
-    for (name, bytes) in [("first", &first_output), ("second", &second_output)] {
-        let text = String::from_utf8_lossy(bytes).into_owned();
-        let trimmed: Vec<&str> = text.split('\u{7}').filter(|part| !part.contains("SetUserVar")).collect();
-        eprintln!("{name}_bytes={:?}", trimmed.join("\u{7}"));
-    }
-    eprintln!("first_visible={first_visible_text:?}\nsecond_visible={second_visible_text:?}");
-    let later = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    std::thread::sleep(Duration::from_millis(1500));
-    let late = read_until_quiet(&mut pty, &mut terminal, &mut parser, None);
-    eprintln!("later={:?} late={:?} visible_after_wait={:?}", String::from_utf8_lossy(&later), String::from_utf8_lossy(&late), visible_text(&terminal));
 
     assert!(
         !first_output.is_empty(),
@@ -468,7 +343,7 @@ fn native_cmd_host_clear_keeps_partial_input_until_enter() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,
@@ -527,7 +402,7 @@ fn native_wsl_bash_ctrl_l_preserves_partial_input() {
     let mut terminal = Crosswords::new(
         CrosswordsSize::new(80, 24),
         CursorShape::Block,
-        VoidListener,
+        Answering,
         WindowId::from(0),
         0,
         2_000,

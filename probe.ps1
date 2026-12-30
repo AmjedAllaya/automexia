@@ -5,7 +5,7 @@ $exe = (Get-Content "$env:RUNNER_TEMP\build.json" | Where-Object { $_.StartsWith
   Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.name -eq 'ctrl_l_clear' } | Select-Object -Last 1).executable
 "program: $exe"
 Copy-Item packaging/windows/conpty-runtime.json "$env:RUNNER_TEMP\new-conpty.json"
-foreach ($transport in 'old', 'new') {
+foreach ($transport in 'inbox', 'old') {
   $folder = Join-Path $env:RUNNER_TEMP "probe-$transport"
   New-Item -ItemType Directory -Force $folder | Out-Null
   Copy-Item $exe (Join-Path $folder 'probe.exe')
@@ -15,8 +15,8 @@ foreach ($transport in 'old', 'new') {
     python tools/ci/windows_conpty_runtime.py prepare --architecture x64 --destination $folder
   }
   $env:CARGO_MANIFEST_DIR = (Resolve-Path rio-vt).Path
-  foreach ($name in 'probe_waits_for_prompt') {
-    for ($round = 1; $round -le 1; $round++) {
+  foreach ($name in 'native_powershell_first_ctrl_l_clears_visible_rows', 'native_cmd_host_clear_keeps_partial_input_until_enter') {
+    for ($round = 1; $round -le 3; $round++) {
       Push-Location rio-vt
       $output = & (Join-Path $folder 'probe.exe') --ignored --exact $name 2>&1 | Out-String
       $code = $LASTEXITCODE
