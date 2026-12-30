@@ -166,6 +166,14 @@ profile that only inherits permissions from its folder still only inherits them
 afterwards, and rules of its own stay. A profile with exactly one copy of every
 inherited rule, which earlier versions left behind, inherits them again.
 
+A signed profile, one with an Authenticode signature block, is only read. Any
+change would break the signature, and PowerShell would then refuse the profile
+where signatures are required. The installer prints the lines to add above the
+signature block instead; add them and sign the profile again. Without them,
+Automexia's first session still has shell integration, and PowerShell started
+from inside it does not. The uninstaller likewise leaves a signed profile alone
+and says which lines to delete.
+
 ### Native command completion
 
 PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
