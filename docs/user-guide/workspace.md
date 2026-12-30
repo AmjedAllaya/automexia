@@ -163,10 +163,28 @@ The standard close-session action is scope-aware:
 - macOS: `Cmd+W`
 
 It closes the selected local tab, split, or window-level tab, depending on focus
-and layout. Quit closes the whole application.
-
-Check the selected session before closing a running process. Use its visible
+and layout. Quit closes the whole application. Use a pane's or tab's visible
 close control or the command palette if the scope is unclear.
+
+### Closing something that is still running
+
+When what you are closing is still running something, Automexia asks first and
+names it, for example `vim is still running.` **Cancel** is selected: press `Y`
+to close, or `N` or `Escape` to keep it. A shell waiting at its prompt closes at
+once. The question covers the close shortcut, the close controls on tabs and
+pane tabs, **Close Other Tabs** and the same palette commands.
+
+Automexia looks at the programs running in the pane and at the command marks of
+[shell integration](../SHELL-INTEGRATION.md). It has limits:
+
+- Inside WSL, over SSH or in a container it cannot see the programs. It asks for
+  a remote session that shell integration reports, for a full-screen program,
+  and for a command that shell integration marked as started.
+- On macOS, Linux and BSD a background job left behind a prompt is not counted.
+
+To close without asking, switch off **Confirm before closing busy tabs** in
+Settings or set `confirm-before-close = false`. Closing a whole window or
+quitting is covered by `confirm-before-quit` instead.
 
 ## Selection is pane-local
 

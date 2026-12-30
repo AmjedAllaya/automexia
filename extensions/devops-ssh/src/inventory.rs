@@ -712,6 +712,7 @@ const SKIP_OUTSIDE: &str =
     "include outside the reviewed files' folder left unread; select that file to include it";
 const SKIP_SYMLINK: &str = "include through a symbolic link left unread";
 const SKIP_NOT_FILE: &str = "include that is not a regular file left unread";
+const SKIP_DEVICE_PATH: &str = "include with a Windows device path left unread";
 
 /// Resolves an `Include` argument against what the user reviewed. Anything that
 /// cannot be followed without leaving the reviewed folder, expanding a variable
@@ -756,6 +757,10 @@ fn expand_include(
         value.to_owned()
     } else {
         join_pattern(escape(base), value)
+    };
+    let Some(pattern) = plain_windows_pattern(pattern) else {
+        expansion.skipped.push(SKIP_DEVICE_PATH);
+        return Ok(expansion);
     };
     let options = MatchOptions {
         case_sensitive: cfg!(not(windows)),
@@ -825,6 +830,20 @@ fn escaped_directory(directory: &Path) -> String {
         }
     }
     text
+}
+
+/// The pattern without the `\\?\` form that `canonicalize` returns on Windows.
+/// The glob crate panics on that form when the pattern also has `..`, and matches
+/// nothing under `\\?\UNC\`. `None` when the path has no ordinary form. Other
+/// systems never produce this form, so their patterns pass through unchanged.
+fn plain_windows_pattern(pattern: String) -> Option<String> {
+    let Some(rest) = pattern.strip_prefix(r"\\?\") else {
+        return Some(pattern);
+    };
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{share}"));
+    }
+    (rest.as_bytes().get(1) == Some(&b':')).then(|| rest.to_owned())
 }
 
 fn join_pattern(mut directory: String, rest: &str) -> String {
@@ -1627,9 +1646,32 @@ Host staging
     }
 
     #[test]
+    fn a_windows_verbatim_pattern_is_made_ordinary() {
+        let plain = |pattern: &str| plain_windows_pattern(pattern.to_owned());
+        assert_eq!(
+            plain(r"\\?\C:\Users\me\.ssh\../x").as_deref(),
+            Some(r"C:\Users\me\.ssh\../x")
+        );
+        assert_eq!(
+            plain(r"\\?\UNC\server\share\conf.d\*").as_deref(),
+            Some(r"\\server\share\conf.d\*")
+        );
+        for unchanged in ["/home/me/.ssh/../x", r"C:\x\*", r"\\server\share\x"] {
+            assert_eq!(plain(unchanged).as_deref(), Some(unchanged));
+        }
+        assert_eq!(plain(r"\\?\Volume{0}\x"), None);
+    }
+
+    #[test]
     fn glob_characters_in_the_folder_name_are_not_patterns() {
         let parent = tempfile::tempdir().unwrap();
-        let root = parent.path().join("[work] a*b");
+        // Windows does not allow `*` in a file name.
+        let name = if cfg!(windows) {
+            "[work] a b"
+        } else {
+            "[work] a*b"
+        };
+        let root = parent.path().join(name);
         fs::create_dir_all(root.join("conf.d")).unwrap();
         let config = root.join("config");
         write(&config, "Include conf.d/*.conf\n");
