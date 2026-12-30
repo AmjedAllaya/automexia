@@ -12,6 +12,7 @@ font-size = 19.0
 cursor-shape = "Underline"
 copy-on-select = true
 paste-images = false
+right-click-menu = false
 program-clipboard-write = true
 confirm-before-quit = false
 confirm-before-close = false

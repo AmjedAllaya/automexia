@@ -209,13 +209,13 @@ Once a selection exists, an Arrow without `Shift`, printable input, paste, or IM
 - Double/triple click expands selection according to terminal semantic-unit/line rules.
 - On Linux, releasing the button puts the selected text in the primary selection.
   With `copy-on-select`, every system also copies it to the clipboard.
-- Right-click copies and clears an existing selection; with no selection it pastes through normal paste filtering.
+- Right-click opens the [terminal menu](#terminal-menu).
 - Middle-click pastes the primary selection on platforms that provide one.
 - Left-click never pastes; it is reserved for focus, selection, links, image previews, and pane activation.
 
 In current source, right-click and middle-click first target the terminal pane
-under the pointer. Right-click preserves that pane's selection long enough to
-copy it; it does not copy another pane's selection. Pane rails/footers and an
+under the pointer. Right-click preserves that pane's selection so that it can be
+copied; it does not copy another pane's selection. Pane rails/footers and an
 active search or command palette do not forward these gestures to the terminal.
 Multiline clipboard text opens a preview for the captured pane. Scroll to review
 the text, select **Paste** to send it, or press `Escape` to cancel. A detected
@@ -226,6 +226,29 @@ support may execute lines as soon as you confirm.
   the pointer and sends that initiating scroll to it; pointer hover alone does
   not change pane selection.
 - Full-screen terminal applications that enable mouse reporting keep mouse ownership. Hold `Shift` for the established host-UI override where supported.
+
+### Terminal menu
+
+Right-click a pane to open a menu with **Copy**, **Paste**, **Split Right**,
+**Split Down**, **New Tab**, **Find**, **All Commands…** (the command palette)
+and **Close Pane** or **Close Tab**. Each entry shows its keyboard shortcut, and
+entries that cannot act now are dimmed. Click an entry, or move with the arrow
+keys and press `Enter`; `Escape`, a click elsewhere or scrolling closes the menu.
+While it is open, nothing you type or click reaches the program in the pane, and
+a waiting [approval card](agent-workspace.md#approvals-in-the-window) steps aside
+so a menu click cannot answer it.
+Closing something that is still running
+[asks first](workspace.md#closing-something-that-is-still-running).
+
+A program that reads the mouse, such as an editor or `tmux` with mouse support,
+keeps the right click; hold `Shift` to open the menu there. `Ctrl`+right-click
+still extends the selection. A window too small to show the whole menu copies or
+pastes instead.
+
+To have right-click copy the selection, or paste when nothing is selected, as
+earlier releases did, switch off **Right click opens a menu** in Settings or set
+`right-click-menu = false`. `Shift`+right-click then opens the menu, except in a
+program that reads the mouse, where it copies or pastes.
 
 ## Search and scrollback
 

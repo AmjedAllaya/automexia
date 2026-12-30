@@ -2557,6 +2557,18 @@ impl CommandPalette {
         }
     }
 
+    /// The keys that run `action`, as the palette shows them, or empty when no
+    /// single chord does.
+    pub(crate) fn shortcut_label(&self, action: PaletteAction) -> String {
+        COMMANDS
+            .iter()
+            .find(|command| command.action == action)
+            .map(|command| self.command_shortcut(command))
+            .filter(|&shortcut| shortcut != "Enter")
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     /// Follow `set_binding_registry` with all effective legacy mappings, so
     /// disabled defaults and tombstones cannot leave guessed shortcut labels.
     pub fn set_effective_bindings(

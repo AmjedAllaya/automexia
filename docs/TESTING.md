@@ -1457,6 +1457,11 @@ packaging, and credential integration as applicable. Cross-compilation and
 mock adapters are supporting evidence only. Unrun platforms remain explicit
 external gates and are never reported as passing.
 
+Pull request checks compile the workspace on Windows and run only the updater
+tests there. A test that compares paths or quoted words must still hold with
+Windows separators: build the expected word with the same quoting function, or
+use a fixed path, instead of writing quotes around a temporary folder by hand.
+
 ## Terminal conformance
 
 Terminal tests cover:

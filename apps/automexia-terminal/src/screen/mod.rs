@@ -12,6 +12,7 @@ mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod context_menu;
 mod decision_card;
 mod file_link;
 mod git_screen;
