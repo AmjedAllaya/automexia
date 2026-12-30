@@ -16,8 +16,8 @@ Report vulnerabilities privately under [Security](SECURITY.md), using GitHub's
 [**Report a vulnerability** form](https://github.com/AmjedAllaya/automexia/security/advisories/new).
 Never post vulnerability details in public issues.
 
-The v0.4.0 Linux Early Access package and current cross-platform source have
-different evidence. See [Platforms](docs/PLATFORMS.md). No fixed maintenance
+A published release and the current source can differ. See
+[Platforms](docs/PLATFORMS.md) for what each system has. No fixed maintenance
 window is promised for older versions.
 
 ## Windows fullscreen brightness

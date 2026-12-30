@@ -5,7 +5,9 @@
 //! never takes PTY, filesystem, process, or configuration authority.
 
 use crate::renderer::responsive::{elide_end, Viewport};
-use crate::renderer::ui_theme::{color_u8, UiTheme};
+use crate::renderer::ui_theme::{
+    color_u8, readable_on, UiTheme, CAPTION_FONT_SIZE, CARD_RADIUS, HEADING_FONT_SIZE,
+};
 use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
@@ -19,6 +21,8 @@ const HEADER_HEIGHT: f32 = 66.0;
 const FOOTER_HEIGHT: f32 = 76.0;
 const LINE_HEIGHT: f32 = 20.0;
 const CLOSE_SIZE: f32 = 30.0;
+const BADGE_WIDTH: f32 = 74.0;
+const BADGE_HEIGHT: f32 = 24.0;
 const MAX_DIAGNOSTICS: usize = 8;
 const MAX_LINES: usize = 22;
 const ORDER: u8 = 28;
@@ -363,7 +367,7 @@ impl CompatibilityInspector {
             card.width,
             card.height,
             theme.modal_shadow(),
-            14.0,
+            CARD_RADIUS,
         );
         rounded(
             sugarloaf,
@@ -372,7 +376,7 @@ impl CompatibilityInspector {
             card.width,
             card.height,
             theme.blue,
-            14.0,
+            CARD_RADIUS,
         );
         rounded(
             sugarloaf,
@@ -381,7 +385,7 @@ impl CompatibilityInspector {
             (card.width - 2.0).max(1.0),
             (card.height - 2.0).max(1.0),
             theme.background,
-            13.0,
+            CARD_RADIUS - 1.0,
         );
 
         let inset = if layout.tiny {
@@ -396,26 +400,28 @@ impl CompatibilityInspector {
                 sugarloaf,
                 card.x + inset,
                 card.y + inset,
-                74.0,
-                24.0,
+                BADGE_WIDTH,
+                BADGE_HEIGHT,
                 theme.blue,
                 7.0,
             );
+            // Light palettes darken the blue fill, so derive ink from it.
             let badge = DrawOpts {
-                font_size: 10.0,
-                color: [3, 12, 21, 255],
+                font_size: CAPTION_FONT_SIZE,
+                color: color_u8(readable_on(theme.background, theme.blue)),
                 bold: true,
                 ..DrawOpts::default()
             };
+            let label_width = sugarloaf.text_mut().measure("REDACTED", &badge);
             sugarloaf.text_mut().draw(
-                card.x + inset + 10.0,
-                card.y + inset + 5.0,
+                card.x + inset + ((BADGE_WIDTH - label_width) / 2.0).max(0.0),
+                card.y + inset + (BADGE_HEIGHT - CAPTION_FONT_SIZE) / 2.0,
                 "REDACTED",
                 &badge,
             );
             if !layout.compact {
                 let title = DrawOpts {
-                    font_size: 17.0,
+                    font_size: HEADING_FONT_SIZE,
                     color: color_u8(theme.text),
                     bold: true,
                     ..DrawOpts::default()

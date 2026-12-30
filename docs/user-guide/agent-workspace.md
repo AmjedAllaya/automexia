@@ -276,7 +276,9 @@ automexia agent audit export --out evidence.jsonl
 ```
 
 The log rotates at 32 MiB and keeps 16 files. A second board cannot write to
-the same log. `automexia agent audit path` prints where it lives: the XDG state
+the same log: a board holds a lock on the empty `audit.jsonl.lock` file beside it,
+so you can verify and export the log while a board runs.
+`automexia agent audit path` prints where it lives: the XDG state
 directory on Linux, the per-user application folder on Windows and macOS, or
 `agents/audit` inside `AUTOMEXIA_CONFIG_HOME` when that is set. Verification detects accidental damage
 and edits to part of the log. Someone who can rewrite every file consistently

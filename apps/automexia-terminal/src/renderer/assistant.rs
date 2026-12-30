@@ -9,7 +9,9 @@
 //! keyboard, IME, wheel, and dropped-file events while it is active.
 
 use crate::renderer::responsive::{elide_end, Viewport};
-use crate::renderer::ui_theme::{color_u8, UiTheme};
+use crate::renderer::ui_theme::{
+    color_u8, readable_on, UiTheme, CAPTION_FONT_SIZE, CARD_RADIUS,
+};
 use rio_backend::config::colors::Colors;
 use rio_backend::error::{RioError, RioErrorLevel};
 use rio_backend::sugarloaf::text::DrawOpts;
@@ -23,6 +25,7 @@ const CLOSE_SIZE: f32 = 30.0;
 const ACTION_HEIGHT: f32 = 36.0;
 const HEADER_HEIGHT: f32 = 72.0;
 const LINE_HEIGHT: f32 = 19.0;
+const BADGE_HEIGHT: f32 = 24.0;
 const MAX_VISIBLE_LINES: usize = 14;
 /// Width allowed for each character of the fixed-width body text, with room to
 /// spare for wide glyphs.
@@ -247,7 +250,7 @@ impl AssistantOverlay {
             card.width,
             card.height,
             theme.modal_shadow(),
-            14.0,
+            CARD_RADIUS,
         );
         rounded(
             sugarloaf,
@@ -256,7 +259,7 @@ impl AssistantOverlay {
             card.width,
             card.height,
             severity,
-            14.0,
+            CARD_RADIUS,
         );
         rounded(
             sugarloaf,
@@ -265,7 +268,7 @@ impl AssistantOverlay {
             (card.width - 2.0).max(1.0),
             (card.height - 2.0).max(1.0),
             theme.background,
-            13.0,
+            CARD_RADIUS - 1.0,
         );
 
         let inset = if layout.tiny {
@@ -282,19 +285,21 @@ impl AssistantOverlay {
                 card.x + inset,
                 card.y + inset,
                 badge_width,
-                24.0,
+                BADGE_HEIGHT,
                 severity,
                 7.0,
             );
+            // Light palettes darken the severity fill, so derive ink from it.
             let badge = DrawOpts {
-                font_size: 10.5,
-                color: [3, 12, 21, 255],
+                font_size: CAPTION_FONT_SIZE,
+                color: color_u8(readable_on(theme.background, severity)),
                 bold: true,
                 ..DrawOpts::default()
             };
+            let label_width = sugarloaf.text_mut().measure(severity_label, &badge);
             sugarloaf.text_mut().draw(
-                card.x + inset + 10.0,
-                card.y + inset + 5.0,
+                card.x + inset + ((badge_width - label_width) / 2.0).max(0.0),
+                card.y + inset + (BADGE_HEIGHT - CAPTION_FONT_SIZE) / 2.0,
                 severity_label,
                 &badge,
             );
