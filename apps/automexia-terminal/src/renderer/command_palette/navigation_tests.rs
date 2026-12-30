@@ -11,9 +11,22 @@ fn every_classic_palette_action_has_a_real_shortcut_without_source_badges() {
         let mut palette = CommandPalette::new();
         palette.set_effective_bindings(&bindings, None);
         for command in COMMANDS {
+            // Infrequent tab and pane commands take no key from the shell by
+            // default (ADR 0051); only Windows binds the tab moves.
+            let palette_only = matches!(
+                command.action,
+                PaletteAction::ReopenClosedTab
+                    | PaletteAction::RenameTab
+                    | PaletteAction::ToggleSplitZoom
+                    | PaletteAction::EqualizeSplits
+            ) || (platform != Windows
+                && matches!(
+                    command.action,
+                    PaletteAction::MoveTabLeft | PaletteAction::MoveTabRight
+                ));
             // Inspect the actual dispatch table: an Enter fallback must not
             // conceal a missing default or a mode-only shortcut.
-            assert!(
+            assert_eq!(
                 bindings.iter().any(|binding| {
                     binding.action == legacy_binding_target(command.action)
                         && binding.is_triggered_by(
@@ -22,14 +35,15 @@ fn every_classic_palette_action_has_a_real_shortcut_without_source_badges() {
                             &binding.trigger,
                         )
                 }),
-                "{platform:?}: missing default for {:?}",
+                !palette_only,
+                "{platform:?}: wrong default for {:?}",
                 command.action
             );
             let label = palette.command_shortcut(command);
             assert!(!label.contains('·'), "source badge in {label}");
             assert!(!label.is_empty());
             assert_ne!(label, "Unbound");
-            assert_ne!(label, "Enter");
+            assert_eq!(label == "Enter", palette_only, "{:?}", command.action);
         }
         assert!(!bindings.iter().any(|binding| {
             binding.action == crate::bindings::Action::Quit

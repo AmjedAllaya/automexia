@@ -2062,8 +2062,9 @@ impl Renderer {
             // Within-grid comparison: taffy keys are only meaningful
             // inside a single tab's tree.
             let active_key = grid.current;
+            let zoomed = grid.zoomed_pane();
             for (key, grid_context) in grid.contexts_mut().iter() {
-                if &active_key == key {
+                if &active_key == key || zoomed.is_some_and(|shown| shown != *key) {
                     continue;
                 }
                 // Match the grid renderer's actual paint region —
@@ -2129,11 +2130,15 @@ impl Renderer {
             );
             let active_route = active_pane.session.session_id;
             let base_margin = grid.get_scaled_margin();
+            let zoomed = grid.zoomed_pane();
             let inactive_panes = grid
                 .contexts()
-                .values()
-                .filter(|item| item.context().route_id != active_route)
-                .map(|item| {
+                .iter()
+                .filter(|(key, item)| {
+                    item.context().route_id != active_route
+                        && zoomed.is_none_or(|shown| shown == **key)
+                })
+                .map(|(_, item)| {
                     let [panel_x, panel_y, _, _] =
                         crate::layout::pane_terminal_rect_with_footer(
                             item.layout_rect,
@@ -2474,7 +2479,11 @@ impl Renderer {
         }
         if self.scrollbar.is_enabled() {
             self.scrollbar.clear_panel_states();
-            for grid_context in context_manager.current_grid().contexts().values() {
+            let grid = context_manager.current_grid();
+            for (key, grid_context) in grid.contexts() {
+                if grid.zoomed_pane().is_some_and(|shown| shown != *key) {
+                    continue;
+                }
                 let panel_rect = crate::layout::pane_terminal_rect_with_footer(
                     grid_context.layout_rect,
                     grid_context.context().dimension.dimension.scale,

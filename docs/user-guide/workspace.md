@@ -191,6 +191,15 @@ To close without asking, switch off **Confirm before closing busy tabs** in
 Settings or set `confirm-before-close = false`. Closing a whole window or
 quitting is covered by `confirm-before-quit` instead.
 
+### Reopen a closed tab
+
+A window tab that you close can be brought back for five minutes, and its programs
+keep running meanwhile. **Reopen Closed Tab** in the command palette restores the
+most recent one with its panes and history; the close question says when this
+applies. Up to eight closed tabs are kept, fewer if their history is very large, and none survives closing
+the window. Closing one pane, a tab inside a pane or **Close Other Tabs** ends
+those sessions at once.
+
 ## Selection is pane-local
 
 Terminal selection belongs to the selected pane.

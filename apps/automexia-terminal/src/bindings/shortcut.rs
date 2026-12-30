@@ -17,6 +17,11 @@ pub(crate) fn palette_binding_target(
         SelectPaneRight => Some(("goto_split", Some("right"))),
         SelectPaneUp => Some(("goto_split", Some("up"))),
         SelectPaneDown => Some(("goto_split", Some("down"))),
+        ToggleSplitZoom => Some(("toggle_split_zoom", None)),
+        EqualizeSplits => Some(("equalize_splits", None)),
+        MoveTabLeft => Some(("move_tab", Some("left"))),
+        MoveTabRight => Some(("move_tab", Some("right"))),
+        ReopenClosedTab => Some(("undo", None)),
         ConfigEditor => Some(("open_config", None)),
         WindowCreateNew => Some(("new_window", None)),
         IncreaseFontSize => Some(("increase_font_size", Some("1"))),
@@ -62,7 +67,8 @@ pub(crate) fn palette_binding_target(
         | ReviewApproval
         | OpenActions
         | ListFonts
-        | SetTabColor => None,
+        | SetTabColor
+        | RenameTab => None,
     }
 }
 
@@ -81,6 +87,12 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         SelectNextLocalTab => Action::SelectNextLocalTab,
         SelectPrevLocalTab => Action::SelectPrevLocalTab,
         SetTabColor => Action::SetTabColor,
+        RenameTab => Action::RenameTab,
+        MoveTabLeft => Action::MoveCurrentTabToPrev,
+        MoveTabRight => Action::MoveCurrentTabToNext,
+        ReopenClosedTab => Action::ReopenClosedTab,
+        ToggleSplitZoom => Action::ToggleSplitZoom,
+        EqualizeSplits => Action::EqualizeSplits,
         SplitRight => Action::SplitRight,
         SplitDown => Action::SplitDown,
         CloneSplitRight => Action::CloneSplitRight,

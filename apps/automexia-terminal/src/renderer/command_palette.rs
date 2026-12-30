@@ -95,6 +95,15 @@ const SHORTCUT_NEW_TAB: &str = "Ctrl+T";
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Cmd+Shift+T";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Ctrl+Shift+T";
+// Only the Windows defaults bind tab moves.
+const SHORTCUT_MOVE_TAB_LEFT: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Windows => "Ctrl+Shift+PageUp",
+    _ => "Enter",
+};
+const SHORTCUT_MOVE_TAB_RIGHT: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Windows => "Ctrl+Shift+PageDown",
+    _ => "Enter",
+};
 const SHORTCUT_TAB_COLOR: &str = match crate::bindings::registry::platform_family() {
     automexia_keybindings::PlatformFamily::Macos => "Cmd+Shift+F11",
     _ => "Ctrl+Shift+F11",
@@ -336,6 +345,11 @@ enum CommandIcon {
     Extension,
     Font,
     TabColor,
+    TabMoveLeft,
+    TabMoveRight,
+    TabReopen,
+    PaneZoom,
+    PaneEqualize,
     Power,
     Plus,
     Pencil,
@@ -624,6 +638,30 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::TabColor,
             accent: UiAccent::Purple,
         },
+        RenameTab => RowPresentation {
+            icon: CommandIcon::Pencil,
+            accent: UiAccent::Purple,
+        },
+        MoveTabLeft => RowPresentation {
+            icon: CommandIcon::TabMoveLeft,
+            accent: UiAccent::Blue,
+        },
+        MoveTabRight => RowPresentation {
+            icon: CommandIcon::TabMoveRight,
+            accent: UiAccent::Blue,
+        },
+        ReopenClosedTab => RowPresentation {
+            icon: CommandIcon::TabReopen,
+            accent: UiAccent::Success,
+        },
+        ToggleSplitZoom => RowPresentation {
+            icon: CommandIcon::PaneZoom,
+            accent: UiAccent::Purple,
+        },
+        EqualizeSplits => RowPresentation {
+            icon: CommandIcon::PaneEqualize,
+            accent: UiAccent::Purple,
+        },
         ToggleAppearanceTheme => RowPresentation {
             icon: CommandIcon::Theme,
             accent: UiAccent::Warning,
@@ -766,9 +804,29 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::TabCloseUnfocused,
     },
     Command {
+        title: "Reopen Closed Tab",
+        shortcut: "Enter",
+        action: PaletteAction::ReopenClosedTab,
+    },
+    Command {
         title: "Set Tab Color",
         shortcut: SHORTCUT_TAB_COLOR,
         action: PaletteAction::SetTabColor,
+    },
+    Command {
+        title: "Rename Tab",
+        shortcut: "Enter",
+        action: PaletteAction::RenameTab,
+    },
+    Command {
+        title: "Move Tab Left",
+        shortcut: SHORTCUT_MOVE_TAB_LEFT,
+        action: PaletteAction::MoveTabLeft,
+    },
+    Command {
+        title: "Move Tab Right",
+        shortcut: SHORTCUT_MOVE_TAB_RIGHT,
+        action: PaletteAction::MoveTabRight,
     },
     Command {
         title: "Next Tab",
@@ -844,6 +902,16 @@ const COMMANDS: &[Command] = &[
         title: "Jump to Waiting Pane",
         shortcut: WAITING_SHORTCUTS[1],
         action: PaletteAction::JumpToWaitingPane,
+    },
+    Command {
+        title: "Toggle Pane Zoom",
+        shortcut: "Enter",
+        action: PaletteAction::ToggleSplitZoom,
+    },
+    Command {
+        title: "Equalize Panes",
+        shortcut: "Enter",
+        action: PaletteAction::EqualizeSplits,
     },
     Command {
         title: "Close Split or Tab",
@@ -2056,6 +2124,32 @@ fn draw_command_icon(
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
             canvas.line(11.0, 2.5, 11.0, 19.5);
             canvas.chevron_right(16.0, 11.0, 2.5);
+        }
+        CommandIcon::TabMoveLeft => {
+            canvas.tab_frame();
+            canvas.line(6.5, 12.5, 16.0, 12.5);
+            canvas.chevron_left(6.5, 12.5, 3.0);
+        }
+        CommandIcon::TabMoveRight => {
+            canvas.tab_frame();
+            canvas.line(6.0, 12.5, 15.5, 12.5);
+            canvas.chevron_right(15.5, 12.5, 3.0);
+        }
+        CommandIcon::TabReopen => {
+            canvas.tab_frame();
+            canvas.chevron_left(6.5, 11.0, 2.5);
+            canvas.line(6.5, 11.0, 13.0, 11.0);
+            canvas.line(13.0, 11.0, 15.0, 13.0);
+            canvas.line(15.0, 13.0, 15.0, 16.0);
+        }
+        CommandIcon::PaneZoom => {
+            canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
+            canvas.outline(5.5, 6.0, 11.0, 10.0, 2.0);
+        }
+        CommandIcon::PaneEqualize => {
+            canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
+            canvas.line(7.8, 2.5, 7.8, 19.5);
+            canvas.line(14.2, 2.5, 14.2, 19.5);
         }
         CommandIcon::SplitDown => {
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
@@ -5275,6 +5369,41 @@ mod tests {
     }
 
     #[test]
+    fn tab_and_pane_commands_are_offered_and_keep_their_own_names() {
+        use PaletteAction::*;
+        let palette = CommandPalette::new();
+        for (action, title) in [
+            (ReopenClosedTab, "Reopen Closed Tab"),
+            (RenameTab, "Rename Tab"),
+            (MoveTabLeft, "Move Tab Left"),
+            (MoveTabRight, "Move Tab Right"),
+            (ToggleSplitZoom, "Toggle Pane Zoom"),
+            (EqualizeSplits, "Equalize Panes"),
+        ] {
+            let command = COMMANDS
+                .iter()
+                .find(|command| command.action == action)
+                .unwrap();
+            assert_eq!(command.title, title);
+            let id = serde_json::to_value(action).unwrap();
+            assert_eq!(
+                crate::automexia::shortcut_preferences::action_from_id(
+                    id.as_str().unwrap()
+                ),
+                Some(action)
+            );
+        }
+        // Only the Windows defaults bind tab moves; elsewhere no chord is claimed.
+        let moves =
+            [MoveTabLeft, MoveTabRight].map(|action| palette.shortcut_label(action));
+        if cfg!(windows) {
+            assert_eq!(moves, ["Ctrl+Shift+PageUp", "Ctrl+Shift+PageDown"]);
+        } else {
+            assert_eq!(moves, ["", ""]);
+        }
+    }
+
+    #[test]
     fn palette_shortcuts_are_complete_and_unique() {
         let mut shortcuts = std::collections::HashMap::new();
         for command in COMMANDS {
@@ -5283,8 +5412,9 @@ mod tests {
                 "missing palette shortcut for {}",
                 command.title
             );
-            // Gallery, Profiles and Customizations are picker entries: Enter activates
-            // the selected row, rather than claiming a global key binding.
+            // Gallery, Profiles and Customizations are picker entries, and some
+            // tab and pane commands have no default chord: Enter activates the
+            // selected row, rather than claiming a global key binding.
             if command.shortcut == "Enter" {
                 assert!(matches!(
                     command.action,
@@ -5294,6 +5424,12 @@ mod tests {
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
                         | PaletteAction::CheckForUpdates
+                        | PaletteAction::ReopenClosedTab
+                        | PaletteAction::RenameTab
+                        | PaletteAction::MoveTabLeft
+                        | PaletteAction::MoveTabRight
+                        | PaletteAction::ToggleSplitZoom
+                        | PaletteAction::EqualizeSplits
                 ));
                 continue;
             }

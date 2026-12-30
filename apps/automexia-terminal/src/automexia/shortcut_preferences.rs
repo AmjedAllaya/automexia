@@ -14,6 +14,12 @@ pub enum PaletteAction {
     SelectNextLocalTab,
     SelectPrevLocalTab,
     SetTabColor,
+    /// Open the current tab's menu, where its name is edited.
+    RenameTab,
+    MoveTabLeft,
+    MoveTabRight,
+    /// Bring back the most recently closed window tab while it is retained.
+    ReopenClosedTab,
     SplitRight,
     SplitDown,
     CloneSplitRight,
@@ -25,6 +31,8 @@ pub enum PaletteAction {
     SelectPaneUp,
     SelectPaneDown,
     JumpToWaitingPane,
+    ToggleSplitZoom,
+    EqualizeSplits,
     ConfigEditor,
     OpenSettings,
     OpenCustomizations,

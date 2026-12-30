@@ -1057,6 +1057,32 @@ mod pane_tab_tests {
     }
 
     #[test]
+    fn zoom_names_its_pane_and_notices_focus_moving_behind_it() {
+        let mut grid = two_panel_grid();
+        assert_eq!(grid.zoomed_pane(), None);
+        assert!(!grid.focus_is_hidden());
+
+        assert!(grid.begin_split_zoom());
+        assert_eq!(grid.zoomed_pane(), Some(grid.current));
+        assert!(!grid.focus_is_hidden());
+
+        grid.select_next_split();
+        assert!(grid.focus_is_hidden());
+
+        for item in grid.inner.values_mut() {
+            item.val.renderable_content.pending_update.reset();
+        }
+        assert!(grid.restore_zoom_styles());
+        assert_eq!(grid.zoomed_pane(), None);
+        for item in grid.inner.values() {
+            assert!(
+                item.val.renderable_content.pending_update.is_dirty(),
+                "a pane that was hidden is painted again"
+            );
+        }
+    }
+
+    #[test]
     fn equalization_resets_nested_flex_weights_without_losing_topology() {
         let mut grid = two_panel_grid();
         let route_ids = grid.route_ids();
@@ -1759,7 +1785,37 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
                 let _ = self.tree.set_style(node, style);
             }
         }
+        // The panes that were hidden have not been painted since.
+        for item in self.inner.values_mut() {
+            for context in item.contexts_mut() {
+                context
+                    .renderable_content
+                    .pending_update
+                    .set_terminal_damage(rio_backend::event::TerminalDamage::Full);
+            }
+        }
         true
+    }
+
+    /// The only pane on screen while one is zoomed. The others keep their PTY
+    /// and their size, and must not be painted.
+    pub fn zoomed_pane(&self) -> Option<NodeId> {
+        self.zoomed.as_ref().map(|zoomed| zoomed.focused)
+    }
+
+    fn focus_is_hidden(&self) -> bool {
+        self.zoomed_pane()
+            .is_some_and(|shown| shown != self.current)
+    }
+
+    /// Moving focus to a pane that zoom hides shows every pane again, so that
+    /// typing never goes to a pane that is not on screen.
+    pub fn unzoom_if_focus_hidden(&mut self, sugarloaf: &mut Sugarloaf) -> bool {
+        if !self.focus_is_hidden() {
+            return false;
+        }
+        self.restore_zoom_styles();
+        self.apply_taffy_layout(sugarloaf)
     }
 
     pub fn is_zoomed(&self) -> bool {
@@ -1839,6 +1895,15 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
             return false;
         }
         if self.apply_taffy_layout(sugarloaf) {
+            // Inline images of the hidden panes are retained overlays.
+            for (node, item) in &self.inner {
+                if *node == self.current {
+                    continue;
+                }
+                for context in item.contexts() {
+                    sugarloaf.clear_image_overlays_for(context.rich_text_id);
+                }
+            }
             true
         } else {
             self.restore_zoom_styles();

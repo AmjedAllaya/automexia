@@ -2910,6 +2910,10 @@ impl Screen<'_> {
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
                     Act::SetTabColor => self.open_current_tab_menu(),
+                    Act::RenameTab => self.open_current_tab_rename(),
+                    Act::ReopenClosedTab => self.reopen_closed_tab(clipboard),
+                    Act::ToggleSplitZoom => self.toggle_split_zoom(),
+                    Act::EqualizeSplits => self.equalize_splits(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
                     Act::CheckForUpdates => {
                         if crate::automexia::update_background::switched_on() {
@@ -3265,42 +3269,8 @@ impl Screen<'_> {
                             self.mark_dirty();
                         }
                     }
-                    Act::MoveCurrentTabToPrev => {
-                        self.cancel_search(clipboard);
-                        self.clear_selection();
-                        let old_index = self.context_manager.current_index();
-                        self.context_manager.move_current_to_prev();
-                        let new_index = self.context_manager.current_index();
-                        self.context_manager.switch_context_visibility(
-                            &mut self.sugarloaf,
-                            old_index,
-                            new_index,
-                        );
-                        let tab_width =
-                            self.island_tab_layout(self.context_manager.len()).tab_width;
-                        if let Some(ref mut island) = self.renderer.island {
-                            island.remap_tab_swap(old_index, new_index, tab_width);
-                        }
-                        self.mark_dirty();
-                    }
-                    Act::MoveCurrentTabToNext => {
-                        self.cancel_search(clipboard);
-                        self.clear_selection();
-                        let old_index = self.context_manager.current_index();
-                        self.context_manager.move_current_to_next();
-                        let new_index = self.context_manager.current_index();
-                        self.context_manager.switch_context_visibility(
-                            &mut self.sugarloaf,
-                            old_index,
-                            new_index,
-                        );
-                        let tab_width =
-                            self.island_tab_layout(self.context_manager.len()).tab_width;
-                        if let Some(ref mut island) = self.renderer.island {
-                            island.remap_tab_swap(old_index, new_index, tab_width);
-                        }
-                        self.mark_dirty();
-                    }
+                    Act::MoveCurrentTabToPrev => self.move_current_tab(false, clipboard),
+                    Act::MoveCurrentTabToNext => self.move_current_tab(true, clipboard),
                     Act::SelectPrevTab => {
                         self.cancel_search(clipboard);
                         self.clear_selection();
@@ -3577,6 +3547,9 @@ impl Screen<'_> {
 
     pub fn resize_top_or_bottom_line(&mut self) {
         self.reconcile_grid_renderers();
+        // Every focus change ends here, also one to a pane behind a zoom.
+        self.context_manager
+            .unzoom_if_focus_hidden(&mut self.sugarloaf);
         let padding_y_top = padding_top_from_config(
             &self.renderer.navigation,
             self.renderer.presentation.interface.header,
@@ -5085,6 +5058,23 @@ impl Screen<'_> {
     /// "Set Tab Color": the current tab's menu, or the full color editor where
     /// there is no tab strip or no room for the menu.
     pub(crate) fn open_current_tab_menu(&mut self) {
+        if !self.open_menu_on_current_tab() {
+            self.open_tab_color_editor(self.context_manager.current_index());
+        }
+        self.mark_dirty();
+    }
+
+    /// "Rename Tab": the same menu, where typing edits the name. The tab strip
+    /// shows the name, so without the strip there is nothing to rename.
+    pub(crate) fn open_current_tab_rename(&mut self) {
+        if self.open_menu_on_current_tab() {
+            self.mark_dirty();
+        }
+    }
+
+    /// False when the current tab has no visible strip to anchor its menu to,
+    /// or the window cannot show the whole menu.
+    fn open_menu_on_current_tab(&mut self) -> bool {
         let index = self.context_manager.current_index();
         let scale = self.sugarloaf.scale_factor();
         let size = self.sugarloaf.window_size();
@@ -5093,14 +5083,68 @@ impl Screen<'_> {
             && self.renderer.island.as_ref().is_some_and(|island| {
                 island.tab_menu_fits((size.width, size.height, scale))
             });
-        if shown {
-            if let Some(island) = self.renderer.island.as_mut() {
-                island.open_color_picker(index, &mut self.context_manager);
-            }
+        if !shown {
+            return false;
+        }
+        if let Some(island) = self.renderer.island.as_mut() {
+            island.open_color_picker(index, &mut self.context_manager);
+        }
+        true
+    }
+
+    /// Move the current window tab one place along the strip, wrapping at
+    /// either end.
+    pub(crate) fn move_current_tab(&mut self, forward: bool, clipboard: &mut Clipboard) {
+        self.cancel_search(clipboard);
+        self.clear_selection();
+        let old_index = self.context_manager.current_index();
+        if forward {
+            self.context_manager.move_current_to_next();
         } else {
-            self.open_tab_color_editor(index);
+            self.context_manager.move_current_to_prev();
+        }
+        let new_index = self.context_manager.current_index();
+        self.context_manager.switch_context_visibility(
+            &mut self.sugarloaf,
+            old_index,
+            new_index,
+        );
+        let tab_width = self.island_tab_layout(self.context_manager.len()).tab_width;
+        if let Some(ref mut island) = self.renderer.island {
+            island.remap_tab_swap(old_index, new_index, tab_width);
         }
         self.mark_dirty();
+    }
+
+    /// Bring back the most recently closed window tab while it is retained.
+    pub(crate) fn reopen_closed_tab(&mut self, clipboard: &mut Clipboard) {
+        self.cancel_search(clipboard);
+        self.clear_selection();
+        if let Some(ref mut island) = self.renderer.island {
+            island.dismiss_color_picker();
+        }
+        if self.context_manager.undo_topology(&mut self.sugarloaf) {
+            self.resize_top_or_bottom_line();
+        } else {
+            self.reconcile_grid_renderers();
+        }
+        self.mark_dirty();
+    }
+
+    /// Fill the tab with the selected pane, or show every pane again.
+    pub(crate) fn toggle_split_zoom(&mut self) {
+        if self.context_manager.toggle_split_zoom(&mut self.sugarloaf) {
+            self.resize_top_or_bottom_line();
+            self.mark_dirty();
+        }
+    }
+
+    /// Give the panes of the current tab equal sizes.
+    pub(crate) fn equalize_splits(&mut self) {
+        if self.context_manager.equalize_splits(&mut self.sugarloaf) {
+            self.resize_top_or_bottom_line();
+            self.mark_dirty();
+        }
     }
 
     pub fn handle_island_click(
@@ -6611,6 +6655,12 @@ impl Screen<'_> {
             }
             PaletteAction::ViewTableOutput => self.open_table_view(true),
             PaletteAction::SetTabColor => self.open_current_tab_menu(),
+            PaletteAction::RenameTab => self.open_current_tab_rename(),
+            PaletteAction::MoveTabLeft => self.move_current_tab(false, clipboard),
+            PaletteAction::MoveTabRight => self.move_current_tab(true, clipboard),
+            PaletteAction::ReopenClosedTab => self.reopen_closed_tab(clipboard),
+            PaletteAction::ToggleSplitZoom => self.toggle_split_zoom(),
+            PaletteAction::EqualizeSplits => self.equalize_splits(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {
@@ -7617,12 +7667,16 @@ impl Screen<'_> {
             let mut panels: Vec<PanelFrame> = Vec::new();
             #[cfg(feature = "application-benchmarks")]
             let mut benchmark_fixture_markers = 0u32;
+            let zoomed = self.context_manager.current_grid().zoomed_pane();
             for (key, item) in self
                 .context_manager
                 .current_grid_mut()
                 .contexts_mut()
                 .iter_mut()
             {
+                if zoomed.is_some_and(|shown| shown != *key) {
+                    continue;
+                }
                 let terminal_rect = crate::layout::pane_terminal_rect_with_footer(
                     item.layout_rect,
                     item.val.dimension.dimension.scale,
