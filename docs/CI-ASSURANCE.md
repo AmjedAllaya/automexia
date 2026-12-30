@@ -199,7 +199,7 @@ hold a release. To update the console:
    [ADR 0082](adr/0082-pinned-windows-console-runtime.md).
 3. Open a pull request. The `Windows compile check` verifies Microsoft's
    signatures, runs the console tests beside the new runtime and, because the
-   pin changed, the long-table tests.
+   pin changed, the table transport test.
 
 `check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
 one of the three workflows allowed to run on a schedule (the others are the

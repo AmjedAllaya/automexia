@@ -35,8 +35,8 @@ ALWAYS = (
     (("-p", "rio-vt", "--test", "live_resize"), ()),
     (("-p", "rio-vt", "--test", "ctrl_l_clear"), ("--ignored", "--skip", "wsl")),
 )
-# The long-table tests are why the console is bundled (ADR 0082). They build the
-# whole application, so they run only when the pinned version changes.
+# Table output is why the console is bundled (ADR 0082). Its transport test builds
+# the whole application, so it runs only when the pinned version changes.
 ON_NEW_CONSOLE = ((("-p", "automexia-terminal", "--test", "inline_pipeline_native"), ()),)
 
 
@@ -83,7 +83,7 @@ def run_selection(selection: tuple[str, ...], arguments: tuple[str, ...] = (), r
 def selections(since: str) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
     if published_update.paths_changed(since, (RECIPE_PATH,)):
         return ALWAYS + ON_NEW_CONSOLE
-    print("[console tests] the pinned console is unchanged; skipping the long-table tests", flush=True)
+    print("[console tests] the pinned console is unchanged; skipping the table transport test", flush=True)
     return ALWAYS
 
 

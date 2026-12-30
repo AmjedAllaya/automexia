@@ -93,8 +93,9 @@ fixtures also passed eleven tests beside the verified runtime, covering
 sustained output, resize, process exit, shutdown and repeated handle cleanup.
 Those results are for version 1.24. Since the 1.25 update, the Windows compile
 check verifies the vendor signatures and runs the PTY and terminal console tests
-beside the pinned runtime on every change, and the long-table fixtures whenever
-the pinned version changes.
+beside the pinned runtime on every change, and the native wide-table transport
+test whenever the pinned version changes. The WSL table fixtures need a
+distribution that hosted runners do not have and were not rerun for 1.25.
 These checks do not establish native compositor appearance, all shell
 versions, ARM64 execution, Linux/macOS desktop behavior, signed installer
 operation or release readiness. Those remain separate platform gates.
