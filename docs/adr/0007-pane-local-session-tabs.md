@@ -12,8 +12,15 @@ Each `ContextGridItem` therefore owns an ordered local tab stack. Exactly one
 route, terminal grid, history, input queue, launch descriptor, and extension
 state. Creating a local tab resolves a fresh launch from the selected context,
 including PowerShell/CMD profile, Unix shell, WSL distribution/user, and the
-validated logical current directory. It never shares a PTY or silently falls
-back to another shell.
+validated logical current directory. It never shares a PTY, and apart from the
+case below it never falls back to another shell.
+
+A shell reports its facts as terminal output, which any program can print, so
+they do not name an arbitrary program to start. A Command Prompt started by
+typing `cmd` is cloned with the one that comes with Windows. A WSL clone starts
+the reported shell only when the profile names it or when it is a known shell in
+a fixed system or user directory. Otherwise it starts the configured shell, or
+the login shell of the distribution.
 
 On Windows, a WSL clone checks distribution availability on one bounded
 background worker per window. The check owns its client process, output limits,
