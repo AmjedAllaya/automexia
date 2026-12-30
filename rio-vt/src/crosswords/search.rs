@@ -368,10 +368,12 @@ impl<T: event::EventListener> Crosswords<T> {
 
         let mut iter = self.grid.iter_from(start);
         let mut regex_match = None;
-        let mut done = false;
+        let mut done = start == end;
 
         let mut cell = iter.square();
-        self.skip_fullwidth(&mut iter, &mut cell, regex.direction);
+        // The search covers `start` through `end`. Stepping over the cells of a
+        // wide character can carry it past `end`, which ends it too.
+        done |= self.skip_fullwidth(&mut iter, &mut cell, regex.direction, end);
         let mut c = cell.c();
         let mut last_wrapped = iter.square().wrapline();
 
@@ -473,7 +475,7 @@ impl<T: event::EventListener> Crosswords<T> {
             // Check for completion before potentially skipping over fullwidth characters.
             done = iter.pos() == end;
 
-            self.skip_fullwidth(&mut iter, &mut cell, regex.direction);
+            done |= self.skip_fullwidth(&mut iter, &mut cell, regex.direction, end);
 
             c = cell.c();
             let wrapped = iter.square().wrapline();
@@ -510,57 +512,81 @@ impl<T: event::EventListener> Crosswords<T> {
     }
 
     /// Advance a grid iterator over fullwidth characters.
+    ///
+    /// Returns whether it stepped past `end`. A search has to stop there: one
+    /// that only stops on `end` walks the whole scrollback again and again when
+    /// this steps over that cell.
+    ///
+    /// It steps over the other cells of a character only when they are there,
+    /// so an unpaired half is read like any other cell.
     fn skip_fullwidth<'a>(
         &self,
-        iter: &'a mut GridIterator<'_, Square>,
+        iter: &mut GridIterator<'a, Square>,
         square: &mut &'a Square,
         direction: Direction,
-    ) {
+        end: Pos,
+    ) -> bool {
+        let mut passed = false;
+        let mut step = |iter: &mut GridIterator<'a, Square>| {
+            passed |= iter.pos() == end;
+            match direction {
+                Direction::Right => iter.next(),
+                Direction::Left => iter.prev(),
+            }
+            .map(|indexed| indexed.square)
+        };
+
         // A ConPTY scrollback seam can occupy less than the current width.
         // Its padding is not whitespace in the logical command/output stream.
         while square.contains_cell_flag(CellFlags::REFLOW_PADDING) {
-            let next = match direction {
-                Direction::Right => iter.next(),
-                Direction::Left => iter.prev(),
-            };
-            let Some(Indexed { square: cell, .. }) = next else {
+            let Some(cell) = step(iter) else {
                 break;
             };
             *square = cell;
         }
-        match direction {
-            // In the alternate screen buffer there might not be a wide char spacer after a wide
-            // char, so we only advance the iterator when the wide char is not in the last column.
-            Direction::Right
-                if matches!(square.wide(), Wide::Wide)
-                    && iter.pos().col < self.grid.last_column() =>
-            {
-                iter.next();
-            }
-            Direction::Right if matches!(square.wide(), Wide::LeadingSpacer) => {
-                if let Some(Indexed {
-                    square: new_cell, ..
-                }) = iter.next()
-                {
-                    *square = new_cell;
-                }
-                iter.next();
-            }
-            Direction::Left if matches!(square.wide(), Wide::Spacer) => {
-                if let Some(Indexed {
-                    square: new_cell, ..
-                }) = iter.prev()
-                {
-                    *square = new_cell;
-                }
 
-                let prev = iter.pos().sub(&self.grid, Boundary::Grid, 1);
-                if matches!(self.grid[prev].wide(), Wide::LeadingSpacer) {
-                    iter.prev();
+        let last_column = self.grid.last_column();
+        match direction {
+            Direction::Right => {
+                // A leading spacer stands for the character on the next row.
+                let pos = iter.pos();
+                if matches!(square.wide(), Wide::LeadingSpacer)
+                    && pos.col == last_column
+                    && pos.row < self.grid.bottommost_line()
+                    && matches!(self.grid[pos.row + 1i32][Column(0)].wide(), Wide::Wide)
+                {
+                    if let Some(cell) = step(iter) {
+                        *square = cell;
+                    }
+                }
+                // The spacer of a wide character adds nothing to the text.
+                let pos = iter.pos();
+                if matches!(square.wide(), Wide::Wide)
+                    && pos.col < last_column
+                    && matches!(self.grid[pos.row][pos.col + 1].wide(), Wide::Spacer)
+                {
+                    step(iter);
                 }
             }
-            _ => (),
+            Direction::Left => {
+                let pos = iter.pos();
+                if matches!(square.wide(), Wide::Spacer)
+                    && pos.col > Column(0)
+                    && matches!(self.grid[pos.row][pos.col - 1].wide(), Wide::Wide)
+                {
+                    if let Some(cell) = step(iter) {
+                        *square = cell;
+                    }
+
+                    let prev = iter.pos().sub(&self.grid, Boundary::Grid, 1);
+                    if matches!(self.grid[prev].wide(), Wide::LeadingSpacer) {
+                        step(iter);
+                    }
+                }
+            }
         }
+
+        passed
     }
 
     /// Find next matching bracket.
@@ -755,6 +781,13 @@ impl<'a, T: event::EventListener> RegexIter<'a, T> {
         };
     }
 
+    /// Whether a match ending at `point` reaches the limit of the search. A
+    /// match that ends on the other half of a wide limit reaches it too, and
+    /// moving past it would start over around the whole scrollback.
+    fn reaches_end(&self, point: Pos) -> bool {
+        point == self.end || point == self.term.expand_wide(self.end, self.direction)
+    }
+
     /// Get the next match in the specified direction.
     fn next_match(&mut self) -> Option<Match> {
         match self.direction {
@@ -784,7 +817,7 @@ impl<T: event::EventListener> Iterator for RegexIter<'_, T> {
         let regex_match = self.next_match()?;
 
         self.pos = *regex_match.end();
-        if self.pos == self.end {
+        if self.reaches_end(self.pos) {
             // Stop when the match terminates right on the end limit.
             self.done = true;
         } else {

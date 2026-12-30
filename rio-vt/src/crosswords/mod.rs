@@ -2071,7 +2071,10 @@ impl<U: EventListener> Crosswords<U> {
         let wide = self.grid[pos.row][pos.col].wide();
 
         match direction {
-            Direction::Right if matches!(wide, Wide::LeadingSpacer) => {
+            Direction::Right
+                if matches!(wide, Wide::LeadingSpacer)
+                    && pos.row < self.grid.bottommost_line() =>
+            {
                 pos.col = Column(1);
                 pos.row += 1;
             }
@@ -2079,7 +2082,7 @@ impl<U: EventListener> Crosswords<U> {
                 pos.col = std::cmp::min(pos.col + 1, self.grid.last_column());
             }
             Direction::Left if matches!(wide, Wide::Wide | Wide::Spacer) => {
-                if matches!(wide, Wide::Spacer) {
+                if matches!(wide, Wide::Spacer) && pos.col > Column(0) {
                     pos.col -= 1;
                 }
 
@@ -2273,6 +2276,68 @@ impl<U: EventListener> Crosswords<U> {
         std::cmp::min(row + rows, bottom)
     }
 
+    /// Before an edit that starts or ends at `column`, erase the wide character
+    /// that it would cut in two, as xterm and Ghostty do: `column` is then the
+    /// second half, and both cells become blanks. Half a character cannot be
+    /// drawn, copied or searched.
+    fn erase_split_wide(&mut self, line: Line, column: usize) {
+        if column == 0 || column >= self.grid.columns() {
+            return;
+        }
+        // Read first: a mutable index would grow the row's occupied length.
+        if !matches!(self.grid[line][Column(column)].wide(), Wide::Spacer) {
+            return;
+        }
+        let bg = self.grid.template_style().bg;
+        let blank = self.grid.blank_with_bg(bg);
+        for cell in &mut self.grid[line][Column(column - 1)..Column(column + 1)] {
+            let wraps = cell.wrapline();
+            *cell = blank;
+            cell.set_wrapline(wraps);
+        }
+    }
+
+    /// A wide character that did not fit at the end of a row starts the next
+    /// one and leaves a leading spacer behind. Call this after an edit of
+    /// `line`: once the character is gone from the first column, the spacer is
+    /// an ordinary blank.
+    fn drop_stale_leading_spacer(&mut self, line: Line) {
+        if line <= self.grid.topmost_line()
+            || matches!(self.grid[line][Column(0)].wide(), Wide::Wide)
+        {
+            return;
+        }
+        let above = line - 1i32;
+        let last_column = self.grid.last_column();
+        if !matches!(self.grid[above][last_column].wide(), Wide::LeadingSpacer) {
+            return;
+        }
+        self.grid[above][last_column].set_wide(Wide::Narrow);
+        if above.0 >= 0 {
+            self.damage.damage_line(above.0 as usize);
+        }
+    }
+
+    /// Move the cells of `line` from `column` on `count` places to the right and
+    /// blank the gap, for `ICH` and insert mode. Cells pushed past the last
+    /// column are lost, and so is any character that only half fits.
+    fn shift_cells_right(&mut self, line: Line, column: usize, count: usize) {
+        let columns = self.grid.columns();
+        let count = std::cmp::min(count, columns.saturating_sub(column));
+        self.erase_split_wide(line, column);
+        self.erase_split_wide(line, columns - count);
+
+        let bg = self.grid.template_style().bg;
+        let blank = self.grid.blank_with_bg(bg);
+        let row = &mut self.grid[line][..];
+        for offset in (0..columns - column - count).rev() {
+            row.swap(column + count + offset, column + offset);
+        }
+        for cell in &mut row[column..column + count] {
+            *cell = blank;
+        }
+    }
+
     /// End the soft wrap of `line`: its last cell no longer says the text
     /// continues on the next row.
     fn end_soft_wrap(&mut self, line: Line) {
@@ -2325,6 +2390,9 @@ impl<U: EventListener> Crosswords<U> {
         }
         if origin.0 > 0 {
             self.end_soft_wrap(Line(origin.0 - 1));
+        } else if matches!(direction, ShiftedRows::Down) && self.history_size() > 0 {
+            // The last history row continued into the row that moved down.
+            self.end_soft_wrap(Line(-1));
         }
         if moved < height {
             let last_kept = match direction {
@@ -2808,7 +2876,7 @@ impl<U: EventListener> Crosswords<U> {
         let point = self.grid.cursor.pos;
         if wide && point.col < self.grid.last_column() {
             self.grid[point.row][point.col + 1].set_wide(Wide::Narrow);
-        } else if point.col > 0 {
+        } else if !wide && point.col > 0 {
             self.grid[point.row][point.col - 1].clear();
         }
         // Remove leading spacers.
@@ -5267,15 +5335,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let start = self.grid.cursor.pos.col;
         let end = std::cmp::min(start + count, Column(self.grid.columns()));
 
+        let line = self.grid.cursor.pos.row;
+        self.damage.damage_line(line.0 as usize);
+        self.erase_split_wide(line, start.0);
+        self.erase_split_wide(line, end.0);
         // Cleared cells have current background color set.
         let bg = self.grid.template_style().bg;
         let blank = self.grid.blank_with_bg(bg);
-        let line = self.grid.cursor.pos.row;
-        self.damage.damage_line(line.0 as usize);
         let row = &mut self.grid[line];
         for cell in &mut row[start..end] {
             *cell = blank;
         }
+        self.drop_stale_leading_spacer(line);
         self.clip_atlas_placements(line.0, line.0 + 1, start.0, end.0);
         if !self.graphics.kitty_placements.is_empty() {
             self.graphics.kitty_graphics_dirty = true;
@@ -5289,9 +5360,6 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // The row ends in blanks now, so it no longer runs into the next one.
         self.end_soft_wrap(self.grid.cursor.pos.row);
         let columns = self.grid.columns();
-        let bg = self.grid.template_style().bg;
-        let blank = self.grid.blank_with_bg(bg);
-
         let start = self.grid.cursor.pos.col.0;
         // Only the cells from the cursor on can be deleted. A larger count
         // must not reach the text left of the cursor.
@@ -5301,6 +5369,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         let line = self.grid.cursor.pos.row;
         self.damage.damage_line(line.0 as usize);
+        // Neither end of the deleted cells may cut a wide character.
+        self.erase_split_wide(line, start);
+        self.erase_split_wide(line, end);
+        let bg = self.grid.template_style().bg;
+        let blank = self.grid.blank_with_bg(bg);
         let row = &mut self.grid[line][..];
 
         for offset in 0..num_cells {
@@ -5317,6 +5390,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // (placement-model approximation, like other placement-based
         // terminals).
         self.clip_atlas_placements(line.0, line.0 + 1, start, columns);
+        self.drop_stale_leading_spacer(line);
     }
 
     #[inline]
@@ -5340,31 +5414,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn insert_blank(&mut self, count: usize) {
         self.prepare_text_destination_row();
         self.grid.cursor.should_wrap = false;
-        let bg = self.grid.template_style().bg;
-        let blank = self.grid.blank_with_bg(bg);
-
-        // Ensure inserting within terminal bounds
-        let count =
-            std::cmp::min(count, self.grid.columns() - self.grid.cursor.pos.col.0);
 
         let source = self.grid.cursor.pos.col;
-        let destination = self.grid.cursor.pos.col.0 + count;
-        let num_cells = self.grid.columns() - destination;
-
         let line = self.grid.cursor.pos.row;
         self.damage.damage_line(line.0 as usize);
-
-        let row = &mut self.grid[line][..];
-
-        for offset in (0..num_cells).rev() {
-            row.swap(destination + offset, source.0 + offset);
-        }
-
-        // Squares were just moved out toward the end of the line;
-        // fill in between source and dest with blanks.
-        for cell in &mut row[source.0..destination] {
-            *cell = blank;
-        }
+        self.shift_cells_right(line, source.0, count);
+        self.drop_stale_leading_spacer(line);
         // Placement-model approximation: image cells from the insert
         // point onward stop showing their slices.
         let columns = self.grid.columns();
@@ -6240,15 +6295,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.prepare_text_destination_row();
 
         let columns = self.grid.columns();
+        let mut inserted = false;
         if self.mode.contains(Mode::INSERT) && self.grid.cursor.pos.col + width < columns
         {
             let line = self.grid.cursor.pos.row;
-            let col = self.grid.cursor.pos.col;
-            let row = &mut self.grid[line][..];
-
-            for col in (col.0..(columns - width)).rev() {
-                row.swap(col + width, col);
-            }
+            let col = self.grid.cursor.pos.col.0;
+            self.shift_cells_right(line, col, width);
+            inserted = true;
         }
 
         // Set the per-row kitty placeholder flag so the renderer can
@@ -6284,6 +6337,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             self.grid.cursor.pos.col += 1;
             self.write_at_cursor(' ');
             self.grid.cursor_cell().set_wide(Wide::Spacer);
+        }
+
+        if inserted {
+            self.drop_stale_leading_spacer(self.grid.cursor.pos.row);
         }
 
         // Mark cursor line as damaged for partial rendering
@@ -6758,9 +6815,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
                 // Clear up to the current column in the current line.
                 let end = std::cmp::min(cursor.col + 1, Column(self.grid.columns()));
+                self.erase_split_wide(cursor.row, end.0);
                 for cell in &mut self.grid[cursor.row][..end] {
                     *cell = blank;
                 }
+                // The rows above the cursor's are blank by now.
+                self.drop_stale_leading_spacer(Line(0));
 
                 let range = Line(0)..=cursor.row;
                 self.selection =
@@ -6773,9 +6833,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
             ClearMode::Below => {
                 let cursor = self.grid.cursor.pos;
                 self.prepare_text_destination_row();
+                self.erase_split_wide(cursor.row, cursor.col.0);
                 for cell in &mut self.grid[cursor.row][cursor.col..] {
                     *cell = blank;
                 }
+                self.drop_stale_leading_spacer(cursor.row);
 
                 if (cursor.row.0 as usize) < screen_lines - 1 {
                     self.grid.reset_region((cursor.row + 1)..);
@@ -7165,11 +7227,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
         };
 
         self.damage.damage_line(point.row.0 as usize);
+        self.erase_split_wide(point.row, left.0);
+        self.erase_split_wide(point.row, right.0);
 
         let row = &mut self.grid[point.row];
         for cell in &mut row[left..right] {
             *cell = blank;
         }
+        self.drop_stale_leading_spacer(point.row);
 
         let range = self.grid.cursor.pos.row..=self.grid.cursor.pos.row;
         self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
@@ -8686,6 +8751,8 @@ mod reflow_cursor_tests;
 mod relative_cursor_tests;
 #[cfg(test)]
 mod soft_wrap_tests;
+#[cfg(test)]
+mod wide_pair_tests;
 
 #[cfg(test)]
 mod tests {
