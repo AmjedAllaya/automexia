@@ -239,14 +239,13 @@ fn image_and_glyph_protocol_replies_carry_only_numbers_and_fixed_words() {
 }
 
 #[test]
-fn title_and_clipboard_queries_get_no_reply() {
+fn title_queries_get_no_reply() {
     let mut terminal = Terminal::new();
     store_marker(&mut terminal);
 
     for query in [
         "\x1b[20t",
         "\x1b[21t",
-        "\x1b]52;c;?\x07",
         "\x05",
         // kitty's colour query with a field name that it does not know.
         "\x1b]21;zq7marker=?\x1b\\",
@@ -256,6 +255,31 @@ fn title_and_clipboard_queries_get_no_reply() {
             Vec::<String>::new(),
             "{query:?}"
         );
+    }
+}
+
+#[test]
+fn a_clipboard_query_gets_an_empty_reply_for_a_known_target() {
+    let mut terminal = Terminal::new();
+    store_marker(&mut terminal);
+
+    for (selector, target) in [
+        ("c", "c"),
+        ("p", "p"),
+        ("0", "0"),
+        ("", "c"),
+        ("pc", "p"),
+        (MARKER, "c"),
+        ("\u{e9}", "c"),
+    ] {
+        for terminator in ["\x07", "\x1b\\"] {
+            let query = format!("\x1b]52;{selector};?{terminator}");
+            assert_eq!(
+                terminal.replies_to(&query),
+                [format!("\x1b]52;{target};{terminator}")],
+                "{query:?}"
+            );
+        }
     }
 }
 

@@ -1321,8 +1321,9 @@ entries are variable-name references and never contain saved values. See
 ## Terminal output permissions
 
 Terminal output cannot read or clear the desktop clipboard, and cannot replace
-it unless you allow that. Copy and paste with the explicit actions or their
-keyboard shortcuts.
+it unless you allow that. A program that asks to read it, such as Neovim's `"+p`
+over SSH, gets an empty reply at once instead of waiting. Copy and paste with
+the explicit actions or their keyboard shortcuts.
 
 Programs such as tmux and Neovim, also over SSH, copy with a sequence called
 OSC 52. To let them, turn on Settings > Terminal & Output > Let programs copy to
@@ -1334,10 +1335,8 @@ program-clipboard-write = true
 
 The change applies to open terminals at once. While it is on:
 
-- A program can only replace the clipboard with text. It cannot read it: paste
-  requests are never answered, so paste with Automexia's own action. A program
-  that waits for an OSC 52 paste reply, such as Neovim's `"+p` over SSH, gets
-  none.
+- A program can only replace the clipboard with text. It cannot read it, so
+  paste with Automexia's own action.
 - Only the pane you are using counts: the active pane and tab of the focused
   window. Requests from other panes and from background windows are dropped, not
   queued.
