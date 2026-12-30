@@ -893,6 +893,13 @@ try {
     [IO.File]::WriteAllText($unicodeProfile, "# existing unicode`r`n", [Text.Encoding]::Unicode)
     $unicodeAcl = (Get-Acl -LiteralPath $unicodeProfile).GetSecurityDescriptorSddlForm(
         [Security.AccessControl.AccessControlSections]::Access)
+    # A profile with its own rule next to the inherited ones must keep exactly both.
+    $ownRuleAcl = Get-Acl -LiteralPath $profilePath
+    $ownRuleAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'), 'Read', 'Allow'))
+    Set-Acl -LiteralPath $profilePath -AclObject $ownRuleAcl
+    $profileAcl = (Get-Acl -LiteralPath $profilePath).GetSecurityDescriptorSddlForm(
+        [Security.AccessControl.AccessControlSections]::Access)
     $installerArguments = @{
         SkipWsl = $true
         Quiet = $true
@@ -921,6 +928,11 @@ try {
             (Get-Acl -LiteralPath $unicodeProfile).GetSecurityDescriptorSddlForm(
                 [Security.AccessControl.AccessControlSections]::Access)))) {
         throw 'Windows installer did not preserve UTF-16 profile encoding and ACL'
+    }
+    if (-not (Test-AutomexiaEquivalentFileAccess $profileAcl (
+            (Get-Acl -LiteralPath $profilePath).GetSecurityDescriptorSddlForm(
+                [Security.AccessControl.AccessControlSections]::Access)))) {
+        throw 'Windows installer did not preserve a profile rule of its own'
     }
     $installedCmdBytes = [IO.File]::ReadAllBytes($installedCmd)
     if (($installedCmdBytes | Where-Object { $_ -gt 127 } | Select-Object -First 1) -or
@@ -1066,6 +1078,11 @@ try {
             (Get-Acl -LiteralPath $unicodeProfile).GetSecurityDescriptorSddlForm(
                 [Security.AccessControl.AccessControlSections]::Access)))) {
         throw 'Windows uninstaller did not preserve UTF-16 profile encoding and ACL'
+    }
+    if (-not (Test-AutomexiaEquivalentFileAccess $profileAcl (
+            (Get-Acl -LiteralPath $profilePath).GetSecurityDescriptorSddlForm(
+                [Security.AccessControl.AccessControlSections]::Access)))) {
+        throw 'Windows uninstaller did not preserve a profile rule of its own'
     }
     if (Test-Path -LiteralPath $installedRoot) {
         throw 'Windows uninstaller did not remove the isolated managed installation root'

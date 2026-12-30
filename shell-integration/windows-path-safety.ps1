@@ -153,3 +153,27 @@ function Assert-AutomexiaSafeProfilePathChain([string]$Path) {
         $item = $item.Parent
     }
 }
+
+# File.Replace also turns the inherited rules of a destination that has no rules
+# of its own into explicit copies. Those copies would keep access that the folder
+# later withdraws, so remove the ones the folder still grants. The callers
+# provide Get-AutomexiaFileAcl and Set-AutomexiaFileAcl.
+function Remove-AutomexiaCopiedAccessRules([string]$Path, $Original) {
+    $sid = [Security.Principal.SecurityIdentifier]
+    if ($null -eq $Original -or $Original.AreAccessRulesProtected -or
+        @($Original.GetAccessRules($true, $false, $sid)).Count -ne 0) { return }
+    $describe = {
+        param($rule)
+        '{0}|{1}|{2}|{3}|{4}' -f $rule.IdentityReference.Value,
+            [int]$rule.FileSystemRights, $rule.AccessControlType,
+            $rule.InheritanceFlags, $rule.PropagationFlags
+    }
+    $current = Get-AutomexiaFileAcl $Path
+    $inherited = @($current.GetAccessRules($false, $true, $sid) |
+        ForEach-Object { & $describe $_ })
+    $copies = @($current.GetAccessRules($true, $false, $sid) |
+        Where-Object { $inherited -ccontains (& $describe $_) })
+    if ($copies.Count -eq 0) { return }
+    foreach ($rule in $copies) { $current.RemoveAccessRuleSpecific($rule) }
+    Set-AutomexiaFileAcl $Path $current
+}
