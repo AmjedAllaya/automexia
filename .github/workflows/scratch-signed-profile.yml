@@ -1,0 +1,29 @@
+name: Scratch signed PowerShell profile
+on:
+  push:
+    branches: ['scratch/signed-profile-**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Parse every script and run the contract in Windows PowerShell
+        shell: powershell
+        run: |
+          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/test_powershell.ps1
+          exit $LASTEXITCODE
+      - name: Run the contract in PowerShell 7
+        if: always()
+        shell: pwsh
+        run: |
+          $output = & pwsh -NoLogo -NoProfile -File tools/ci/test_shell_integration.ps1 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            ($output -split "`r?`n" | Select-Object -Last 30) -join "`n"
+            exit 1
+          }
+          'PASS: integration contract under PowerShell 7'
