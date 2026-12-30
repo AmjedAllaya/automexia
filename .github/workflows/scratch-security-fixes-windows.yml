@@ -28,11 +28,7 @@ jobs:
           key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             cargo-sources-v1-${{ runner.os }}-
-      - name: Terminal core and image preview
-        shell: pwsh
-        run: cargo test -p rio-vt -p automexia-image --locked --no-fail-fast
-      - name: Clone, drop, paste, link and folder tests in the app
-        if: always()
+      - name: Every test of the app and the terminal backend
         shell: pwsh
         run: |
-          cargo test -p automexia-terminal --locked --no-fail-fast -- context:: session_metadata paste_image path_text picture_paste file_link hints
+          cargo test -p automexia-terminal -p rio-backend -p librio --locked --no-fail-fast
