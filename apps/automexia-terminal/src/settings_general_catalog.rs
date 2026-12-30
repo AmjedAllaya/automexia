@@ -28,6 +28,7 @@ definitions! {
     cursor_shape, "cursor.shape", Terminal, Immediate, "Cursor shape", "Block, underline, beam or hidden input cursor.";
     copy_on_select, "copy-on-select", Input, Immediate, "Copy on selection", "Copy selected terminal text to the clipboard.";
     paste_images, "paste-images", Input, Immediate, "Paste pictures as files", "Paste a clipboard picture as the path of a file saved on this computer.";
+    right_click_menu, "right-click-menu", Input, Immediate, "Right click opens a menu", "Off: right click copies or pastes, and Shift with right click opens the menu.";
     confirm_before_quit, "confirm-before-quit", Window, Immediate, "Confirm before quitting", "Ask before closing a window with active sessions.";
     confirm_before_close, "confirm-before-close", Window, Immediate, "Confirm before closing busy tabs", "Ask before closing a pane or tab that is still running a program.";
     hide_cursor_when_typing, "hide-mouse-cursor-when-typing", Input, Immediate, "Hide pointer while typing", "Mouse movement shows the pointer again.";
@@ -267,7 +268,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 29);
+        assert_eq!(catalog.entries().len(), 30);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");

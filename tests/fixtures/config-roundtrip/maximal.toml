@@ -20,6 +20,7 @@ line-height = 1.5
 margin = [4.0]
 option-as-alt = "both"
 program-clipboard-write = true
+right-click-menu = false
 scrollback-history-limit = 20000
 theme = "obsidian-mist"
 use-fork = false
