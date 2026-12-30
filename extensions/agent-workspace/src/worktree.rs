@@ -1301,8 +1301,10 @@ mod tests {
         let created = add(&git, &add_request).unwrap();
         assert_eq!(created.branch, "automexia/task-1");
         assert!(created.path.join("readme.txt").is_file());
+        // Git reports the repository in its own form, which differs from the
+        // canonical one on Windows.
         assert_eq!(
-            created.path,
+            fs::canonicalize(&created.path).unwrap(),
             fs::canonicalize(base.path())
                 .unwrap()
                 .join("shop.worktrees")

@@ -67,6 +67,9 @@ pub enum RioErrorType {
 
     /// Fixed public text: clipboard content and provider diagnostics are never included.
     PasteRejected,
+    /// A clipboard picture was not pasted. Fixed public text: no path,
+    /// provider detail or clipboard content is included.
+    PicturePasteFailed(&'static str),
     PasteDestinationChanged,
 
     /// A clicked file position did not open. Fixed public text: the link and
@@ -127,6 +130,7 @@ impl std::fmt::Display for RioErrorType {
                 write!(f, "\nThe session started in the default folder.\nCreate the folder, or change working-dir.")
             }
             RioErrorType::PasteRejected => write!(f, "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB."),
+            RioErrorType::PicturePasteFailed(reason) => write!(f, "{reason}"),
             RioErrorType::PasteDestinationChanged => write!(f, "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again."),
             RioErrorType::FileLinkNotOpened(reason) => write!(f, "{reason}"),
             RioErrorType::GitScreenNotOpened(reason) => write!(f, "{reason}"),

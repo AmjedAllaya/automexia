@@ -5,10 +5,11 @@
 //! work on text; [`apply`] is the one place that writes a file, to a path the
 //! caller chose. Nothing outside the named file is touched.
 //!
-//! Claude Code and Codex store hooks in the same shape: a top-level `hooks`
-//! object, event name, then matcher groups, then handlers. Entries added by
-//! Automexia are recognized by their command text, so installing again updates
-//! them in place and uninstalling removes exactly them.
+//! Hooks sit in a top-level `hooks` object, keyed by event name. Claude Code,
+//! Codex and Qwen Code list matcher groups of handlers there; Copilot CLI lists
+//! the handlers themselves (see [`HookLayout`]). Entries added by Automexia are
+//! recognized by their command text, so installing again updates them in place
+//! and uninstalling removes exactly them.
 
 use std::fmt;
 use std::fs;
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::adapter::adapter_for;
+use crate::adapter::{adapter_for, HookLayout};
 use crate::agent::AgentKind;
 
 /// Marks a command as Automexia's. Both command styles contain it.
@@ -109,15 +110,21 @@ pub fn plan_install(
 ) -> Result<Plan, InstallError> {
     let mut root = parse(existing)?;
     strip_ours(&mut root)?;
+    if let HookLayout::Flat { version } = adapter_for(agent).layout() {
+        root.entry("version").or_insert_with(|| json!(version));
+    }
     let hooks = hooks_object(&mut root)?;
     let mut added = Vec::new();
-    for registration in adapter_for(agent).registrations() {
-        let mut handler =
-            json!({ "type": "command", "command": hook_command(agent, style) });
+    let adapter = adapter_for(agent);
+    for registration in adapter.registrations() {
+        let mut handler = json!({ "type": "command" });
+        let command = || Value::String(hook_command(agent, style));
         match agent {
             // Claude Code runs a command in Git Bash when it is installed and
-            // in PowerShell otherwise, so the shell is always named.
-            AgentKind::ClaudeCode => {
+            // in PowerShell otherwise, so the shell is always named. Qwen
+            // Code takes the same field.
+            AgentKind::ClaudeCode | AgentKind::QwenCode => {
+                handler["command"] = command();
                 handler["shell"] = Value::String(
                     match style {
                         CommandStyle::Posix => "bash",
@@ -128,18 +135,40 @@ pub fn plan_install(
             }
             // Codex has a separate command for native Windows.
             AgentKind::Codex => {
+                handler["command"] = command();
                 handler["commandWindows"] =
+                    Value::String(hook_command(agent, CommandStyle::PowerShell));
+            }
+            // Copilot picks the command for the system it runs on.
+            AgentKind::Copilot => {
+                handler["bash"] = Value::String(hook_command(agent, CommandStyle::Posix));
+                handler["powershell"] =
                     Value::String(hook_command(agent, CommandStyle::PowerShell));
             }
         }
         if let Some(seconds) = registration.timeout_seconds {
-            handler["timeout"] = json!(seconds);
+            let key = match agent {
+                AgentKind::Copilot => "timeoutSec",
+                _ => "timeout",
+            };
+            handler[key] = json!(seconds);
         }
-        let mut group = Map::new();
-        if let Some(matcher) = registration.matcher {
-            group.insert("matcher".into(), Value::String(matcher.to_owned()));
-        }
-        group.insert("hooks".into(), Value::Array(vec![handler]));
+        let entry = match adapter.layout() {
+            HookLayout::Grouped => {
+                let mut group = Map::new();
+                if let Some(matcher) = registration.matcher {
+                    group.insert("matcher".into(), Value::String(matcher.to_owned()));
+                }
+                group.insert("hooks".into(), Value::Array(vec![handler]));
+                Value::Object(group)
+            }
+            HookLayout::Flat { .. } => {
+                if let Some(matcher) = registration.matcher {
+                    handler["matcher"] = Value::String(matcher.to_owned());
+                }
+                handler
+            }
+        };
         let slot = hooks
             .entry(registration.event)
             .or_insert_with(|| Value::Array(Vec::new()));
@@ -150,7 +179,7 @@ pub fn plan_install(
                     registration.event
                 ))
             })?
-            .push(Value::Object(group));
+            .push(entry);
         added.push(registration.event.to_owned());
     }
     finish(existing, root, added, Vec::new())
@@ -202,12 +231,14 @@ fn hooks_object(
 }
 
 fn is_ours(handler: &Value) -> bool {
-    ["command", "commandWindows"].iter().any(|key| {
-        handler
-            .get(key)
-            .and_then(Value::as_str)
-            .is_some_and(|command| command.contains(MARKER))
-    })
+    ["command", "commandWindows", "bash", "powershell"]
+        .iter()
+        .any(|key| {
+            handler
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|command| command.contains(MARKER))
+        })
 }
 
 /// Remove our handlers and any group or event left empty. Returns the events
@@ -226,6 +257,12 @@ fn strip_ours(root: &mut Map<String, Value>) -> Result<Vec<String>, InstallError
                 "`hooks.{event}` is not a list; fix it by hand first"
             ))
         })?;
+        let before = groups.len();
+        // In a flat file the entry is the handler itself.
+        groups.retain(|entry| !is_ours(entry));
+        if groups.len() != before {
+            removed.push(event.clone());
+        }
         for group in groups.iter_mut() {
             if let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) {
                 let before = handlers.len();
@@ -243,7 +280,8 @@ fn strip_ours(root: &mut Map<String, Value>) -> Result<Vec<String>, InstallError
         });
     }
     hooks.retain(|_, groups| groups.as_array().is_none_or(|groups| !groups.is_empty()));
-    if hooks.is_empty() {
+    // A file that states its version keeps an empty list, which stays valid.
+    if hooks.is_empty() && !root.contains_key("version") {
         root.remove("hooks");
     }
     Ok(removed)
@@ -339,19 +377,67 @@ mod tests {
                 .map(|r| r.event)
                 .collect();
             assert_eq!(plan.added, expected);
+            let posix = format!(
+                "\"${{AUTOMEXIA_AGENT_CLI:-${{AUTOMEXIA_CLI:-automexia}}}}\" agent hook --agent {} || exit 0",
+                agent.id()
+            );
             for event in expected {
-                let command = json["hooks"][event][0]["hooks"][0]["command"]
-                    .as_str()
-                    .unwrap();
-                assert_eq!(
-                    command,
-                    format!(
-                        "\"${{AUTOMEXIA_AGENT_CLI:-${{AUTOMEXIA_CLI:-automexia}}}}\" agent hook --agent {} || exit 0",
-                        agent.id()
-                    )
-                );
+                let command = match adapter_for(agent).layout() {
+                    HookLayout::Grouped => {
+                        &json["hooks"][event][0]["hooks"][0]["command"]
+                    }
+                    HookLayout::Flat { .. } => &json["hooks"][event][0]["bash"],
+                };
+                assert_eq!(command.as_str(), Some(posix.as_str()), "{event}");
             }
         }
+    }
+
+    #[test]
+    fn copilot_gets_a_versioned_file_with_a_command_for_each_system() {
+        let json = value(&installed(AgentKind::Copilot));
+        assert_eq!(json["version"], 1);
+        let request = &json["hooks"]["PermissionRequest"][0];
+        assert_eq!(request["type"], "command");
+        assert_eq!(request["timeoutSec"], 600);
+        assert!(request["powershell"]
+            .as_str()
+            .unwrap()
+            .contains("agent hook --agent copilot; exit 0"));
+        assert!(request.get("command").is_none() && request.get("hooks").is_none());
+        assert_eq!(
+            json["hooks"]["Notification"][0]["matcher"],
+            "permission_prompt|elicitation_dialog"
+        );
+    }
+
+    #[test]
+    fn a_flat_file_keeps_other_hooks_and_stays_valid_without_ours() {
+        let user = r#"{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"my-linter"}]}}"#;
+        let install =
+            plan_install(Some(user), AgentKind::Copilot, CommandStyle::Posix).unwrap();
+        let installed_text = install.new_text.unwrap();
+        let json = value(&installed_text);
+        assert_eq!(json["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+        assert_eq!(json["hooks"]["PreToolUse"][0]["bash"], "my-linter");
+        assert!(plan_install(
+            Some(&installed_text),
+            AgentKind::Copilot,
+            CommandStyle::Posix
+        )
+        .unwrap()
+        .is_noop());
+        assert!(status(Some(&installed_text), AgentKind::Copilot)
+            .unwrap()
+            .iter()
+            .all(|(_, present)| *present));
+
+        let removed = plan_uninstall(Some(&installed_text)).unwrap();
+        assert_eq!(value(&removed.new_text.unwrap()), value(user));
+        // A file that held only Automexia's hooks stays one Copilot accepts.
+        let only_ours = installed(AgentKind::Copilot);
+        let emptied = plan_uninstall(Some(&only_ours)).unwrap().new_text.unwrap();
+        assert_eq!(value(&emptied), json!({ "version": 1, "hooks": {} }));
     }
 
     #[test]

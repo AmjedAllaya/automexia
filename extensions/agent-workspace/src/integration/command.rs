@@ -98,6 +98,8 @@ pub enum Action {
 pub enum AgentArg {
     ClaudeCode,
     Codex,
+    QwenCode,
+    Copilot,
 }
 
 impl From<AgentArg> for AgentKind {
@@ -105,6 +107,8 @@ impl From<AgentArg> for AgentKind {
         match value {
             AgentArg::ClaudeCode => AgentKind::ClaudeCode,
             AgentArg::Codex => AgentKind::Codex,
+            AgentArg::QwenCode => AgentKind::QwenCode,
+            AgentArg::Copilot => AgentKind::Copilot,
         }
     }
 }
@@ -465,6 +469,42 @@ fn draw(
     out.flush()
 }
 
+/// How long a board waits for an Automexia window to stop hosting.
+const TAKE_OVER_WAIT: Duration = Duration::from_secs(5);
+
+/// Ask the Automexia window that hosts to step back, and wait until it has.
+fn take_over(spool: &Spool, wait: Duration) -> Result<(), Box<dyn Error>> {
+    spool.request_takeover()?;
+    let started = Instant::now();
+    while spool.host(HOST_STALE_AFTER).is_some() {
+        if started.elapsed() >= wait {
+            spool.clear_takeover();
+            return Err("the Automexia window that answers approvals did not step back. Close it, or set `cards = false` under `[agents]`, and try again.".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Open the audit log; after a takeover, give the window a moment to let it go.
+fn open_audit_after(
+    host: &HostFacts,
+    args: &BoardArgs,
+    taken_over: bool,
+) -> Result<BoardAudit, Box<dyn Error>> {
+    let mut tries = if taken_over { 20 } else { 0 };
+    loop {
+        match open_audit(host, args) {
+            Ok(audit) => return Ok(audit),
+            Err(error) if tries == 0 => return Err(error),
+            Err(_) => {
+                tries -= 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
 fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let spool_dir = args
         .spool
@@ -472,20 +512,26 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
         .or_else(|| host.spool_dir())
         .ok_or_else(no_state_directory)?;
     let spool = Spool::new(&spool_dir);
+    let mut taken_over = false;
     if let Some(running) = spool.host(HOST_STALE_AFTER) {
-        return Err(format!(
-            "another board is already running (process {}). Close it first; if it just stopped, try again in ten seconds.",
-            running.pid
-        )
-        .into());
+        if !spool.is_window_host(running.pid) {
+            return Err(format!(
+                "another board is already running (process {}). Close it first; if it just stopped, try again in ten seconds.",
+                running.pid
+            )
+            .into());
+        }
+        take_over(&spool, TAKE_OVER_WAIT)?;
+        taken_over = true;
     }
-    let audit = open_audit(host, args)?;
+    let audit = open_audit_after(host, args, taken_over)?;
     let rules_path = args.rules.clone().or_else(|| host.rules_path());
     let workspace = Workspace::new(RuleSet::default(), audit, SystemClock);
     let managed_dir = args
         .managed_dir
         .clone()
         .or_else(|| host.default_managed_dir());
+    let session_spool = spool.clone();
     let mut session = Host::start_managed(
         spool,
         workspace,
@@ -494,6 +540,9 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
         rules_path,
         managed_dir,
     )?;
+    // The window stays back while this board's heartbeat is fresh.
+    session_spool.clear_window_host();
+    session_spool.clear_takeover();
 
     let interactive = io::stdout().is_terminal();
     let input = spawn_input_reader();
@@ -557,6 +606,8 @@ struct StatusReport {
     configuration_error: Option<String>,
     board_running: bool,
     board_pid: Option<u32>,
+    /// The running host is an Automexia window, not `agent board`.
+    window: bool,
     state: Option<StateSnapshot>,
 }
 
@@ -570,11 +621,17 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
     let running = spool.host(HOST_STALE_AFTER);
     let state = running.as_ref().and_then(|_| spool.read_state().ok());
     let configured = host.effective_settings();
+    let window_answers = configured
+        .as_ref()
+        .is_ok_and(|settings| settings.enabled && settings.cards);
     let report = StatusReport {
         enabled: configured.as_ref().ok().map(|settings| settings.enabled),
         configuration_error: configured.err(),
         board_running: running.is_some(),
         board_pid: running.as_ref().map(|info| info.pid),
+        window: running
+            .as_ref()
+            .is_some_and(|info| spool.is_window_host(info.pid)),
         state,
     };
     if args.json {
@@ -595,15 +652,25 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
             + ".",
         }
     );
+    let host_name = if report.window {
+        "Automexia window"
+    } else {
+        "Board"
+    };
     match (&report.board_pid, &report.state) {
         (None, _) => {
-            println!("Board: not running. Start it with `automexia agent board`.")
+            let next = if window_answers {
+                "An open Automexia window answers approvals."
+            } else {
+                "Start it with `automexia agent board`."
+            };
+            println!("Board: not running. {next}")
         }
         (Some(pid), None) => {
-            println!("Board: running (process {pid}); no state published yet.")
+            println!("{host_name}: running (process {pid}); no state published yet.")
         }
         (Some(pid), Some(state)) => {
-            println!("Board: running (process {pid}).\n");
+            println!("{host_name}: running (process {pid}).\n");
             print!(
                 "{}",
                 board::render(state, SystemClock.now_ms(), (host.terminal_width)())
@@ -907,6 +974,44 @@ mod tests {
 
     fn action(arguments: &[&str]) -> Action {
         parse(arguments).unwrap().action
+    }
+
+    #[test]
+    fn a_board_takes_over_from_a_window_that_steps_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let spool = Spool::new(dir.path().join("spool"));
+        spool.prepare().unwrap();
+        let window = crate::spool::HostInfo {
+            v: crate::protocol::PROTOCOL_VERSION,
+            pid: 41,
+            started_ms: 0,
+            approval_timeout_secs: 120,
+        };
+        spool.heartbeat(&window).unwrap();
+        spool.mark_window_host(41).unwrap();
+        assert!(spool.is_window_host(41) && !spool.is_window_host(42));
+
+        let stepping_back = {
+            let spool = spool.clone();
+            std::thread::spawn(move || {
+                while !spool.takeover_requested() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                spool.retire();
+            })
+        };
+        take_over(&spool, Duration::from_secs(10)).unwrap();
+        stepping_back.join().unwrap();
+
+        // A window that does not answer leaves no request behind.
+        spool.clear_takeover();
+        spool.heartbeat(&window).unwrap();
+        let refused = take_over(&spool, Duration::from_millis(20)).unwrap_err();
+        assert!(
+            refused.to_string().contains("did not step back"),
+            "{refused}"
+        );
+        assert!(!spool.takeover_requested());
     }
 
     #[test]

@@ -1,3 +1,4 @@
+pub mod activity;
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
@@ -5,6 +6,7 @@ mod focus;
 pub mod launch;
 pub mod launch_broker;
 pub(crate) mod paste;
+mod program_status;
 mod recovery;
 pub mod renderable;
 mod start_folder;
@@ -189,9 +191,13 @@ pub struct Context<T: EventListener> {
     pub dimension: ContextDimension,
     pub title: ContextTitle,
     pub ime: Ime,
+    /// What this pane's programs report with OSC 7501.
+    pub program_status: Option<rio_backend::ansi::program_status::ProgramStatus>,
     managed_session: Option<ManagedSessionGuard>,
     _io_thread: Option<PtyWorkerLease>,
     shutdown_requested: AtomicBool,
+    /// Runs one of Automexia's own screens, which is closed without asking.
+    pub(crate) is_app_screen: bool,
 }
 
 impl<T: rio_backend::event::EventListener> Drop for Context<T> {
@@ -509,9 +515,11 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         dimension,
         title: ContextTitle::default(),
         ime: Ime::new(),
+        program_status: None,
         managed_session: None,
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
+        is_app_screen: false,
     }
 }
 
@@ -686,6 +694,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             dimension,
             title: ContextTitle::default(),
             ime: Ime::new(),
+            program_status: None,
             managed_session: Some(ManagedSessionGuard {
                 runner,
                 lease,
@@ -693,6 +702,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             }),
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
+            is_app_screen: false,
         })
     }
 
@@ -1107,9 +1117,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             dimension,
             title: ContextTitle::default(),
             ime: Ime::new(),
+            program_status: None,
             managed_session: None,
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
+            is_app_screen: false,
         })
     }
 
@@ -2207,6 +2219,12 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         ) {
             self.parked_topologies.push_back(parked);
             return false;
+        }
+        // Reports made while the tab was closed reached no one.
+        for item in parked.grid.contexts_mut().values_mut() {
+            for context in item.contexts_mut() {
+                context.refresh_program_status(false);
+            }
         }
         let index = parked.index.min(self.contexts.len());
         let route_id = parked.grid.current().route_id;

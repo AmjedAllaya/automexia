@@ -263,6 +263,46 @@ incremental = false
 [profile.test.package."*"]
 debug = false
 
+# The settings and drawing tests shape text, rasterize glyphs, blend frames and
+# encode captures on the CPU, and unoptimized these crates dominated the run.
+# Assertions and overflow checks stay on; see docs/TESTING.md before adding one.
+
+[profile.test.package.sugarloaf]
+opt-level = 2
+
+[profile.test.package.swash]
+opt-level = 2
+
+[profile.test.package.skrifa]
+opt-level = 2
+
+[profile.test.package.read-fonts]
+opt-level = 2
+
+[profile.test.package.zeno]
+opt-level = 2
+
+[profile.test.package.sha2]
+opt-level = 2
+
+[profile.test.package.png]
+opt-level = 2
+
+[profile.test.package.fdeflate]
+opt-level = 2
+
+[profile.test.package.flate2]
+opt-level = 2
+
+[profile.test.package.miniz_oxide]
+opt-level = 2
+
+[profile.test.package.crc32fast]
+opt-level = 2
+
+[profile.test.package.simd-adler32]
+opt-level = 2
+
 [profile.debugging]
 inherits = "dev"
 debug = "full"
