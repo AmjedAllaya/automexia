@@ -917,11 +917,11 @@ impl Screen<'_> {
                 ActionOutcome::performed(true, configuration_damage)
             }
             "close_surface" => {
-                self.close_split_or_tab(clipboard);
+                self.request_close(CloseRequest::PaneOrTab, clipboard);
                 ActionOutcome::performed(true, layout_damage)
             }
             "close_tab" => {
-                self.close_window_tab(clipboard);
+                self.request_close(CloseRequest::WindowTab, clipboard);
                 ActionOutcome::performed(true, layout_damage)
             }
             "close_window" => {

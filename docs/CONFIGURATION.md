@@ -157,6 +157,7 @@ blinking = false
 | `use-fork` | bool / true except macOS | Unix process-launch compatibility control; leave default unless diagnosing platform launch behavior. |
 | `ignore-selection-foreground-color` | bool / `false` | Keep cell foreground instead of the selection foreground. |
 | `confirm-before-quit` | bool / `true` | Confirm destructive application quit when required; intermediate OS-window close remains window-scoped. |
+| `confirm-before-close` | bool / `true` | Ask before closing a pane or tab that is still running something. See [closing something that is still running](user-guide/workspace.md#closing-something-that-is-still-running). |
 | `copy-on-select` | bool / `false` | Copy selection automatically. Selection-aware `Ctrl+C` works independently. |
 | `paste-images` | bool / `true` | When the clipboard holds a picture and no text, save it on this computer and paste its path. See [pasting a screenshot](user-guide/files-and-images.md#paste-a-screenshot-into-a-program-or-agent). |
 | `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |

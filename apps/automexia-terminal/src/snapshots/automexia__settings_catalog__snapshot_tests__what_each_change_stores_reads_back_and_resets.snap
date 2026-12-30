@@ -54,6 +54,8 @@ general.recovery_history <- false
 configuration.session-recovery: shown only
 general.copy_on_select <- true
   + general.copy-on-select = true
+general.paste_images <- false
+  + general.paste-images = false
 general.hide_cursor_when_typing <- true
   + general.hide-cursor-when-typing = true
 general.alt_escape <- true
@@ -66,6 +68,8 @@ configuration.bindings: shown only
 configuration.option-as-alt: shown only
 general.confirm_before_quit <- false
   + general.confirm-before-quit = false
+general.confirm_before_close <- false
+  + general.confirm-before-close = false
 general.hide_single_tab <- true: refused (Unavailable)
 general.window_width <- 1281
   + general.window-width = 1281

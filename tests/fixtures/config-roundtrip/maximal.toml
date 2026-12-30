@@ -6,6 +6,8 @@
 # `rio-backend/src/config/check.rs` fail when a documented setting is missing,
 # when one here is no longer read, and when one only repeats the default.
 
+confirm-before-close = false
+paste-images = false
 confirm-before-quit = false
 copy-on-select = true
 draw-bold-text-with-light-colors = true

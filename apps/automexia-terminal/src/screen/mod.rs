@@ -8,6 +8,7 @@
 
 mod accessibility;
 pub(crate) mod action_surface;
+mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
@@ -30,6 +31,7 @@ use crate::bindings::{
     ViAction,
 };
 use crate::context;
+use crate::context::activity::CloseRequest;
 use crate::context::renderable::Cursor;
 #[cfg(feature = "native-gui-test-hooks")]
 use crate::context::renderable::RenderableContent;
@@ -1022,6 +1024,9 @@ pub struct Screen<'screen> {
     connection_hub: crate::automexia::connections::ConnectionHubController,
     external_tool_runner: crate::context::external_tool_runner::ExternalToolRunner,
     connection_hub_review_request: Option<u64>,
+    /// A close that waits for the answer to "still running".
+    pending_close: Option<close::PendingClose>,
+    window_close_agreed: bool,
     export_manager: crate::automexia::export::ExportManager,
     pub renderer: Renderer,
     pub sugarloaf: Sugarloaf<'screen>,
@@ -1306,6 +1311,8 @@ impl Screen<'_> {
             reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
+            pending_close: None,
+            window_close_agreed: false,
             action_surface,
             suggestions: crate::automexia::suggestions::SuggestionUiController::new(
                 suggestions,
@@ -2914,7 +2921,7 @@ impl Screen<'_> {
                         self.context_manager.toggle_quake();
                     }
                     Act::CloseCurrentSplitOrTab => {
-                        self.close_split_or_tab(clipboard);
+                        self.request_close(CloseRequest::PaneOrTab, clipboard);
                     }
                     Act::TabCreateNew => {
                         self.create_tab(clipboard);
@@ -2923,20 +2930,15 @@ impl Screen<'_> {
                         self.create_local_tab(clipboard);
                     }
                     Act::TabCloseCurrent => {
-                        self.close_tab(clipboard);
+                        self.request_close(CloseRequest::Tab, clipboard);
                     }
                     Act::TabCloseUnfocused => {
-                        self.clear_selection();
-                        self.cancel_search(clipboard);
                         if self.ctx().len() <= 1 {
+                            self.clear_selection();
+                            self.cancel_search(clipboard);
                             return true;
                         }
-                        self.context_manager.close_unfocused_tabs();
-                        if let Some(ref mut island) = self.renderer.island {
-                            island.dismiss_color_picker();
-                        }
-                        self.resize_top_or_bottom_line();
-                        self.mark_dirty();
+                        self.request_close(CloseRequest::OtherTabs, clipboard);
                     }
                     Act::Quit => {
                         self.context_manager.quit();
@@ -5098,13 +5100,16 @@ impl Screen<'_> {
                         .context_manager
                         .select_local_tab(index, &mut self.sugarloaf),
                     LocalTabAction::Close(index) => {
-                        let changed = self
+                        let route = self
                             .context_manager
-                            .close_local_tab(index, &mut self.sugarloaf);
-                        if changed {
-                            self.relayout_current_grid();
+                            .current_grid()
+                            .current_item()
+                            .and_then(|item| item.context_at(index))
+                            .map(|context| context.route_id);
+                        if let Some(route) = route {
+                            self.request_close(CloseRequest::LocalTab(route), clipboard);
                         }
-                        changed
+                        false
                     }
                     LocalTabAction::New => {
                         self.create_local_tab(clipboard);
@@ -5261,7 +5266,7 @@ impl Screen<'_> {
         {
             self.stop_hint_mode_if_active();
             self.last_close_press = Some((std::time::Instant::now(), mouse_x_unscaled));
-            self.close_window_tab(clipboard);
+            self.request_close(CloseRequest::WindowTab, clipboard);
             return true;
         }
 
@@ -6407,14 +6412,10 @@ impl Screen<'_> {
         match action {
             PaletteAction::TabCreate => self.create_tab(clipboard),
             PaletteAction::LocalTabCreate => self.create_local_tab(clipboard),
-            PaletteAction::TabClose => self.close_tab(clipboard),
+            PaletteAction::TabClose => self.request_close(CloseRequest::Tab, clipboard),
             PaletteAction::TabCloseUnfocused => {
                 if self.ctx().len() > 1 {
-                    self.context_manager.close_unfocused_tabs();
-                    if let Some(ref mut island) = self.renderer.island {
-                        island.dismiss_color_picker();
-                    }
-                    self.resize_top_or_bottom_line();
+                    self.request_close(CloseRequest::OtherTabs, clipboard);
                 }
             }
             PaletteAction::SelectNextTab => {
@@ -6487,7 +6488,9 @@ impl Screen<'_> {
                     self.resize_top_or_bottom_line();
                 }
             }
-            PaletteAction::CloseCurrentSplitOrTab => self.close_split_or_tab(clipboard),
+            PaletteAction::CloseCurrentSplitOrTab => {
+                self.request_close(CloseRequest::PaneOrTab, clipboard)
+            }
             PaletteAction::OpenSettings => self.context_manager.open_settings(),
             PaletteAction::RestorePreviousSession => {
                 self.context_manager.restore_previous_session()
