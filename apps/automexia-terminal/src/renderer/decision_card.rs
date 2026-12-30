@@ -15,7 +15,10 @@ use smallvec::SmallVec;
 use unicode_width_ui::UnicodeWidthChar;
 
 use super::responsive::{elide_end, Viewport};
-use super::ui_theme::{color_u8, UiTheme, CARD_RADIUS, CONTROL_RADIUS};
+use super::ui_theme::{
+    color_u8, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, CONTROL_RADIUS,
+    LABEL_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW_ALPHA,
+};
 
 /// How long a new card ignores clicks and Enter, so that one already on its way
 /// cannot answer it.
@@ -28,8 +31,6 @@ const WIDTH: f32 = 480.0;
 const LINE: f32 = 18.0;
 const MAX_LINES: usize = 8;
 const BUTTON: f32 = 28.0;
-const CODE_SIZE: f32 = 13.0;
-const TEXT_SIZE: f32 = 12.0;
 
 /// A question waiting in this window, and which provider asked it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -531,7 +532,7 @@ impl Layout {
             lines: Vec::new(),
             first: 0,
             total: 0,
-            title_y: card.y + (card.height - TEXT_SIZE) / 2.0 - 1.0,
+            title_y: card.y + (card.height - BODY_FONT_SIZE) / 2.0 - 1.0,
             context_y: None,
             warning_y: None,
             notice_y: None,
@@ -566,16 +567,20 @@ impl Layout {
         sugarloaf.begin_modal_layer();
         let width = self.card.width - PADDING * 2.0;
         let x = self.card.x + PADDING;
+        // An anchored popover, like the tab menu: it floats without taking over.
         Rect {
-            x: self.card.x + 4.0,
-            y: self.card.y + 6.0,
+            y: self.card.y + 4.0,
             ..self.card
         }
-        .paint(sugarloaf, theme.modal_shadow(), CARD_RADIUS);
-        self.card.paint(sugarloaf, theme.border, CARD_RADIUS);
+        .paint(
+            sugarloaf,
+            theme.shadow(POPOVER_SHADOW_ALPHA),
+            POPOVER_RADIUS,
+        );
+        self.card.paint(sugarloaf, theme.border, POPOVER_RADIUS);
         self.card
             .grown(-1.0)
-            .paint(sugarloaf, theme.background, CARD_RADIUS - 1.0);
+            .paint(sugarloaf, theme.surface, POPOVER_RADIUS - 1.0);
         match cards.current().filter(|_| self.body.is_some()) {
             Some(waiting) => {
                 self.render_question(sugarloaf, theme, &waiting.card, cards.len());
@@ -591,7 +596,11 @@ impl Layout {
                 (None, Some(shortcut)) => format!("{shortcut} to answer by keyboard"),
                 (None, None) => "Answer with the mouse or the command palette".to_owned(),
             };
-            draw(sugarloaf, x, at, &hint, width, &muted_text(theme));
+            let caption = DrawOpts {
+                font_size: CAPTION_FONT_SIZE,
+                ..muted_text(theme)
+            };
+            draw(sugarloaf, x, at, &hint, width, &caption);
         }
         sugarloaf.end_modal_layer();
     }
@@ -608,9 +617,13 @@ impl Layout {
         let x = self.card.x + PADDING;
         let muted = muted_text(theme);
         let counter = (waiting > 1).then(|| format!("{waiting} waiting"));
+        let caption = DrawOpts {
+            font_size: CAPTION_FONT_SIZE,
+            ..muted
+        };
         let counter_width = counter
             .as_deref()
-            .map_or(0.0, |text| sugarloaf.text_mut().measure(text, &muted));
+            .map_or(0.0, |text| sugarloaf.text_mut().measure(text, &caption));
         draw(
             sugarloaf,
             x,
@@ -624,7 +637,7 @@ impl Layout {
                 x + width - counter_width,
                 self.title_y,
                 &counter,
-                &muted,
+                &caption,
             );
         }
         if let (Some(at), Some(context)) = (self.context_y, card.context()) {
@@ -639,7 +652,7 @@ impl Layout {
             draw(sugarloaf, x, at, warning, width, &warn);
         }
         if let Some(body) = self.body {
-            body.paint(sugarloaf, theme.surface, CONTROL_RADIUS);
+            body.paint(sugarloaf, theme.background, CONTROL_RADIUS);
             let code = code_options(theme);
             for (row, line) in self.lines.iter().enumerate() {
                 sugarloaf.text_mut().draw(
@@ -700,12 +713,12 @@ impl Layout {
                 if focused || hovered {
                     theme.raised
                 } else {
-                    theme.surface
+                    theme.background
                 },
                 CONTROL_RADIUS,
             );
             let options = DrawOpts {
-                font_size: TEXT_SIZE,
+                font_size: LABEL_FONT_SIZE,
                 color: color_u8(match choice {
                     Choice::Allow => theme.success,
                     Choice::Deny => theme.danger,
@@ -718,7 +731,7 @@ impl Layout {
             let measured = sugarloaf.text_mut().measure(&label, &options);
             sugarloaf.text_mut().draw(
                 rect.x + (rect.width - measured) / 2.0,
-                rect.y + (rect.height - TEXT_SIZE) / 2.0 - 1.0,
+                rect.y + (rect.height - LABEL_FONT_SIZE) / 2.0 - 1.0,
                 &label,
                 &options,
             );
@@ -805,7 +818,7 @@ impl Layout {
 
 fn title_text(theme: UiTheme) -> DrawOpts {
     DrawOpts {
-        font_size: 13.0,
+        font_size: BODY_FONT_SIZE,
         color: color_u8(theme.text),
         bold: true,
         ..DrawOpts::default()
@@ -814,7 +827,7 @@ fn title_text(theme: UiTheme) -> DrawOpts {
 
 fn muted_text(theme: UiTheme) -> DrawOpts {
     DrawOpts {
-        font_size: TEXT_SIZE,
+        font_size: LABEL_FONT_SIZE,
         color: color_u8(theme.muted_text),
         ..DrawOpts::default()
     }
@@ -822,7 +835,7 @@ fn muted_text(theme: UiTheme) -> DrawOpts {
 
 pub(crate) fn code_options(theme: UiTheme) -> DrawOpts {
     DrawOpts {
-        font_size: CODE_SIZE,
+        font_size: BODY_FONT_SIZE,
         color: color_u8(theme.text),
         ..DrawOpts::default()
     }
