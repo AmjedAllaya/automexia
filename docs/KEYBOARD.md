@@ -398,8 +398,10 @@ program that relies on it should ask for the enhanced protocol instead.
 - Drag primary/left mouse to select. Double/triple click expands by semantic
   unit/line according to terminal selection rules.
 - `Ctrl+C` copies that selection; otherwise it remains interrupt.
-- Right-click copies and clears an existing selection. With no selection it
-  pastes through the normal bracketed-paste and control filtering path.
+- Right-click opens the [terminal menu](user-guide/shortcuts.md#terminal-menu).
+  With `right-click-menu = false` it instead copies and clears an existing
+  selection, or with no selection pastes through the normal bracketed-paste and
+  control filtering path; `Shift`+right-click then opens the menu.
 - Middle-click pastes the primary selection on platforms that provide it.
 - Left-click in the terminal grid handles focus, selection, links, local image
   previews, and pane activation.

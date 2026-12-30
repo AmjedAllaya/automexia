@@ -2170,6 +2170,19 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             return;
         }
 
+        // The menu is painted above the approval card, so it answers first: a
+        // click on one of its entries must never reach the card underneath.
+        if route
+            .window
+            .screen
+            .handle_context_menu_window_event(&event, &mut self.router.clipboard)
+        {
+            // A covered pane's resize/selection cursor must not leak into the view.
+            route.window.winit_window.set_cursor(CursorIcon::Default);
+            route.request_overlay_redraw();
+            return;
+        }
+
         // The Welcome screen draws no card, so none may take its input.
         if route.path == RoutePath::Terminal
             && route
@@ -2715,6 +2728,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         };
                         if selected_new_panel {
                             route.request_redraw();
+                        }
+
+                        if button == MouseButton::Right
+                            && route.window.screen.right_press_opens_menu()
+                            && route.window.screen.open_context_menu()
+                        {
+                            route.request_redraw();
+                            return;
                         }
 
                         if button == MouseButton::Left

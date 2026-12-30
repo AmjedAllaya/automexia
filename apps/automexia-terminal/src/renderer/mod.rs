@@ -7,6 +7,7 @@ pub mod command_results;
 pub mod compatibility_inspector;
 pub mod confirm_quit;
 pub mod connection_hub;
+pub(crate) mod context_menu;
 pub mod custom_cursor;
 pub(crate) mod decision_card;
 pub mod devops_status;
@@ -1122,6 +1123,7 @@ pub struct Renderer {
     pub(crate) decision_cards_covered: bool,
     pub assistant: assistant::AssistantOverlay,
     pub confirm_quit: confirm_quit::ConfirmQuit,
+    pub(crate) context_menu: context_menu::ContextMenu,
     pub scrollbar: scrollbar::Scrollbar,
     pub session_footer: session_footer::SessionFooter,
     pub option_as_alt: String,
@@ -1188,6 +1190,12 @@ impl Renderer {
     pub(crate) fn render_topmost_dialogs(&mut self, sugarloaf: &mut Sugarloaf) {
         let size = sugarloaf.window_size();
         let dimensions = (size.width, size.height, sugarloaf.scale_factor());
+        if self.context_menu.is_open() {
+            self.context_menu.render(
+                sugarloaf,
+                ui_theme::UiTheme::from_colors(&self.named_colors),
+            );
+        }
         if self.assistant.is_active() {
             sugarloaf.replace_modal_layer();
             self.assistant
@@ -1288,6 +1296,7 @@ impl Renderer {
             decision_cards_covered: false,
             assistant: assistant::AssistantOverlay::default(),
             confirm_quit: confirm_quit::ConfirmQuit::default(),
+            context_menu: context_menu::ContextMenu::default(),
             scrollbar: scrollbar::Scrollbar::new(config.enable_scroll_bar),
             session_footer: session_footer::SessionFooter::default(),
             is_game_mode_enabled: config.renderer.strategy.is_game(),
