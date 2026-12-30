@@ -234,7 +234,10 @@ mod tests {
             .unwrap()
             .unwrap()
             .path();
-        assert_eq!(text, format!("'{}' ", file.display()));
+        // A Windows temporary folder has backslashes, which POSIX quoting writes
+        // outside the quotes.
+        let word = path_text::quoted(file.to_str().unwrap(), &Destination::Posix);
+        assert_eq!(text, format!("{word} "));
         assert!(std::fs::read(file).unwrap().starts_with(b"\x89PNG"));
     }
 
