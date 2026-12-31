@@ -207,6 +207,8 @@ Once a selection exists, an Arrow without `Shift`, printable input, paste, or IM
 
 - Primary/left drag selects text.
 - Double/triple click expands selection according to terminal semantic-unit/line rules.
+- On Linux, releasing the button puts the selected text in the primary selection.
+  With `copy-on-select`, every system also copies it to the clipboard.
 - Right-click opens the [terminal menu](#terminal-menu).
 - Middle-click pastes the primary selection on platforms that provide one.
 - Left-click never pastes; it is reserved for focus, selection, links, image previews, and pane activation.

@@ -2557,6 +2557,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 if state == ElementState::Pressed && button == MouseButton::Left {
                     route.window.screen.mouse.hint_click_latched = None;
                     route.window.screen.mouse.image_preview_click_latched = false;
+                    route.window.screen.mouse.selection_gesture = false;
                 }
 
                 if state == ElementState::Pressed
@@ -2814,10 +2815,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             if let MouseButton::Left = button {
                                 let pos =
                                     route.window.screen.mouse_position(display_offset);
-                                route
-                                    .window
-                                    .screen
-                                    .on_left_click(pos, &mut self.router.clipboard);
+                                route.window.screen.on_left_click(pos);
                             }
 
                             route.request_redraw();
@@ -2900,11 +2898,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         };
                         let hint_click = latched_hint.is_some();
 
-                        if should_report_terminal_mouse(
-                            route.window.screen.modifiers.state().shift_key(),
-                            route.window.screen.mouse_mode(),
-                            hint_click,
-                        ) {
+                        // A press that made a selection was not reported, even
+                        // if Shift is up again by now.
+                        let selecting = button == MouseButton::Left
+                            && std::mem::take(
+                                &mut route.window.screen.mouse.selection_gesture,
+                            );
+
+                        if !selecting
+                            && should_report_terminal_mouse(
+                                route.window.screen.modifiers.state().shift_key(),
+                                route.window.screen.mouse_mode(),
+                                hint_click,
+                            )
+                        {
                             let code = match button {
                                 MouseButton::Left => 0,
                                 MouseButton::Middle => 1,
@@ -2921,10 +2928,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             return;
                         }
 
-                        // Releasing a drag selection copies it (with
-                        // copy-on-select) and must not activate a hint
-                        // sitting under the release point; hints fire on
-                        // plain clicks only, when no selection exists.
+                        // Releasing a selection copies it and must not
+                        // activate a hint sitting under the release point;
+                        // hints fire on plain clicks only, when no selection
+                        // exists.
                         if route.window.screen.selection_is_empty() {
                             if button == MouseButton::Left {
                                 if let Some(latched) = latched_hint {
@@ -2945,11 +2952,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                     }
                                 }
                             }
-                        } else if matches!(button, MouseButton::Left | MouseButton::Right)
-                            && self.config.copy_on_select
-                        {
-                            route.window.screen.copy_selection(
-                                ClipboardType::Clipboard,
+                        } else if selecting {
+                            route.window.screen.copy_finished_selection(
+                                self.config.copy_on_select,
                                 &mut self.router.clipboard,
                             );
                         }
@@ -3811,7 +3816,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 if route.window.screen.connection_hub_is_active() {
                     return;
                 }
-                on_touch(route, touch, &mut self.router.clipboard);
+                on_touch(
+                    route,
+                    touch,
+                    self.config.copy_on_select,
+                    &mut self.router.clipboard,
+                );
             }
 
             WindowEvent::Focused(focused) => {
