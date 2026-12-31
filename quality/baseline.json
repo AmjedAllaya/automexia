@@ -474,7 +474,7 @@
       "os_cfg": 73,
       "panic": 0,
       "print_calls": 0,
-      "unsafe_keywords": 81,
+      "unsafe_keywords": 84,
       "unwrap": 9
     },
     "tools/xtask": {

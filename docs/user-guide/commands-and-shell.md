@@ -36,6 +36,12 @@ ssh example-host
 Run scripts and other tools normally. Enter pipes, redirects, globs, command
 substitution, functions, and environment expansion in the shell.
 
+On Windows, a command-line tool that asks for its console window, such as a
+credential helper or a cloud sign-in, gets one that belongs to the terminal
+window, so the window it opens appears in front of the terminal. This needs the
+console that release packages include. With the console built into Windows, such
+a window can still open behind the terminal.
+
 ## Search from the command line
 
 Enter `amx google rust async tutorial` to open a Google search in your default
