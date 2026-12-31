@@ -993,6 +993,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
         }
+        // Installing WSL reports its own progress; a distribution that has to
+        // boot first leaves the pane empty.
+        if launch_descriptor.is_wsl() && !launch_descriptor.is_wsl_setup_install() {
+            terminal.expect_wsl_start();
+        }
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
         let pty;
