@@ -95,6 +95,7 @@ general_preferences! {
         paste_images => paste_images;
         right_click_menu => right_click_menu;
         program_clipboard_write => program_clipboard_write;
+        keep_shell_prompt => keep_shell_prompt;
         confirm_before_quit => confirm_before_quit;
         confirm_before_close => confirm_before_close;
         hide_cursor_when_typing => hide_cursor_when_typing;

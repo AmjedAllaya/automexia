@@ -63,6 +63,10 @@ if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! builtin alias ssh >/dev/null 2>&1 && ! de
 fi
 __automexia_prompt_generation=${__automexia_prompt_generation:-0}
 __automexia_prompt_is_active=0
+# The keep-shell-prompt setting: leave the person's own PS1 in place and only
+# add the command marks around it.
+__automexia_keep_prompt=
+[[ ${AUTOMEXIA_KEEP_PROMPT:-} != 1 ]] || __automexia_keep_prompt=1
 
 # Publish distro/version once. OSC 1337 SetUserVar is metadata only; the
 # terminal never executes it as a command. Values are base64-encoded by Bash
@@ -257,6 +261,9 @@ __automexia_publish_static_metadata() {
   # without spawning an encoder process on shell startup.
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
   __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=YmFzaA==\a'
+  # Who draws the prompt. The empty value clears an outer shell's answer.
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=semantic_prompt_style='
+  __automexia_identity_frame+=${__automexia_keep_prompt:+b3du}$'\a'
 }
 __automexia_publish_static_metadata
 unset -f __automexia_publish_static_metadata
@@ -601,6 +608,23 @@ __automexia_fit_prompt_glyph() {
   fi
 }
 
+# Keep the person's prompt and mark where it starts and where input begins.
+# Their hooks may rebuild PS1 on every prompt or set it only once, so earlier
+# start marks are removed before the new one is added.
+__automexia_mark_own_prompt() {
+  local start='\[\e]133;A;aid=' finish='\[\e]133;B\a\]' head tail
+  while [[ ${PS1-} == *"$start"* ]]; do
+    head=${PS1%%"$start"*}
+    tail=${PS1#*"$start"}
+    PS1=$head${tail#*'\a\]'}
+  done
+  [[ ${PS1-} == *"$finish"* ]] || PS1=${PS1-}$finish
+  PS1=$start$__automexia_prompt_generation'\a\]'$PS1
+  # Bash before 4.4 arms its preexec latch from PS1, which a hook may rebuild.
+  local arm='\[\e[0;$((__automexia_prompt_is_active=1,0))m\]'
+  [[ -z ${__automexia_preexec_from_ps1:-} || $PS1 == *"$arm"* ]] || PS1=$arm$PS1
+}
+
 __automexia_pre_prompt() {
   # User prompt hooks may succeed after a failed command. Retain the command
   # status captured before those hooks, and consume it once per prompt.
@@ -621,6 +645,11 @@ __automexia_pre_prompt() {
   # trailing `:` of this entry, or a user's own hook) look like a typed command
   # and emit a second command boundary before the prompt is even drawn.
   [[ -n ${__automexia_preexec_from_ps1:-} ]] || __automexia_prompt_is_active=1
+  if [[ -n $__automexia_keep_prompt ]]; then
+    printf '\e]1337;SetUserVar=automexia_prompt_active=MQ==\a'
+    __automexia_mark_own_prompt
+    return "$status"
+  fi
   # Automexia owns the stable context spacer and complete path rows. Readline
   # owns only the lambda, editable command, and cursor row, so its delayed
   # SIGWINCH repaint cannot erase or duplicate the terminal-owned path.
@@ -707,9 +736,18 @@ unset __automexia_pc_capture __automexia_pc_prompt
 
 # Readline owns only the short lambda/input row. The path was already emitted
 # by `__automexia_pre_prompt` as terminal-owned content.
-PS1='\[\e[36m\]'$'\xCE\xBB''\[\e[0m\] \[\e]133;B\a\]'
 # shellcheck disable=SC2016 # Readline evaluates the arithmetic at prompt time.
-PS0='\[\e[0;$((__automexia_prompt_is_active=0))m\]\[\e]1337;SetUserVar=automexia_prompt_active=MA==\a\]\[\e]133;C\a\]'
+__automexia_ps0='\[\e[0;$((__automexia_prompt_is_active=0))m\]\[\e]1337;SetUserVar=automexia_prompt_active=MA==\a\]\[\e]133;C\a\]'
+if [[ -z $__automexia_keep_prompt ]]; then
+  PS1='\[\e[36m\]'$'\xCE\xBB''\[\e[0m\] \[\e]133;B\a\]'
+else
+  # A kept prompt may time commands through PS0, so add to it, once.
+  __automexia_user_ps0=${PS0-}
+  __automexia_ps0=${__automexia_user_ps0//"$__automexia_ps0"/}$__automexia_ps0
+  unset __automexia_user_ps0
+fi
+PS0=$__automexia_ps0
+unset __automexia_ps0
 
 # CP1 completion remains a separate managed adapter so disabling or removing it
 # cannot affect prompt, history, listing, or editor ownership.

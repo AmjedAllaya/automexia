@@ -1375,6 +1375,58 @@ impl<U: EventListener> Crosswords<U> {
             .map(|_| std::time::Instant::now() + std::time::Duration::from_secs(2));
     }
 
+    /// Whether the shell integration left the person's own prompt in place.
+    /// The shell alone draws and redraws such a prompt, so the terminal keeps
+    /// no context rows of its own for it.
+    pub fn shell_owns_prompt(&self) -> bool {
+        self.user_vars
+            .get("semantic_prompt_style")
+            .is_some_and(|style| style == "own")
+    }
+
+    /// A person's own prompt may span several rows, while `A` marks only the
+    /// first one. Claim the rest, up to the row that takes input, so they are
+    /// not read as command output.
+    fn claim_own_prompt_rows(&mut self) {
+        use crate::crosswords::grid::row::SemanticPrompt;
+        const MAX_ROWS: i32 = 32;
+
+        let Some(prompt_id) = self.active_semantic_prompt.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let cursor = self.grid.cursor.pos.row;
+        let top = self.grid.topmost_line().0.max(cursor.0 - MAX_ROWS);
+        // An earlier input row belongs to an earlier prompt: never cross it.
+        let owner = (top..=cursor.0)
+            .rev()
+            .map(Line)
+            .take_while(|line| {
+                *line == cursor || self.grid[*line].semantic_input.is_none()
+            })
+            .find(|line| self.grid[*line].semantic_prompt == SemanticPrompt::Prompt)
+            .filter(|line| self.grid[*line].semantic_prompt_id == prompt_id);
+        match owner {
+            Some(owner) => {
+                for line in (owner.0 + 1..=cursor.0).map(Line) {
+                    if self.grid[line].semantic_prompt == SemanticPrompt::None {
+                        self.grid[line].set_semantic_prompt(
+                            SemanticPrompt::PromptContinuation,
+                            prompt_id,
+                        );
+                        if line.0 >= 0 {
+                            self.damage.damage_line(line.0 as usize);
+                        }
+                    }
+                }
+            }
+            // Without its first row, the shell redrew only the input line, for
+            // example after a screen clear. That row is the whole prompt now.
+            None => {
+                self.grid[cursor].set_semantic_prompt(SemanticPrompt::Prompt, prompt_id);
+            }
+        }
+    }
+
     /// Whether CMD's integrated line editor owns the current cursor row.
     /// A foreground child may stay on the primary screen, so the launch
     /// executable and screen mode alone cannot authorize a host-side clear.
@@ -4312,6 +4364,11 @@ impl<U: EventListener> Crosswords<U> {
     /// boundary: completed history stays in the main grid, while only the few
     /// in-flight prompt rows are retained for an automatic repaint repair.
     fn capture_active_prompt_snapshot(&mut self, before_resize: bool) {
+        // A person's own prompt is redrawn by the shell; restoring a saved copy
+        // of it would draw it twice.
+        if self.shell_owns_prompt() {
+            return;
+        }
         let Some(active) = self.active_semantic_prompt.as_ref() else {
             return;
         };
@@ -5754,6 +5811,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
         }
         #[cfg(any(windows, test))]
         self.note_wsl_prompt_capability(_wsl_capability);
+        if self.shell_owns_prompt() {
+            self.claim_own_prompt_rows();
+        }
         // Readline/ZLE replay B without A: their prompt contains only the
         // editor prefix, while Automexia owns the saved context. Wait for this
         // boundary, never restore from an intermediate ED/home/EL fragment.

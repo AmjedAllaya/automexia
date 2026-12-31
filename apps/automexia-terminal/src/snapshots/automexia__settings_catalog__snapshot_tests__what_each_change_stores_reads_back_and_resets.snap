@@ -83,6 +83,8 @@ configuration.title: shown only
 configuration.margin: shown only
 configuration.panel: shown only
 profiles.open <- activate: refused (InvalidValue)
+general.keep_shell_prompt <- true
+  + general.keep-shell-prompt = true
 general.inherit_directory <- false
   + general.inherit-directory = false
 general.editor_split <- false

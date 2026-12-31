@@ -789,6 +789,52 @@ fn command_actions_result_id_reuse_retires_old_generation() {
     );
 }
 
+/// A prompt the person kept, as Starship draws it: a blank row, their status
+/// row, then the input row. Only its first row carries `A`.
+fn kept_prompt(t: &mut Crosswords<VoidListener>, aid: u32) {
+    let style = "\x1b]1337;SetUserVar=semantic_prompt_style=b3du\x07";
+    let status = "project on main";
+    feed(
+        t,
+        &format!("{style}\x1b]133;A;aid={aid}\x07\r\n{status}\r\n> \x1b]133;B\x07"),
+    );
+}
+
+#[test]
+fn a_kept_multi_line_prompt_is_never_read_as_command_output() {
+    let mut t = terminal();
+    kept_prompt(&mut t, 1);
+    feed(
+        &mut t,
+        "echo hello\r\n\x1b]133;C\x07hello\r\n\x1b]133;D;0\x07",
+    );
+    kept_prompt(&mut t, 2);
+    let handle = t.last_command_handle().unwrap();
+    assert_eq!(t.command_text(handle).unwrap(), "echo hello");
+    assert_eq!(t.command_output(handle).unwrap(), "hello");
+}
+
+#[test]
+fn a_screen_clear_never_brings_back_a_kept_prompt() {
+    let mut t = terminal();
+    kept_prompt(&mut t, 1);
+    // The shell clears the screen and draws only its input line again.
+    feed(&mut t, "\x1b[H\x1b[2J> \x1b]133;B\x07");
+    let screen = t.bounds_to_string(Pos::new(Line(0), Column(0)), {
+        Pos::new(Line(7), Column(39))
+    });
+    assert_eq!(screen.trim(), ">", "a saved prompt row was drawn again");
+    // The remaining row still owns its input.
+    feed(
+        &mut t,
+        "echo after\r\n\x1b]133;C\x07after\r\n\x1b]133;D;0\x07",
+    );
+    kept_prompt(&mut t, 2);
+    let handle = t.last_command_handle().unwrap();
+    assert_eq!(t.command_text(handle).unwrap(), "echo after");
+    assert_eq!(t.command_output(handle).unwrap(), "after");
+}
+
 #[test]
 fn a_command_runs_from_its_start_mark_until_the_next_prompt() {
     let mut t = terminal();

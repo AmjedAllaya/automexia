@@ -342,6 +342,21 @@ fn prompt_visual_anchor(rows: &[Row<Square>], semantic_index: usize) -> Option<u
     Some(semantic_index)
 }
 
+/// `prompt_visual_anchor`, except around a prompt the person kept. Those rows
+/// are theirs, so only a blank one takes overlays and nothing is searched for
+/// above it.
+#[inline]
+fn anchor_row(
+    rows: &[Row<Square>],
+    semantic_index: usize,
+    own_prompt: bool,
+) -> Option<usize> {
+    if own_prompt {
+        return terminal_row_is_blank(&rows[semantic_index]).then_some(semantic_index);
+    }
+    prompt_visual_anchor(rows, semantic_index)
+}
+
 /// Synchronize a small optional terminal-metadata string without allocating
 /// when its value is unchanged. This sits on the PTY-damage path, where the
 /// title and shell facts are usually stable across thousands of frames.
@@ -726,6 +741,7 @@ fn command_result_anchors(
     grid_width: f32,
     cell_height: f32,
     prompt_anchors: &[crate::automexia::ui::PromptAnchor],
+    own_prompt: bool,
 ) -> Vec<crate::automexia::ui::CommandResultAnchor> {
     let mut anchors = rows
         .iter()
@@ -737,11 +753,12 @@ fn command_result_anchors(
             let result = row.semantic_command_result?;
             let synthetic_index = (row_index..rows.len())
                 .take(MAX_LEGACY_PROMPT_SCAN_ROWS)
+                .filter(|_| !own_prompt)
                 .find_map(|command_index| {
                     synthetic_prompt_visual_anchor(rows, command_index)
                 });
             let visual_index =
-                synthetic_index.or_else(|| prompt_visual_anchor(rows, row_index))?;
+                synthetic_index.or_else(|| anchor_row(rows, row_index, own_prompt))?;
             let anchor = crate::automexia::ui::CommandResultAnchor {
                 generation: row.semantic_prompt_id,
                 key: result.id,
@@ -776,7 +793,7 @@ fn command_result_anchors(
         {
             continue;
         }
-        let Some(visual_index) = prompt_visual_anchor(rows, row_index) else {
+        let Some(visual_index) = anchor_row(rows, row_index, own_prompt) else {
             continue;
         };
         anchors.push(crate::automexia::ui::CommandResultAnchor {
@@ -845,7 +862,8 @@ fn semantic_snapshot(
             if row.semantic_prompt_id.is_none() && !blank {
                 return None;
             }
-            let visual_index = prompt_visual_anchor(&rc.visible_rows, row_index)?;
+            let visual_index =
+                anchor_row(&rc.visible_rows, row_index, rc.shell_owns_prompt)?;
             Some(crate::automexia::ui::PromptAnchor {
                 generation: row.semantic_prompt_id,
                 key: first_absolute_row.saturating_add(row_index as u64),
@@ -857,7 +875,13 @@ fn semantic_snapshot(
         })
         .collect::<Vec<_>>();
 
-    for command_index in 0..rc.visible_rows.len() {
+    // The legacy recovery looks for Automexia's own prompt glyph.
+    let recoverable_rows = if rc.shell_owns_prompt {
+        0
+    } else {
+        rc.visible_rows.len()
+    };
+    for command_index in 0..recoverable_rows {
         let Some(visual_index) =
             synthetic_prompt_visual_anchor(&rc.visible_rows, command_index)
         else {
@@ -926,7 +950,8 @@ fn semantic_snapshot(
                 if prompt_row.semantic_prompt_id.is_none() && !blank {
                     return None;
                 }
-                let visual_index = prompt_visual_anchor(&rc.visible_rows, prompt_index)?;
+                let visual_index =
+                    anchor_row(&rc.visible_rows, prompt_index, rc.shell_owns_prompt)?;
                 Some(crate::automexia::ui::PromptAnchor {
                     generation: prompt_row.semantic_prompt_id,
                     key: first_absolute_row.saturating_add(prompt_index as u64),
@@ -944,9 +969,11 @@ fn semantic_snapshot(
         && !cursor_on_completed_input
         && (rc.display_offset == 0 || rc.active_prompt_follow)
     {
+        // The fallbacks recognise Automexia's own prompt layout.
+        let recovery_row = (!rc.shell_owns_prompt).then_some(cursor_row);
         semantic_live_anchor
             .or_else(|| {
-                let cursor_index = usize::try_from(cursor_row).ok()?;
+                let cursor_index = usize::try_from(recovery_row?).ok()?;
                 let visual_index =
                     synthetic_prompt_visual_anchor(&rc.visible_rows, cursor_index)?;
                 Some(crate::automexia::ui::PromptAnchor {
@@ -962,7 +989,7 @@ fn semantic_snapshot(
             })
             .or_else(|| {
                 let visual_index =
-                    first_paint_prompt_visual_anchor(&rc.visible_rows, cursor_row)?;
+                    first_paint_prompt_visual_anchor(&rc.visible_rows, recovery_row?)?;
                 let row = &rc.visible_rows[visual_index];
                 Some(crate::automexia::ui::PromptAnchor {
                     generation: row.semantic_prompt_id,
@@ -983,6 +1010,7 @@ fn semantic_snapshot(
         grid_width,
         cell_height,
         &historical_anchors,
+        rc.shell_owns_prompt,
     );
 
     // Seeds and imported pane state also pass this check before any variable-
@@ -1863,6 +1891,8 @@ impl Renderer {
                             .get("automexia_prompt_active")
                             .is_some_and(|value| value == "1")
                     };
+                context.renderable_content.shell_owns_prompt =
+                    terminal.shell_owns_prompt();
                 context.renderable_content.display_offset = terminal.display_offset();
                 context.renderable_content.active_prompt_follow =
                     terminal.active_prompt_follow();
@@ -3580,6 +3610,17 @@ mod prompt_visual_anchor_tests {
     }
 
     #[test]
+    fn a_kept_prompt_takes_overlays_only_on_its_own_blank_row() {
+        let mut rows = vec![Row::<Square>::new(8), Row::<Square>::new(8)];
+        rows[1].set_semantic_prompt(SemanticPrompt::Prompt, Some(7));
+        assert_eq!(anchor_row(&rows, 1, true), Some(1));
+        rows[1][Column(0)].set_c('>');
+        // A managed prompt would borrow the blank row above; this one must not.
+        assert_eq!(anchor_row(&rows, 1, false), Some(0));
+        assert_eq!(anchor_row(&rows, 1, true), None);
+    }
+
+    #[test]
     fn managed_prompt_repaint_recovers_reserved_blank_row() {
         let mut rows = vec![Row::<Square>::new(8), Row::<Square>::new(8)];
         rows[1].set_semantic_prompt(SemanticPrompt::Prompt, Some(7));
@@ -3805,6 +3846,7 @@ mod prompt_visual_anchor_tests {
                 720.0,
                 20.0,
                 &prompt_anchors,
+                false,
             );
 
             assert_eq!(results.len(), 1, "output_rows={output_rows}");
@@ -3853,7 +3895,15 @@ mod prompt_visual_anchor_tests {
                     })
             })
             .collect::<Vec<_>>();
-        command_result_anchors(&visible_rows, 4.0, 0.0, 720.0, 20.0, &prompt_anchors)
+        command_result_anchors(
+            &visible_rows,
+            4.0,
+            0.0,
+            720.0,
+            20.0,
+            &prompt_anchors,
+            false,
+        )
     }
 
     #[test]
@@ -4069,7 +4119,8 @@ mod prompt_visual_anchor_tests {
                 },
             ];
 
-            let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+            let results =
+                command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].output_top, Some(60.0));
@@ -4129,7 +4180,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].key, 33);
@@ -4176,7 +4228,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].generation, None);
@@ -4234,7 +4287,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].key, 10);

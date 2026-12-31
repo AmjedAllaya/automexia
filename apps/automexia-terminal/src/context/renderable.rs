@@ -149,6 +149,9 @@ pub struct RenderableContent {
     pub shell_integration: bool,
     /// Whether the shell is currently waiting for editable prompt input.
     pub shell_prompt_active: bool,
+    /// Whether the shell kept the person's own prompt. Its rows are theirs, so
+    /// prompt context and status go only on rows that are blank.
+    pub shell_owns_prompt: bool,
     /// Visible-area scroll offset at the time of the snapshot. Used by
     /// downstream selection-line / hint-line math.
     pub display_offset: usize,
@@ -262,6 +265,7 @@ impl RenderableContent {
             seeded_session_metadata: false,
             shell_integration: false,
             shell_prompt_active: false,
+            shell_owns_prompt: false,
             display_offset: 0,
             active_prompt_follow: false,
             columns: 0,

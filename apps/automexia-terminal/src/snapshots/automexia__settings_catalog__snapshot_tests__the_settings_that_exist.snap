@@ -50,6 +50,7 @@ configuration.title [Window, Core, ConfigOnly] text { max_bytes: 2048, allow_emp
 configuration.margin [Window, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
 configuration.panel [Window, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
 profiles.open [Profiles, Core, NewSession] action default=action (available)
+general.keep_shell_prompt [Shell, Core, NewSession] boolean default=false (available)
 general.inherit_directory [Shell, Core, NewSession] boolean default=true (available)
 general.editor_split [Shell, Core, Immediate] boolean default=true (available)
 configuration.wsl [Shell, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
