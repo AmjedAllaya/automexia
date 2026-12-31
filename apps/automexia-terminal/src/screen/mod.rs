@@ -22,6 +22,7 @@ mod ime;
 mod link_hover;
 mod paste_preview;
 mod picture_paste;
+mod search_keys;
 mod settings;
 pub(crate) mod suggestions;
 mod tab_list;
@@ -51,7 +52,7 @@ use crate::layout::ContextDimension;
 use crate::mouse::{calculate_mouse_position, Mouse};
 use crate::renderer::island::{self, ChromeAction, LocalTabAction, TabStripLayout};
 use crate::renderer::search::{
-    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind,
+    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind, SearchToggle,
 };
 use crate::renderer::session_footer;
 use crate::renderer::tab_sidebar;
@@ -137,46 +138,6 @@ fn transition_active_search_scope(
     state.focused_match = None;
     state.display_offset_delta = 0;
     ActiveSearchScopeTransition::Switched(requested_scope)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SearchControlAction {
-    FocusQuery,
-    FocusScope,
-    SelectPreviousScope,
-    SelectNextScope,
-    KeepScope,
-}
-
-fn search_scope_key_action(
-    focus: SearchFocusTarget,
-    key: &Key,
-    mods: ModifiersState,
-) -> Option<SearchControlAction> {
-    if matches!(key, Key::Named(NamedKey::Tab))
-        && (mods.is_empty() || mods == ModifiersState::SHIFT)
-    {
-        return Some(match focus {
-            SearchFocusTarget::Query => SearchControlAction::FocusScope,
-            SearchFocusTarget::Scope => SearchControlAction::FocusQuery,
-        });
-    }
-    if focus != SearchFocusTarget::Scope || !mods.is_empty() {
-        return None;
-    }
-
-    match key {
-        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
-            Some(SearchControlAction::SelectPreviousScope)
-        }
-        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
-            Some(SearchControlAction::SelectNextScope)
-        }
-        Key::Named(NamedKey::Space | NamedKey::Enter) => {
-            Some(SearchControlAction::KeepScope)
-        }
-        _ => None,
-    }
 }
 
 fn adjacent_preview_index(len: usize, current: Option<usize>, direction: isize) -> usize {
@@ -4485,6 +4446,10 @@ impl Screen<'_> {
                             SearchFocusTarget::Query,
                         );
                     }
+                    SearchOverlayAction::Toggle(toggle) => {
+                        self.renderer.search.refocus_query();
+                        self.toggle_search_option(toggle);
+                    }
                     SearchOverlayAction::Next => {
                         self.advance_search_origin(self.search_state.direction);
                     }
@@ -5694,49 +5659,9 @@ impl Screen<'_> {
             self.update_search();
         }
 
-        match focus {
-            SearchFocusTarget::Query => self.renderer.search.refocus_query(),
-            SearchFocusTarget::Scope => self.renderer.search.focus_scope(),
-        }
+        self.renderer.search.focus(focus);
         self.sync_search_overlay();
         self.mark_dirty();
-    }
-
-    fn handle_search_control_key(
-        &mut self,
-        key: &rio_window::event::KeyEvent,
-        mods: ModifiersState,
-    ) -> bool {
-        if !self.search_active() {
-            return false;
-        }
-        let Some(action) = search_scope_key_action(
-            self.renderer.search.focus_target(),
-            &key.logical_key,
-            mods,
-        ) else {
-            return false;
-        };
-
-        match action {
-            SearchControlAction::FocusQuery => self.renderer.search.refocus_query(),
-            SearchControlAction::FocusScope => self.renderer.search.focus_scope(),
-            SearchControlAction::SelectPreviousScope
-            | SearchControlAction::SelectNextScope => {
-                let next = match self.search_scope.kind() {
-                    SearchScopeKind::Pane => SearchScopeKind::Workspace,
-                    SearchScopeKind::Workspace => SearchScopeKind::Pane,
-                };
-                self.renderer.search.focus_scope();
-                self.switch_active_search_scope(
-                    self.search_scope_for_kind(next),
-                    SearchFocusTarget::Scope,
-                );
-            }
-            SearchControlAction::KeepScope => {}
-        }
-        self.mark_dirty();
-        true
     }
 
     fn sync_search_overlay(&mut self) {
@@ -5747,7 +5672,9 @@ impl Screen<'_> {
             .cloned();
         self.renderer
             .set_active_search(query, self.search_scope, self.search_results);
+        self.renderer.search.set_options(self.search_state.options);
     }
+
     #[inline]
     fn confirm_search(&mut self, clipboard: &mut Clipboard) {
         // Just cancel search when not in vi mode.
@@ -5854,7 +5781,8 @@ impl Screen<'_> {
             return;
         }
 
-        self.search_state.dfas = RegexSearch::new(regex).ok();
+        self.search_state.dfas =
+            RegexSearch::with_options(regex, self.search_state.options).ok();
         if self.search_state.dfas.is_none() {
             self.search_state.focused_match = None;
             self.search_results = SearchResultSummary::InvalidPattern;
@@ -7229,6 +7157,13 @@ impl Screen<'_> {
                     .map(|snapshot| match snapshot.focus {
                         SearchFocusTarget::Query => "query",
                         SearchFocusTarget::Scope => "scope",
+                        SearchFocusTarget::Toggle(SearchToggle::MatchCase) => {
+                            "match-case"
+                        }
+                        SearchFocusTarget::Toggle(SearchToggle::WholeWord) => {
+                            "whole-word"
+                        }
+                        SearchFocusTarget::Toggle(SearchToggle::Regex) => "regex",
                     });
             let search_result_status = search_accessibility
                 .as_ref()
@@ -9323,41 +9258,6 @@ mod tests {
         );
         assert_eq!(state.regex().map(String::as_str), Some("needle"));
         assert!(state.focused_match.is_some());
-    }
-
-    #[test]
-    fn scope_focus_keys_are_consumed_before_pty_input() {
-        for key in [
-            NamedKey::ArrowLeft,
-            NamedKey::ArrowRight,
-            NamedKey::ArrowUp,
-            NamedKey::ArrowDown,
-            NamedKey::Space,
-            NamedKey::Enter,
-        ] {
-            assert!(search_scope_key_action(
-                SearchFocusTarget::Scope,
-                &Key::Named(key),
-                ModifiersState::empty(),
-            )
-            .is_some());
-        }
-        assert_eq!(
-            search_scope_key_action(
-                SearchFocusTarget::Query,
-                &Key::Named(NamedKey::Tab),
-                ModifiersState::empty(),
-            ),
-            Some(SearchControlAction::FocusScope)
-        );
-        assert_eq!(
-            search_scope_key_action(
-                SearchFocusTarget::Scope,
-                &Key::Named(NamedKey::Tab),
-                ModifiersState::SHIFT,
-            ),
-            Some(SearchControlAction::FocusQuery)
-        );
     }
 
     #[test]

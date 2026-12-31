@@ -108,6 +108,12 @@ Unicode, and very long patterns. Continue output while search is active.
 Expected result: result counts and navigation match the chosen scope, stale
 results are rejected, and dismissing search restores focus.
 
+Turn `Aa`, `ab` and `.*` on and off by pointer, by `Tab` and `Space`, and with
+their Alt shortcuts (Cmd+Option on macOS).
+
+Expected result: the highlights and count change at once, text such as `a.b` or
+`(x` is found as typed with `.*` off, and no key reaches the shell.
+
 ### INPUT-02 — keyboard and pointer selection
 
 Select forward and backward across wrapped lines, wide glyphs, and scrollback.
