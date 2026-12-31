@@ -275,12 +275,12 @@ fn unix(host: &Host<'_>) -> Vec<NamedProfile> {
     } else {
         &[]
     };
+    // Comments and relative entries are not absolute paths.
     let listed: Vec<&Path> = host
         .shells_file
         .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with('/'))
-        .map(Path::new)
+        .map(|line| Path::new(line.trim()))
+        .filter(|path| path.is_absolute())
         .collect();
     UNIX_SHELLS
         .into_iter()
