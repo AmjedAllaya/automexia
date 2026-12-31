@@ -650,7 +650,7 @@ fn menu_back_waits_for_ime_composition_and_resets_on_reopen() {
     let mut palette = CommandPalette::new();
     palette.set_enabled(true);
     palette.category = Some(Category::Customizations);
-    palette.set_composing(true);
+    palette.set_composing("にほ");
     assert!(press(
         &mut palette,
         NamedKey::ArrowLeft,
@@ -662,17 +662,33 @@ fn menu_back_waits_for_ime_composition_and_resets_on_reopen() {
         ModifiersState::empty()
     ));
     assert_eq!(palette.category, Some(Category::Customizations));
-    palette.set_composing(false);
+    palette.set_composing("");
     assert!(press(
         &mut palette,
         NamedKey::ArrowLeft,
         ModifiersState::ALT
     ));
     assert_eq!(palette.category, None);
-    palette.set_composing(true);
+    palette.set_composing("にほ");
     palette.set_enabled(false);
     palette.set_enabled(true);
     assert!(!palette.is_composing());
+}
+
+#[test]
+fn composing_text_follows_the_query_until_it_is_committed() {
+    let mut palette = CommandPalette::new();
+    palette.set_enabled(true);
+    palette.set_query("ta".to_string());
+    palette.set_composing("に\u{7}ほ");
+    assert_eq!(palette.input_line(), "taにほ");
+    assert_eq!(palette.action_query_prefix(), "ta");
+    palette.set_composing("");
+    assert_eq!(palette.input_line(), "ta");
+    // Bounded like the query, on a character boundary.
+    palette.set_composing(&"あ".repeat(MAX_PALETTE_QUERY_BYTES));
+    assert!(palette.input_line().len() <= 2 + MAX_PALETTE_QUERY_BYTES);
+    assert!(palette.input_line().ends_with('あ'));
 }
 
 #[test]

@@ -513,13 +513,17 @@ jobs:
         with:
           version: v0.16.0
 
+      - name: Fetch and verify the pinned reference images
+        run: |
+          python tools/ci/visual_store.py fetch
+
       - name: Enforce reviewed Linux visual baseline
         run: |
           # The comparator decodes and diffs over a thousand image pairs, so it is
           # built optimized; its decisions are integer pixel comparisons and do
           # not depend on the optimization level.
           CARGO_PROFILE_DEV_OPT_LEVEL=2 cargo build -p xtask --locked
-          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline --jobs "$NEXTEST_TEST_THREADS"
+          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images artifacts/visual-store/images --require-baseline --jobs "$NEXTEST_TEST_THREADS"
 
       - name: Report compiler cache statistics
         if: ${{ always() && steps.sccache.outcome == 'success' }}
@@ -709,6 +713,25 @@ jobs:
         run: |
           cargo test -p teletypewriter --lib --locked -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw 'native Windows PTY tests failed' }
+
+      # Releases ship the console pinned in packaging/windows/conpty-runtime.json,
+      # which behaves differently from the one built into Windows. Check that
+      # Microsoft signed it, then run the console tests again beside it.
+      - name: Test against the bundled Windows console
+        timeout-minutes: 45
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          . ./tools/ci/windows_conpty_trust.ps1
+          foreach ($architecture in 'x64', 'arm64') {
+            $root = Join-Path $env:RUNNER_TEMP "conpty-$architecture"
+            python tools/ci/windows_conpty_runtime.py prepare --architecture $architecture --destination $root
+            if ($LASTEXITCODE -ne 0) { throw 'bundled console preparation failed' }
+            $null = Assert-ConPtyRuntime -Root $root -Architecture $architecture
+          }
+          python tools/ci/windows_conpty_tests.py "--since=$env:BASE_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'tests beside the bundled console failed' }
 
       # Updates the previous published release to the newest with this system's
       # own package and unpacking, when the updater changed.

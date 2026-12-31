@@ -46,6 +46,23 @@ impl Screen<'_> {
         self.mark_dirty();
     }
 
+    /// Composition while the search bar has the keyboard. The bar shows the
+    /// composing text and takes the result.
+    pub(crate) fn search_ime(&mut self, event: Ime) {
+        match event {
+            Ime::Preedit(text, _) => self.renderer.search.set_composing(&text),
+            Ime::Commit(text) => {
+                self.renderer.search.set_composing("");
+                self.paste(&text, false);
+            }
+            Ime::Enabled | Ime::Disabled => {
+                self.renderer.search.set_composing("");
+                self.terminal_ime(event);
+            }
+        }
+        self.mark_dirty();
+    }
+
     pub(crate) fn terminal_ime(&mut self, event: Ime) {
         let route = self.context_manager.current_route();
         if self

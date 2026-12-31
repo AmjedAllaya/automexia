@@ -76,6 +76,7 @@ impl Category {
             | SelectPaneRight
             | SelectPaneUp
             | SelectPaneDown
+            | JumpToWaitingPane
             | CloseCurrentSplitOrTab => Self::Panes,
             LastCommandActions
             | ScrollToPreviousCommand

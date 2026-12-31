@@ -72,12 +72,23 @@ pub fn quoted(path: &str, destination: &Destination) -> String {
     }
 }
 
+/// Single quotes keep everything literal except a quote and, in fish, a
+/// backslash. Both are written outside them, so the word reads the same in sh,
+/// bash, zsh and fish, and its quotes stay balanced for any other shell.
 fn posix(path: &str) -> String {
     if plain(path, "/._-:+@,=") {
-        path.to_owned()
-    } else {
-        format!("'{}'", path.replace('\'', "'\\''"))
+        return path.to_owned();
     }
+    let mut word = String::from("'");
+    for ch in path.chars() {
+        match ch {
+            '\'' => word.push_str(r#"'"'"'"#),
+            '\\' => word.push_str(r"'\\'"),
+            _ => word.push(ch),
+        }
+    }
+    word.push('\'');
+    word
 }
 
 #[cfg(test)]
@@ -108,7 +119,7 @@ mod tests {
     fn spaces_and_shell_characters_are_quoted_for_each_shell() {
         assert_eq!(
             quoted("/tmp/a b/it's $x.png", &Destination::Posix),
-            r"'/tmp/a b/it'\''s $x.png'"
+            r#"'/tmp/a b/it'"'"'s $x.png'"#
         );
         assert_eq!(
             quoted(r"C:\Users\Jo O'Brien\p.png", &Destination::PowerShell),
@@ -126,6 +137,37 @@ mod tests {
             quoted(r"C:\Users\Jo Doe\p.png", &Destination::WindowsPosix),
             "'C:/Users/Jo Doe/p.png'"
         );
+    }
+
+    #[test]
+    fn a_backslash_never_sits_inside_quotes() {
+        // Fish reads `\'` inside quotes as a quote, so `'a\'` would not end.
+        assert_eq!(quoted(r"/tmp/a\b", &Destination::Posix), r"'/tmp/a'\\'b'");
+        assert_eq!(quoted(r"/tmp/a\", &Destination::Posix), r"'/tmp/a'\\''");
+    }
+
+    /// The shells themselves are the judge of what a word means.
+    #[cfg(unix)]
+    #[test]
+    fn installed_shells_read_the_word_back_as_the_path() {
+        let path = concat!(
+            "/tmp/a b/it's; true #$(x) `y` & | < > ( ) * ? [1] {2} ! \"q\" ",
+            r"x\';true;' y\\z \",
+        );
+        let word = quoted(path, &Destination::Posix);
+        let mut asked = 0;
+        for shell in ["sh", "bash", "dash", "zsh", "fish"] {
+            let Ok(output) = std::process::Command::new(shell)
+                .args(["-c", &format!("printf %s {word}")])
+                .output()
+            else {
+                continue;
+            };
+            assert!(output.status.success(), "{shell}");
+            assert_eq!(String::from_utf8_lossy(&output.stdout), path, "{shell}");
+            asked += 1;
+        }
+        assert!(asked > 0);
     }
 
     #[test]

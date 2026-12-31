@@ -487,8 +487,15 @@ pub enum RioEvent {
     /// Progress bar report from OSC 9;4 sequence
     ProgressReport(ProgressReport),
 
-    /// Terminal bell ring.
-    Bell,
+    /// Terminal bell ring from the pane with this route.
+    Bell(usize),
+
+    /// A shell-integrated command that ran for at least a second ended.
+    CommandFinished {
+        route_id: usize,
+        elapsed_ms: u64,
+        exit_code: Option<i32>,
+    },
 
     /// What the pane of `route_id` shows for OSC 7501 may have changed. Read
     /// it with `Crosswords::take_program_status`, which arms the next event.
@@ -598,7 +605,12 @@ impl Debug for RioEvent {
                 write!(f, "GlyphProtocolQuery route {route_id} cp {cp:#x}")
             }
             RioEvent::Scroll(scroll) => write!(f, "Scroll {scroll:?}"),
-            RioEvent::Bell => write!(f, "Bell"),
+            RioEvent::Bell(route_id) => write!(f, "Bell {route_id}"),
+            RioEvent::CommandFinished {
+                route_id,
+                elapsed_ms,
+                exit_code,
+            } => write!(f, "CommandFinished {route_id} {elapsed_ms} {exit_code:?}"),
             RioEvent::ProgramStatus(route_id) => {
                 write!(f, "ProgramStatus(route={route_id})")
             }

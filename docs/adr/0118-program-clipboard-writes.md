@@ -15,7 +15,8 @@ selective erase, which is not implemented.
 `program-clipboard-write`, also offered in Settings > Terminal & Output, lets
 programs replace the clipboard. It is off by default.
 
-- **Write only.** A query is never answered, whatever the setting says.
+- **Write only.** A query gets an empty reply, whatever the setting says. The
+  clipboard is never read for it.
 - **The pane in use.** A request is applied only when it comes from the active
   pane of the focused window. Others are dropped, not queued.
 - **No clearing.** Empty, undecodable and non-text requests are ignored.
@@ -41,8 +42,11 @@ replace the clipboard. That is the accepted cost, and the reason for the default
   host or a printed file would change the clipboard without the user knowing.
 - **Ask on every request.** Rejected: a dialog for each yank in an editor is
   dismissed by habit, and it would interrupt the program.
-- **Answer queries with an empty string.** Rejected: it turns output into
-  terminal input, and a program would read it as an empty clipboard.
+- **Leave queries unanswered.** The first version did. A program then waits for
+  a reply that never comes. The empty reply holds only fixed bytes and a target
+  from a fixed set, like other terminal reports. A program may read it as an
+  empty clipboard, which is accepted: it gets the same nothing as before,
+  without the wait.
 
 ## Compatibility
 
