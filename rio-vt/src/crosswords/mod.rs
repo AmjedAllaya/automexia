@@ -6870,8 +6870,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 let cursor = self.grid.cursor.pos;
                 self.prepare_text_destination_row();
 
-                // If clearing more than one line.
-                if cursor.row > 1 {
+                // Fully clear every row above the cursor's.
+                if cursor.row > 0 {
                     // Fully clear all lines before the current line.
                     self.grid.reset_region(..cursor.row);
                 }
@@ -8802,6 +8802,8 @@ mod cursor_style_tests;
 mod damage_burst_tests;
 #[cfg(test)]
 mod delete_chars_tests;
+#[cfg(test)]
+mod erase_above_tests;
 #[cfg(test)]
 mod kitty_upload_tests;
 #[cfg(test)]
