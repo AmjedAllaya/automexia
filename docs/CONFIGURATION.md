@@ -162,6 +162,7 @@ blinking = false
 | `paste-images` | bool / `true` | When the clipboard holds a picture and no text, save it on this computer and paste its path. See [pasting a screenshot](user-guide/files-and-images.md#paste-a-screenshot-into-a-program-or-agent). |
 | `right-click-menu` | bool / `true` | Right-click opens the [terminal menu](user-guide/shortcuts.md#terminal-menu). Off, it copies the selection or pastes. |
 | `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |
+| `keep-shell-prompt` | bool / `false` | Show your shell's own prompt instead of Automexia's in Bash, Zsh, PowerShell and Command Prompt. Applies to new sessions. See [Keeping your own prompt](user-guide/commands-and-shell.md#keeping-your-own-prompt). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |

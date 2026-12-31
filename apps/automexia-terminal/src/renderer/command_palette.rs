@@ -2437,7 +2437,8 @@ pub(crate) struct MenuParent {
 
 pub struct CommandPalette {
     enabled: bool,
-    composing: bool,
+    /// Text the input method is still composing, shown after the query.
+    composing: String,
     menu_parent: Option<MenuParent>,
     pub query: String,
     query_selected: bool,
@@ -2474,7 +2475,7 @@ impl Default for CommandPalette {
     fn default() -> Self {
         Self {
             enabled: false,
-            composing: false,
+            composing: String::new(),
             menu_parent: None,
             query: String::new(),
             query_selected: false,
@@ -2656,7 +2657,7 @@ impl CommandPalette {
             self.menu_parent = None;
         }
         self.enabled = enabled;
-        self.composing = false;
+        self.composing.clear();
         self.shortcut_editor = None;
         self.shortcut_change = None;
         self.shortcut_click = None;
@@ -2678,12 +2679,21 @@ impl CommandPalette {
         }
     }
 
-    pub(crate) fn set_composing(&mut self, composing: bool) {
-        self.composing = composing;
+    pub(crate) fn set_composing(&mut self, text: &str) {
+        self.composing = crate::ime::field_composition(text, MAX_PALETTE_QUERY_BYTES);
     }
 
     pub(crate) fn is_composing(&self) -> bool {
-        self.composing
+        !self.composing.is_empty()
+    }
+
+    /// What the input row shows: the typed text, then the text being composed.
+    fn input_line(&self) -> std::borrow::Cow<'_, str> {
+        if self.composing.is_empty() {
+            std::borrow::Cow::Borrowed(&self.query)
+        } else {
+            std::borrow::Cow::Owned(self.action_query_prefix() + self.composing.as_str())
+        }
     }
 
     /// Keep one command-menu origin, never a toggle between the last two pages.
@@ -3449,7 +3459,7 @@ impl CommandPalette {
                 && !self.is_action_text()
                 && !self.is_action_placeholder(),
         ) {
-            if self.composing {
+            if self.is_composing() {
                 return true;
             }
             if self.is_action_search()
@@ -4282,10 +4292,11 @@ impl CommandPalette {
             - ESC_BADGE_WIDTH
             - 18.0)
             .max(0.0);
-        let titled = self.is_titled_page() && self.query.is_empty();
-        let text_color = if self.action_query_selected() {
+        let input_line = self.input_line();
+        let titled = self.is_titled_page() && input_line.is_empty();
+        let text_color = if self.action_query_selected() && !self.is_composing() {
             theme.accent
-        } else if self.query.is_empty() && !titled {
+        } else if input_line.is_empty() && !titled {
             theme.muted_text
         } else {
             theme.text
@@ -4298,26 +4309,38 @@ impl CommandPalette {
             color: color_u8(text_color),
             ..DrawOpts::default()
         };
-        let display_text = if self.query.is_empty() {
+        let display_text = if input_line.is_empty() {
             elide_end(sugarloaf, placeholder, input_text_width, &input_opts)
         } else {
-            elide_start(
-                sugarloaf,
-                self.query.as_str(),
-                input_text_width,
-                &input_opts,
-            )
+            elide_start(sugarloaf, &input_line, input_text_width, &input_opts)
         };
         let input_rendered_width =
             sugarloaf
                 .text_mut()
                 .draw(text_x, text_y, &display_text, &input_opts);
+        if self.is_composing() {
+            // The underline marks text that is not yet typed.
+            let width = sugarloaf
+                .text_mut()
+                .measure(&self.composing, &input_opts)
+                .min(input_rendered_width);
+            sugarloaf.rect(
+                None,
+                text_x + input_rendered_width - width,
+                text_y + INPUT_FONT_SIZE + 2.0,
+                width,
+                1.0,
+                theme.accent,
+                DEPTH_ELEMENT,
+                ORDER,
+            );
+        }
 
         let elapsed_ms = self.caret_blink_start.elapsed().as_millis();
         let caret_visible = (elapsed_ms / CARET_BLINK_MS).is_multiple_of(2);
 
         if caret_visible && !titled {
-            let text_width = if self.query.is_empty() {
+            let text_width = if input_line.is_empty() {
                 0.0
             } else {
                 input_rendered_width

@@ -1228,6 +1228,7 @@ impl Screen<'_> {
             keyboard: config.keyboard.clone(),
             scrollback_history_limit: config.scrollback_history_limit,
             program_clipboard_write: config.program_clipboard_write,
+            keep_shell_prompt: config.keep_shell_prompt,
         };
         crate::automexia::builtins::agent_workspace::publish_settings(config);
 

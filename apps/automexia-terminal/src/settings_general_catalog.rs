@@ -49,6 +49,7 @@ definitions! {
     pause_unfocused, "renderer.disable-unfocused-render", Advanced, Immediate, "Pause rendering when unfocused", "Reduce background drawing; terminal processes keep running.";
     pause_occluded, "renderer.disable-occluded-render", Advanced, Immediate, "Pause rendering when obscured", "Skip drawing while the operating system reports the window is hidden.";
     cpu_renderer, "renderer.use-cpu", Advanced, Restart, "CPU rendering", "Choose the CPU renderer after restarting; protocol support depends on the backend.";
+    keep_shell_prompt, "keep-shell-prompt", Shell, NewSession, "Keep my shell's prompt", "Show your own prompt, such as Starship or Oh My Posh, instead of Automexia's. Command marks still work.";
     inherit_directory, "navigation.current-working-directory", Shell, NewSession, "Inherit working directory", "New terminals may inherit the active terminal directory.";
     hide_single_tab, "navigation.hide-if-single", Window, Immediate, "Hide a single tab", "Hide a single tab when native window decorations provide the window controls.";
     editor_split, "navigation.open-config-with-split", Shell, Immediate, "Open configuration in a split", "Choose a split when opening the configuration editor.";
@@ -268,7 +269,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 30);
+        assert_eq!(catalog.entries().len(), 31);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");

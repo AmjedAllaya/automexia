@@ -405,6 +405,8 @@ pub struct ContextManagerConfig {
     pub scrollback_history_limit: usize,
     /// Whether panes let programs replace the clipboard with OSC 52.
     pub program_clipboard_write: bool,
+    /// Whether new sessions keep the person's own shell prompt.
+    pub keep_shell_prompt: bool,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -905,6 +907,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             )
         };
 
+        crate::automexia::shell_integration::apply_prompt_preference(
+            &mut launch_environment,
+            config.keep_shell_prompt,
+            std::env::var_os(crate::automexia::shell_integration::KEEP_PROMPT_ENV)
+                .is_some(),
+        );
+
         // Let any extension that offers a pane environment add its variables,
         // for example so an agent started here can find the agent workspace.
         // The host validates what it is offered; this reads memory only.
@@ -992,6 +1001,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         terminal.set_program_clipboard_write(config.program_clipboard_write);
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
+        }
+        // Installing WSL reports its own progress; a distribution that has to
+        // boot first leaves the pane empty.
+        if launch_descriptor.is_wsl() && !launch_descriptor.is_wsl_setup_install() {
+            terminal.expect_wsl_start();
         }
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
@@ -2343,6 +2357,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        self.config.keep_shell_prompt = config.keep_shell_prompt;
         if self.config.program_clipboard_write != config.program_clipboard_write {
             self.config.program_clipboard_write = config.program_clipboard_write;
             // Every live terminal, including hidden local tabs and closed tabs
@@ -3030,6 +3045,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
             program_clipboard_write: config.program_clipboard_write,
+            keep_shell_prompt: config.keep_shell_prompt,
         };
 
         let current = self.current();
