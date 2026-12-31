@@ -102,6 +102,13 @@ folder to remove what was already saved.
 On Linux under Wayland, install `wl-clipboard` if pasting a picture does
 nothing. Without it Automexia can only read the X11 clipboard.
 
+## Drop a file on a pane
+
+Dropping a file on the window inserts its path into the current pane, quoted for
+the shell there, followed by a space. It does not press Enter. In a WSL pane the
+path is the one under `/mnt`. A name that holds a line break or another control
+character is not inserted.
+
 ## Three ways to work with images
 
 | Approach | Use it when | Who controls display? |

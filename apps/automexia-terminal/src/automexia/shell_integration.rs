@@ -14,13 +14,31 @@ pub const POWERSHELL_MODULE_ENV: &str = "AUTOMEXIA_POWERSHELL_MODULE_ROOT";
 #[cfg(windows)]
 pub const POWERSHELL_DEFAULT_PATH_ENV: &str = "AUTOMEXIA_POWERSHELL_DEFAULT_MODULE_PATH";
 const CLI_ENV: &str = "AUTOMEXIA_CLI";
+/// Read by the shell integration scripts: `1` keeps the person's own prompt.
+pub const KEEP_PROMPT_ENV: &str = "AUTOMEXIA_KEEP_PROMPT";
+
+/// Tell a new session's shell integration whether to keep the person's own
+/// prompt. The default adds nothing, unless an outer session already set the
+/// variable and this one has to turn it off.
+pub fn apply_prompt_preference(
+    environment: &mut Vec<(String, String)>,
+    keep: bool,
+    inherited: bool,
+) {
+    if keep || inherited {
+        environment.retain(|(name, _)| !name.eq_ignore_ascii_case(KEEP_PROMPT_ENV));
+        let value = if keep { "1" } else { "0" };
+        environment.push((KEEP_PROMPT_ENV.to_owned(), value.to_owned()));
+    }
+}
 
 fn session_wslenv(existing: &str) -> String {
-    const OWNED: [&str; 4] = [
+    const OWNED: [&str; 5] = [
         "AUTOMEXIA_CLI/up",
         "TERM_PROGRAM/u",
         "AUTOMEXIA_SHELL_INTEGRATION/u",
         "COLORTERM/u",
+        "AUTOMEXIA_KEEP_PROMPT/u",
     ];
     let mut entries: Vec<_> = existing
         .split(':')
@@ -420,10 +438,33 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn a_kept_prompt_is_announced_only_when_it_changes_something() {
+        let apply = |environment: &[(&str, &str)], keep, inherited| {
+            let mut environment: Vec<(String, String)> = environment
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            apply_prompt_preference(&mut environment, keep, inherited);
+            environment
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+        };
+        assert!(apply(&[], false, false).is_empty());
+        assert_eq!(apply(&[], true, false), ["AUTOMEXIA_KEEP_PROMPT=1"]);
+        // A window opened from a session that kept its prompt.
+        assert_eq!(apply(&[], false, true), ["AUTOMEXIA_KEEP_PROMPT=0"]);
+        assert_eq!(
+            apply(&[("automexia_keep_prompt", "0"), ("A", "b")], true, true),
+            ["A=b", "AUTOMEXIA_KEEP_PROMPT=1"]
+        );
+    }
+
+    #[test]
     fn google_command_wslenv_path_translation_is_unique_and_one_way() {
         assert_eq!(
             session_wslenv("KEEP/u:AUTOMEXIA_CLI/l:OTHER/p:AUTOMEXIA_CLI"),
-            "KEEP/u:OTHER/p:AUTOMEXIA_CLI/up:TERM_PROGRAM/u:AUTOMEXIA_SHELL_INTEGRATION/u:COLORTERM/u"
+            "KEEP/u:OTHER/p:AUTOMEXIA_CLI/up:TERM_PROGRAM/u:AUTOMEXIA_SHELL_INTEGRATION/u:COLORTERM/u:AUTOMEXIA_KEEP_PROMPT/u"
         );
         assert_eq!(session_wslenv(&session_wslenv("")), session_wslenv(""));
         assert!(cmd_alias_safe("bin/Automexia Terminal/automexia.exe"));
@@ -445,7 +486,7 @@ mod tests {
         );
         assert_eq!(
             value,
-            "KEEP/up:AUTOMEXIA_CLI/up:TERM_PROGRAM/u:AUTOMEXIA_SHELL_INTEGRATION/u:COLORTERM/u"
+            "KEEP/up:AUTOMEXIA_CLI/up:TERM_PROGRAM/u:AUTOMEXIA_SHELL_INTEGRATION/u:COLORTERM/u:AUTOMEXIA_KEEP_PROMPT/u"
         );
     }
 

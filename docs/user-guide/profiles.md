@@ -3,9 +3,27 @@
 Open the command palette with Ctrl/Cmd+Shift+P and choose **New Terminal with
 Profile**, or open
 **Settings → Profiles**. Choose a profile, then **Open in new tab** or **Open in
-new window**. Default, Work and Personal start from your configuration; Windows
-also offers WSL. The SSH starter uses your system OpenSSH client: edit its
-arguments to name your SSH configuration alias before connecting.
+new window**. Default, Work and Personal start from your configuration. The SSH
+starter uses your system OpenSSH client: edit its arguments to name your SSH
+configuration alias before connecting.
+
+## Shells found on this computer
+
+The list also holds what is installed, ready to open:
+
+- On Windows: PowerShell 7, Windows PowerShell, Command Prompt, Git Bash,
+  Nushell, and one profile for each WSL distribution, which starts in its home
+  folder. The distributions that Docker Desktop and Rancher Desktop use for
+  themselves are left out. Without a distribution, one general WSL starter is
+  listed instead.
+- On Linux and macOS: Bash, Zsh, Fish, Nushell, PowerShell, Elvish and Xonsh,
+  taken from `PATH` and `/etc/shells`. Only absolute paths listed in that file
+  are used. On macOS, Bash, Zsh and Fish start as login shells.
+
+Automexia looks again each time you open the list. It only reads file names,
+`/etc/shells` and, on Windows, the registry: nothing is started and nothing is
+saved. To change one of these profiles, choose **Edit profile** and save. Your
+copy takes its place until you delete it.
 
 Choose **New profile** or **Edit profile** to customize the executable, individual
 arguments, operating system, working directory, theme, tab icon and tab color.

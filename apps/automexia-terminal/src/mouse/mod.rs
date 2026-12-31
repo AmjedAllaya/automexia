@@ -51,6 +51,10 @@ pub struct Mouse {
     /// preview. The matching release is consumed as well, so a child
     /// application never receives a split mouse-event pair.
     pub image_preview_click_latched: bool,
+    /// True while a left press that started or extended a selection is held.
+    /// Its release copies the selection and is never reported to a program,
+    /// which did not get the press either.
+    pub selection_gesture: bool,
     /// Host-owned secondary presses must not leak a release after modifiers
     /// or terminal mouse mode change. Right and middle can be held together.
     pub(crate) clipboard_press_latches: [bool; 2],
@@ -78,6 +82,7 @@ impl Default for Mouse {
             last_cell: None,
             hint_click_latched: None,
             image_preview_click_latched: false,
+            selection_gesture: false,
             clipboard_press_latches: [false; 2],
             palette_press_latched: false,
         }
@@ -95,6 +100,7 @@ impl Mouse {
         self.left_button_state = ElementState::Released;
         self.hint_click_latched = None;
         self.image_preview_click_latched = false;
+        self.selection_gesture = false;
     }
 
     pub fn palette_consumes_button(
@@ -276,6 +282,16 @@ pub mod test {
             !mouse.take_clipboard_release(MouseButton::Right),
             "reported press retains its release"
         );
+    }
+
+    #[test]
+    fn an_overlay_takes_over_a_selection_without_copying_it_later() {
+        let mut mouse = Mouse {
+            selection_gesture: true,
+            ..Default::default()
+        };
+        mouse.capture_left_for_overlay();
+        assert!(!mouse.selection_gesture);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use crate::context::Context;
+use rio_backend::crosswords::limit_title;
 use std::path::Path;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -102,6 +103,16 @@ fn shorten_path(absolute: &str) -> String {
 
 #[inline]
 pub fn update_title<T: rio_backend::event::EventListener>(
+    template: &str,
+    context: &Context<T>,
+) -> String {
+    let mut title = fill_title_template(template, context);
+    // A template can repeat the title, and a reported folder can be long too.
+    limit_title(&mut title);
+    title
+}
+
+fn fill_title_template<T: rio_backend::event::EventListener>(
     template: &str,
     context: &Context<T>,
 ) -> String {
@@ -209,6 +220,7 @@ pub mod test {
     use crate::context::ContextDimension;
     use crate::context::ContextManager;
     use rio_backend::config::layout::Margin;
+    use rio_backend::crosswords::TITLE_MAX_CHARS;
     use rio_backend::event::VoidListener;
     use rio_backend::event::WindowId;
     use rio_backend::sugarloaf::layout::TextDimensions;
@@ -455,6 +467,13 @@ pub mod test {
         assert_eq!(
             update_title("{{ relative_path || title }}", &context),
             String::from("/rio-sandbox-test-dir"),
+        );
+
+        // What the template builds is cut too, not only the program's title.
+        context.terminal.lock().title = "t".repeat(TITLE_MAX_CHARS);
+        assert_eq!(
+            update_title("{{ title }}{{ title }}", &context),
+            "t".repeat(TITLE_MAX_CHARS)
         );
     }
 
