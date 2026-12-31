@@ -484,8 +484,8 @@ class RecipeAndPeTests(unittest.TestCase):
 
     def test_real_recipe_is_pinned_and_maps_architectures(self):
         recipe = runtime.load_recipe()
-        self.assertEqual(runtime.runtime_version(), "1.24.260710001")
-        self.assertEqual(recipe["package"]["sha256"], "175640566a3b59c4b132070ee96c2c77e5ab7edd2e92732a5eb3610bbf63d90e")
+        self.assertEqual(runtime.runtime_version(), "1.25.261218001")
+        self.assertEqual(recipe["package"]["sha256"], "86e2d70f26646b6d717471d31d3c66651de9c2d96fd3e893a798e1682c9054ed")
         self.assertEqual(runtime.runtime_files("x64"), runtime.runtime_files("x86_64-pc-windows-msvc"))
         self.assertEqual(runtime.runtime_files("arm64"), runtime.runtime_files("aarch64-pc-windows-msvc"))
         with self.assertRaises(runtime.RuntimeError):

@@ -834,6 +834,9 @@ screen/history clears. It covers both Unix reflow and ConPTY viewport policies.
 The opt-in Ctrl+L tests (`cargo test -p rio-vt --test ctrl_l_clear --locked -- --ignored`)
 type only after the shell has drawn its prompt. A WSL distribution that is still starting can
 stay silent longer than the quiet window, and input sent before Bash is ready is only echoed.
+The `Windows compile check` runs the PowerShell and CMD ones, with the PTY and live resize
+tests, beside the bundled console (`tools/ci/windows_conpty_tests.py`), and the table
+transport test too when the pinned console version changes.
 
 `cargo test -p rio-vt --test live_resize --locked` keeps actual shells alive while
 alternating narrow/wide and short/tall sizes. Windows runs PowerShell and CMD;
