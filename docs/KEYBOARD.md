@@ -58,8 +58,8 @@ The configurable action is `CopyTableOutput`; it is also under **Tools** as
 | `Alt+Arrow` | Select the nearest pane geometrically. |
 | `F6` / `Shift+F6` | Cycle to next / previous pane. |
 | `Ctrl+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. See [program and agent status](guide/terminal-experience.md#program-and-agent-status). |
-| `Alt+Shift+Arrow` | Resize the selected split on Windows. |
-| `Ctrl+Alt+Shift+Arrow` | Resize the selected split on Linux/BSD. |
+| `Alt+Shift+Arrow` | Resize the selected split on Windows: its divider moves the way the arrow points. |
+| `Ctrl+Alt+Shift+Arrow` | Resize the selected split on Linux/BSD: its divider moves the way the arrow points. |
 
 On Windows, `Ctrl+PageUp/PageDown` also selects the previous/next window tab
 and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
@@ -176,7 +176,7 @@ adds Enter to an unfinished command.
 | `Cmd+Alt+Arrow` | Select a neighboring pane. |
 | `Cmd+]` / `Cmd+[` | Cycle next / previous pane. |
 | `Cmd+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. |
-| `Ctrl+Cmd+Arrow` | Resize the selected split. |
+| `Ctrl+Cmd+Arrow` | Resize the selected split: its divider moves the way the arrow points. |
 | `Cmd+C` / `Cmd+V` | Copy / paste. `Ctrl+C` remains selection-aware as described above. |
 | `Cmd+A` | Select all. |
 | `Cmd+0`, `Cmd+=` or `Cmd++`, `Cmd+-` | Clear the saved override, increase, or decrease the application-wide font size; the result is restored next launch. |

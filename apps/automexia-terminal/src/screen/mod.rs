@@ -51,8 +51,10 @@ use crate::hints::HintState;
 use crate::layout::ContextDimension;
 use crate::mouse::{calculate_mouse_position, Mouse};
 use crate::renderer::island::{self, ChromeAction, LocalTabAction, TabStripLayout};
+#[cfg(feature = "native-gui-test-hooks")]
+use crate::renderer::search::SearchToggle;
 use crate::renderer::search::{
-    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind, SearchToggle,
+    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind,
 };
 use crate::renderer::session_footer;
 use crate::renderer::tab_sidebar;
