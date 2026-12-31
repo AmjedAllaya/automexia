@@ -50,7 +50,9 @@ native trailing padding cannot create extra logical output rows. Native seam
 partitioning preserves the final real cell, including inter-column blanks, and
 the native cursor reserves its cell at an exact shrink margin. All-blank soft
 wraps retain their spaces when copied; only hard breaks create newlines. Forced wraps,
-cursor distance and text extras remain owned by the grid. Prompt
+cursor distance and text extras remain owned by the grid. A pending wrap at the
+last column ends with a line feed, reverse index, or character or line edit, so
+the next character never wraps from a row the cursor has left. Prompt
 editing does not authorize claiming historical repaint rows. See
 [ADR 0048](adr/0048-native-resize-and-prompt-ownership.md).
 For mixed-axis native resizing, column reflow precedes height reduction so live
