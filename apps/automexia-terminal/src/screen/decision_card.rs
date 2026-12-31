@@ -46,6 +46,7 @@ impl Screen<'_> {
             return false;
         }
         !(self.paste_preview.is_some()
+            || self.renderer.context_menu.is_open()
             || self.renderer.confirm_quit.is_active()
             || self.renderer.assistant.is_active()
             || self.renderer.compatibility_inspector.is_active()
@@ -64,6 +65,16 @@ impl Screen<'_> {
         }
         let top = self.context_manager.get_current_grid_scaled_margin().top;
         self.renderer.decision_layout(&mut self.sugarloaf, top)
+    }
+
+    /// Whether the pointer is over a shown card, which then owns it.
+    pub(super) fn decision_card_covers_pointer(&mut self) -> bool {
+        if self.renderer.decision_cards.is_empty() {
+            return false;
+        }
+        let point = (self.mouse.x as f32, self.mouse.y as f32);
+        self.decision_layout()
+            .is_some_and(|layout| layout.hit(point).is_some())
     }
 
     /// The approvals shortcut: show the card and give it the keyboard.

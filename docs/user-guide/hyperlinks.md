@@ -32,6 +32,25 @@ accidentally paste or activate a covered pane. Normal modifier-click opening is
 unchanged outside keyboard review. Table/image/search surfaces retain their
 own input; this feature does not rewrite terminal cells or selection.
 
+## See where a link goes
+
+A hyperlink can print any text, so Automexia shows its address while the pointer
+rests on it, on one line at the bottom left of the pane (at the top left when the
+pointer is near the bottom). The line also names the click that opens it, or says
+that the address is not opened because it is unsafe.
+
+Addresses that are written out on screen, such as a plain URL or a file path,
+show the same line while you hold the keys that highlight them: **Alt**, or
+**Command** on macOS.
+
+The address is shown as it is. Characters that cannot be seen, or that reorder
+the text around them, appear as percent escapes. An address too long for the
+pane keeps its host; a host that is too long keeps its end, which is the part
+that says who owns it.
+
+To turn this off, set `mouse.enabled = false` on the rule, or `rules = []` under
+`[hints]`, which also turns off mouse and keyboard link opening.
+
 ## What the default rule matches
 
 Outside OSC 8 links, the default rule finds URLs with a known scheme and local

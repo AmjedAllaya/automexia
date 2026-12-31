@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
 
 const HELPER: &str = "windows::conpty::loader_tests::native_loader_helper";
 
@@ -73,6 +74,7 @@ fn native_loader_restricts_discovery_and_releases_every_owned_reference() {
         "create_failure",
         "needs_dependency",
         "dependency",
+        "missing_reparent",
     ];
     let fixtures: Vec<_> = variants
         .iter()
@@ -94,6 +96,8 @@ fn native_loader_restricts_discovery_and_releases_every_owned_reference() {
         ("dependency_path", Some(5)),
         ("malformed", None),
         ("incompatible_image", Some(0)),
+        ("owner_window", Some(0)),
+        ("missing_reparent", Some(7)),
     ];
     let mut failures = Vec::new();
     for (case, fixture) in cases {
@@ -198,6 +202,7 @@ fn assert_inbox_fallback() {
         api.close,
         ClosePseudoConsole as ClosePseudoConsoleFn
     ));
+    assert!(api.reparent.is_none());
     drop(api);
     assert!(!sibling_module_is_loaded());
 }
@@ -233,6 +238,33 @@ fn native_loader_helper() {
             let api = ConptyApi::load_conpty().expect("sibling fixture loads");
             let mut sentinel = 0;
             drop(fixture_conpty(api, &mut sentinel));
+            assert_eq!(sentinel, 0xC105E);
+        }
+        "owner_window" => {
+            let api = ConptyApi::load_conpty().expect("sibling fixture loads");
+            let mut sentinel = 0;
+            let conpty = fixture_conpty(api, &mut sentinel);
+            // A value that names no window is never passed on.
+            conpty.set_owner_window(ptr::null_mut());
+            conpty.set_owner_window(usize::MAX as HWND);
+            // SAFETY: reads the sentinel the fixture writes through its handle.
+            let read = || unsafe { ptr::read_volatile(conpty.handle as *const usize) };
+            assert_eq!(read(), 0);
+            // SAFETY: takes no arguments and returns a borrowed handle.
+            let window = unsafe { GetDesktopWindow() };
+            conpty.set_owner_window(window);
+            assert_eq!(read(), window as usize);
+            drop(conpty);
+            assert_eq!(sentinel, 0xC105E);
+        }
+        "missing_reparent" => {
+            let api = ConptyApi::load_conpty().expect("older fixture still loads");
+            assert!(api.reparent.is_none());
+            let mut sentinel = 0;
+            let conpty = fixture_conpty(api, &mut sentinel);
+            // SAFETY: takes no arguments and returns a borrowed handle.
+            conpty.set_owner_window(unsafe { GetDesktopWindow() });
+            drop(conpty);
             assert_eq!(sentinel, 0xC105E);
         }
         "lifetime" => {

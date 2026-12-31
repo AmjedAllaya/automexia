@@ -7,6 +7,7 @@ pub mod command_results;
 pub mod compatibility_inspector;
 pub mod confirm_quit;
 pub mod connection_hub;
+pub(crate) mod context_menu;
 pub mod custom_cursor;
 pub(crate) mod decision_card;
 pub mod devops_status;
@@ -32,6 +33,7 @@ mod session_metadata_tests;
 mod suggestion_text;
 pub mod suggestions;
 pub(crate) mod tab_menu;
+pub(crate) mod tab_sidebar;
 pub(crate) mod table_style;
 pub(crate) mod text_fit;
 pub(crate) mod timestamps;
@@ -40,6 +42,7 @@ pub(crate) mod ui_theme;
 pub mod utils;
 #[cfg(windows)]
 pub(crate) mod wsl_setup;
+mod wsl_start;
 
 use rio_backend::crosswords::grid::row::{Row, SemanticPrompt};
 use rio_backend::crosswords::grid::Dimensions;
@@ -338,6 +341,21 @@ fn prompt_visual_anchor(rows: &[Row<Square>], semantic_index: usize) -> Option<u
     }
 
     Some(semantic_index)
+}
+
+/// `prompt_visual_anchor`, except around a prompt the person kept. Those rows
+/// are theirs, so only a blank one takes overlays and nothing is searched for
+/// above it.
+#[inline]
+fn anchor_row(
+    rows: &[Row<Square>],
+    semantic_index: usize,
+    own_prompt: bool,
+) -> Option<usize> {
+    if own_prompt {
+        return terminal_row_is_blank(&rows[semantic_index]).then_some(semantic_index);
+    }
+    prompt_visual_anchor(rows, semantic_index)
 }
 
 /// Synchronize a small optional terminal-metadata string without allocating
@@ -724,6 +742,7 @@ fn command_result_anchors(
     grid_width: f32,
     cell_height: f32,
     prompt_anchors: &[crate::automexia::ui::PromptAnchor],
+    own_prompt: bool,
 ) -> Vec<crate::automexia::ui::CommandResultAnchor> {
     let mut anchors = rows
         .iter()
@@ -735,11 +754,12 @@ fn command_result_anchors(
             let result = row.semantic_command_result?;
             let synthetic_index = (row_index..rows.len())
                 .take(MAX_LEGACY_PROMPT_SCAN_ROWS)
+                .filter(|_| !own_prompt)
                 .find_map(|command_index| {
                     synthetic_prompt_visual_anchor(rows, command_index)
                 });
             let visual_index =
-                synthetic_index.or_else(|| prompt_visual_anchor(rows, row_index))?;
+                synthetic_index.or_else(|| anchor_row(rows, row_index, own_prompt))?;
             let anchor = crate::automexia::ui::CommandResultAnchor {
                 generation: row.semantic_prompt_id,
                 key: result.id,
@@ -774,7 +794,7 @@ fn command_result_anchors(
         {
             continue;
         }
-        let Some(visual_index) = prompt_visual_anchor(rows, row_index) else {
+        let Some(visual_index) = anchor_row(rows, row_index, own_prompt) else {
             continue;
         };
         anchors.push(crate::automexia::ui::CommandResultAnchor {
@@ -843,7 +863,8 @@ fn semantic_snapshot(
             if row.semantic_prompt_id.is_none() && !blank {
                 return None;
             }
-            let visual_index = prompt_visual_anchor(&rc.visible_rows, row_index)?;
+            let visual_index =
+                anchor_row(&rc.visible_rows, row_index, rc.shell_owns_prompt)?;
             Some(crate::automexia::ui::PromptAnchor {
                 generation: row.semantic_prompt_id,
                 key: first_absolute_row.saturating_add(row_index as u64),
@@ -855,7 +876,13 @@ fn semantic_snapshot(
         })
         .collect::<Vec<_>>();
 
-    for command_index in 0..rc.visible_rows.len() {
+    // The legacy recovery looks for Automexia's own prompt glyph.
+    let recoverable_rows = if rc.shell_owns_prompt {
+        0
+    } else {
+        rc.visible_rows.len()
+    };
+    for command_index in 0..recoverable_rows {
         let Some(visual_index) =
             synthetic_prompt_visual_anchor(&rc.visible_rows, command_index)
         else {
@@ -924,7 +951,8 @@ fn semantic_snapshot(
                 if prompt_row.semantic_prompt_id.is_none() && !blank {
                     return None;
                 }
-                let visual_index = prompt_visual_anchor(&rc.visible_rows, prompt_index)?;
+                let visual_index =
+                    anchor_row(&rc.visible_rows, prompt_index, rc.shell_owns_prompt)?;
                 Some(crate::automexia::ui::PromptAnchor {
                     generation: prompt_row.semantic_prompt_id,
                     key: first_absolute_row.saturating_add(prompt_index as u64),
@@ -942,9 +970,11 @@ fn semantic_snapshot(
         && !cursor_on_completed_input
         && (rc.display_offset == 0 || rc.active_prompt_follow)
     {
+        // The fallbacks recognise Automexia's own prompt layout.
+        let recovery_row = (!rc.shell_owns_prompt).then_some(cursor_row);
         semantic_live_anchor
             .or_else(|| {
-                let cursor_index = usize::try_from(cursor_row).ok()?;
+                let cursor_index = usize::try_from(recovery_row?).ok()?;
                 let visual_index =
                     synthetic_prompt_visual_anchor(&rc.visible_rows, cursor_index)?;
                 Some(crate::automexia::ui::PromptAnchor {
@@ -960,7 +990,7 @@ fn semantic_snapshot(
             })
             .or_else(|| {
                 let visual_index =
-                    first_paint_prompt_visual_anchor(&rc.visible_rows, cursor_row)?;
+                    first_paint_prompt_visual_anchor(&rc.visible_rows, recovery_row?)?;
                 let row = &rc.visible_rows[visual_index];
                 Some(crate::automexia::ui::PromptAnchor {
                     generation: row.semantic_prompt_id,
@@ -981,6 +1011,7 @@ fn semantic_snapshot(
         grid_width,
         cell_height,
         &historical_anchors,
+        rc.shell_owns_prompt,
     );
 
     // Seeds and imported pane state also pass this check before any variable-
@@ -1122,6 +1153,7 @@ pub struct Renderer {
     pub(crate) decision_cards_covered: bool,
     pub assistant: assistant::AssistantOverlay,
     pub confirm_quit: confirm_quit::ConfirmQuit,
+    pub(crate) context_menu: context_menu::ContextMenu,
     pub scrollbar: scrollbar::Scrollbar,
     pub session_footer: session_footer::SessionFooter,
     pub option_as_alt: String,
@@ -1188,6 +1220,12 @@ impl Renderer {
     pub(crate) fn render_topmost_dialogs(&mut self, sugarloaf: &mut Sugarloaf) {
         let size = sugarloaf.window_size();
         let dimensions = (size.width, size.height, sugarloaf.scale_factor());
+        if self.context_menu.is_open() {
+            self.context_menu.render(
+                sugarloaf,
+                ui_theme::UiTheme::from_colors(&self.named_colors),
+            );
+        }
         if self.assistant.is_active() {
             sugarloaf.replace_modal_layer();
             self.assistant
@@ -1235,6 +1273,7 @@ impl Renderer {
 
         if let Some(island) = island.as_mut() {
             island.update_appearance(config.presentation.interface.header);
+            island.vertical_tabs = config.navigation.vertical_tabs;
         }
         Renderer {
             unfocused_split_opacity: config.navigation.unfocused_split_opacity,
@@ -1288,6 +1327,7 @@ impl Renderer {
             decision_cards_covered: false,
             assistant: assistant::AssistantOverlay::default(),
             confirm_quit: confirm_quit::ConfirmQuit::default(),
+            context_menu: context_menu::ContextMenu::default(),
             scrollbar: scrollbar::Scrollbar::new(config.enable_scroll_bar),
             session_footer: session_footer::SessionFooter::default(),
             is_game_mode_enabled: config.renderer.strategy.is_game(),
@@ -1343,6 +1383,7 @@ impl Renderer {
 
         if let Some(island) = self.island.as_mut() {
             island.update_appearance(config.presentation.interface.header);
+            island.vertical_tabs = config.navigation.vertical_tabs;
         }
         self.unfocused_split_opacity = config.navigation.unfocused_split_opacity;
         self.unfocused_split_fill = config.navigation.unfocused_split_fill;
@@ -1853,6 +1894,8 @@ impl Renderer {
                             .get("automexia_prompt_active")
                             .is_some_and(|value| value == "1")
                     };
+                context.renderable_content.shell_owns_prompt =
+                    terminal.shell_owns_prompt();
                 context.renderable_content.display_offset = terminal.display_offset();
                 context.renderable_content.active_prompt_follow =
                     terminal.active_prompt_follow();
@@ -1861,6 +1904,7 @@ impl Renderer {
                 context.renderable_content.history_size = terminal.history_size();
                 context.renderable_content.lines_evicted = terminal.lines_evicted();
                 context.renderable_content.blinking_cursor = terminal.blinking_cursor;
+                context.renderable_content.wsl_start = terminal.wsl_start();
                 context.renderable_content.snapshot_vi_mode(terminal.mode());
                 context.renderable_content.cursor.state = terminal.viewport_cursor();
                 if terminal.graphics.kitty_graphics_dirty {
@@ -2474,6 +2518,7 @@ impl Renderer {
             self.presentation.interface.footer,
             &ui_theme,
         );
+        wsl_start::render(sugarloaf, context_manager, &ui_theme);
         let pane_footer = suppressed_footer_route.and_then(|route_id| {
             session_footer::surface_for_route(context_manager, route_id, scale_factor)
         });
@@ -3572,6 +3617,17 @@ mod prompt_visual_anchor_tests {
     }
 
     #[test]
+    fn a_kept_prompt_takes_overlays_only_on_its_own_blank_row() {
+        let mut rows = vec![Row::<Square>::new(8), Row::<Square>::new(8)];
+        rows[1].set_semantic_prompt(SemanticPrompt::Prompt, Some(7));
+        assert_eq!(anchor_row(&rows, 1, true), Some(1));
+        rows[1][Column(0)].set_c('>');
+        // A managed prompt would borrow the blank row above; this one must not.
+        assert_eq!(anchor_row(&rows, 1, false), Some(0));
+        assert_eq!(anchor_row(&rows, 1, true), None);
+    }
+
+    #[test]
     fn managed_prompt_repaint_recovers_reserved_blank_row() {
         let mut rows = vec![Row::<Square>::new(8), Row::<Square>::new(8)];
         rows[1].set_semantic_prompt(SemanticPrompt::Prompt, Some(7));
@@ -3797,6 +3853,7 @@ mod prompt_visual_anchor_tests {
                 720.0,
                 20.0,
                 &prompt_anchors,
+                false,
             );
 
             assert_eq!(results.len(), 1, "output_rows={output_rows}");
@@ -3845,7 +3902,15 @@ mod prompt_visual_anchor_tests {
                     })
             })
             .collect::<Vec<_>>();
-        command_result_anchors(&visible_rows, 4.0, 0.0, 720.0, 20.0, &prompt_anchors)
+        command_result_anchors(
+            &visible_rows,
+            4.0,
+            0.0,
+            720.0,
+            20.0,
+            &prompt_anchors,
+            false,
+        )
     }
 
     #[test]
@@ -4061,7 +4126,8 @@ mod prompt_visual_anchor_tests {
                 },
             ];
 
-            let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+            let results =
+                command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].output_top, Some(60.0));
@@ -4121,7 +4187,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].key, 33);
@@ -4168,7 +4235,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].generation, None);
@@ -4226,7 +4294,8 @@ mod prompt_visual_anchor_tests {
             },
         ];
 
-        let results = command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts);
+        let results =
+            command_result_anchors(&rows, 4.0, 0.0, 720.0, 20.0, &prompts, false);
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].key, 10);

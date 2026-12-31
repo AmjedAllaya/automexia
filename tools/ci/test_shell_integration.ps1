@@ -258,6 +258,46 @@ if ($nativeCmdResult -ne 'AUTOMEXIA_CMD_NATIVE_OK') {
     throw 'Explicit cmd /c behavior was changed by Automexia integration'
 }
 
+# keep-shell-prompt leaves the person's own prompt in place. The integration
+# loads once per process, so a fresh host of the same kind runs this.
+$keptPromptScript = Join-Path ([IO.Path]::GetTempPath()) "automexia-kept-prompt-$PID.ps1"
+@'
+param([string]$Integration)
+$ErrorActionPreference = 'Stop'
+$env:TERM_PROGRAM = 'Automexia'
+function global:prompt { "OWN[$?]> " }
+$captured = New-Object System.IO.StringWriter
+$original = [Console]::Out
+try {
+    [Console]::SetOut($captured)
+    . $Integration
+    Get-Item -LiteralPath (Join-Path $Integration 'missing') -ErrorAction SilentlyContinue
+    $failed = prompt
+    $null = 1
+    $succeeded = prompt
+} finally {
+    [Console]::SetOut($original)
+}
+$esc = [char]27
+$bel = [char]7
+$expectedFailed = [regex]::Escape("$esc]133;A;aid=1$($bel)OWN[False]> $esc]133;B")
+$expectedSucceeded = [regex]::Escape("$esc]133;A;aid=2$($bel)OWN[True]> $esc]133;B")
+if ($failed -notmatch "^$expectedFailed") { throw "kept prompt after a failure: $failed" }
+if ($succeeded -notmatch "^$expectedSucceeded") { throw "kept prompt after success: $succeeded" }
+if (-not $captured.ToString().Contains("SetUserVar=semantic_prompt_style=b3du$bel")) {
+    throw 'the kept prompt was not reported to the terminal'
+}
+'@ | Set-Content -LiteralPath $keptPromptScript -Encoding UTF8
+$hostExecutable = (Get-Process -Id $PID).Path
+try {
+    $env:AUTOMEXIA_KEEP_PROMPT = '1'
+    & $hostExecutable -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $keptPromptScript $integration
+    if ($LASTEXITCODE -ne 0) { throw 'PowerShell did not keep the user''s own prompt' }
+} finally {
+    Remove-Item Env:AUTOMEXIA_KEEP_PROMPT -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $keptPromptScript -Force -ErrorAction SilentlyContinue
+}
+
 $samplePath = "D:\cloud project\$([char]0x00E9)\automexia-terminal"
 $styledPath = Format-AutomexiaPromptPath -Path $samplePath
 $escape = [char]27
@@ -911,10 +951,15 @@ try {
             $rule.IdentityReference, $rule.FileSystemRights, $rule.AccessControlType))
     }
     Set-Acl -LiteralPath $copiedProfile -AclObject $copiedAcl
+    # A signed profile is only read: any edit would break its signature.
+    $signedProfile = Join-Path $installerFixture 'OneDrive\Documents\WindowsPowerShell\Signed_profile.ps1'
+    $signature = "# SIG # Begin signature block`r`n# fixture`r`n# SIG # End signature block`r`n"
+    [IO.File]::WriteAllText($signedProfile, "# existing signed`r`n$signature", [Text.UTF8Encoding]::new($false))
+    $signedBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile))
     $installerArguments = @{
         SkipWsl = $true
         Quiet = $true
-        PowerShellProfilePathOverride = @($profilePath, $unicodeProfile, $copiedProfile)
+        PowerShellProfilePathOverride = @($profilePath, $unicodeProfile, $copiedProfile, $signedProfile)
     }
     & $installerPath @installerArguments
     $installedRoot = Join-Path $installerFixture 'Automexia\shell-integration'
@@ -930,6 +975,30 @@ try {
         ([regex]::Matches($profileText, [regex]::Escape('# >>> AUTOMEXIA SHELL INTEGRATION >>>'))).Count -ne 1 -or
         ([regex]::Matches($profileText, [regex]::Escape('# <<< AUTOMEXIA SHELL INTEGRATION <<<'))).Count -ne 1) {
         throw 'Windows automatic installer did not preserve the isolated profile and add exactly one managed hook'
+    }
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile)) -cne $signedBytes) {
+        throw 'Windows installer changed a signed PowerShell profile'
+    }
+    $currentWarnings = @(& $installerPath @installerArguments 3>&1)
+    if (($currentWarnings -join "`n") -match 'signed') {
+        throw 'Windows installer treated an installation with a signed profile as stale'
+    }
+    $signedWarnings = @(& $installerPath @installerArguments -Force 3>&1) -join "`n"
+    if (-not $signedWarnings.Contains($signedProfile) -or
+        -not $signedWarnings.Contains('# >>> AUTOMEXIA SHELL INTEGRATION >>>') -or
+        -not $signedWarnings.Contains('automexia.ps1') -or
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile)) -cne $signedBytes) {
+        throw 'Windows installer did not leave a signed profile alone and say how to add the hook'
+    }
+    # The owner adds the printed lines and signs the profile again.
+    $block = [regex]::Match($profileText,
+        '(?ms)^# >>> AUTOMEXIA SHELL INTEGRATION >>>\r?\n.*?^# <<< AUTOMEXIA SHELL INTEGRATION <<<\r?\n').Value
+    [IO.File]::WriteAllText($signedProfile, "# existing signed`r`n$block$signature", [Text.UTF8Encoding]::new($false))
+    $signedBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile))
+    $hookedWarnings = @(& $installerPath @installerArguments -Force 3>&1)
+    if (($hookedWarnings -join "`n") -match 'signed' -or
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile)) -cne $signedBytes) {
+        throw 'Windows installer did not accept a signed profile that already has the hook'
     }
     $unicodeBytes = [IO.File]::ReadAllBytes($unicodeProfile)
     if ($unicodeBytes.Length -lt 2 -or $unicodeBytes[0] -ne 0xFF -or
@@ -1075,7 +1144,11 @@ try {
 
     $oldUninstallTemporary = "$profilePath.automexia-$PID.tmp"
     [IO.File]::WriteAllText($oldUninstallTemporary, 'temporary-sentinel')
-    & $uninstallerPath -SkipWsl -PowerShellProfilePathOverride @($profilePath)
+    $uninstallWarnings = @(& $uninstallerPath -SkipWsl -PowerShellProfilePathOverride @($profilePath) 3>&1) -join "`n"
+    if (-not $uninstallWarnings.Contains($signedProfile) -or
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($signedProfile)) -cne $signedBytes) {
+        throw 'Windows uninstaller changed a signed PowerShell profile or did not report it'
+    }
     if (-not (Test-Path -LiteralPath $oldUninstallTemporary -PathType Leaf) -or
         [IO.File]::ReadAllText($oldUninstallTemporary) -cne 'temporary-sentinel') {
         throw 'Windows uninstaller reused a precreated PID temporary file'
