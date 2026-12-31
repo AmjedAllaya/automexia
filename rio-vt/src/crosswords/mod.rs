@@ -7131,8 +7131,17 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     #[inline]
-    fn clipboard_load(&mut self, _clipboard: u8, _terminator: &str) {
+    fn clipboard_load(&mut self, clipboard: u8, terminator: &str) {
         // Output never reads the clipboard, whatever the write permission says.
+        // An empty answer tells the program so, where silence left it waiting.
+        // The target comes from a fixed set, never from the program's bytes.
+        let target = match clipboard {
+            b'c' | b'p' | b'q' | b's' | b'0'..=b'7' => char::from(clipboard),
+            _ => 'c',
+        };
+        let text = format!("\x1b]52;{target};{terminator}");
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
 
     #[inline]
@@ -13568,6 +13577,18 @@ mod tests {
                             )),
                             "terminal output must not emit privileged clipboard requests"
                         );
+                        // Only a query is answered, with nothing in it.
+                        let replies: Vec<String> = events
+                            .borrow()
+                            .iter()
+                            .filter_map(|event| match event {
+                                RioEvent::PtyWrite(_, text) => Some(text.clone()),
+                                _ => None,
+                            })
+                            .collect();
+                        let expected = (payload == "?")
+                            .then(|| format!("\x1b]52;{selector};{terminator}"));
+                        assert_eq!(replies, Vec::from_iter(expected));
                     }
                 }
             }
