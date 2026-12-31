@@ -763,6 +763,30 @@ fn filter_typing_owns_keys_and_accepts_composed_text() {
 }
 
 #[test]
+fn filter_shows_composing_text_until_it_is_committed() {
+    let mut view = pods_view();
+    let compose = |view: &mut TableView, ime: rio_window::event::Ime| {
+        view.event(&WindowEvent::Ime(ime), ModifiersState::empty(), 1.0)
+    };
+    use rio_window::event::Ime;
+    // Outside typing there is no field to show it in.
+    compose(&mut view, Ime::Preedit("x".into(), None));
+    assert_eq!(view.composing, "");
+    press(&mut view, "/", ModifiersState::empty());
+    assert_eq!(
+        compose(&mut view, Ime::Preedit("に\u{7}ほ".into(), None)),
+        Effect::Consumed
+    );
+    assert_eq!(view.composing, "にほ");
+    // It is not part of the filter yet.
+    assert_eq!(view.explorer.as_ref().unwrap().filter(), "");
+    compose(&mut view, Ime::Preedit(String::new(), None));
+    compose(&mut view, Ime::Commit("日".into()));
+    assert_eq!(view.composing, "");
+    assert_eq!(view.explorer.as_ref().unwrap().filter(), "日");
+}
+
+#[test]
 fn the_pointer_sorts_selects_opens_the_list_and_leaves() {
     let mut view = pods_view();
     let header = view.placement().unwrap().lines[0].y;

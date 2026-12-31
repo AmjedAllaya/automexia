@@ -13,6 +13,19 @@ pub mod after_close;
 pub mod config;
 pub mod profile;
 
+/// A distribution name Automexia may pass to `wsl.exe --distribution`. It lives
+/// here, outside the Windows-only WSL adapter, because every platform reads it.
+pub(crate) fn valid_distribution_name(name: &str) -> bool {
+    name.len() <= 96
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+        })
+}
+
 const RECORD_FILE: &str = "wsl-profile-v1.json";
 /// Two copies of the largest file, with room for JSON escapes.
 const RECORD_LIMIT: usize = 16 * CONFIG_LIMIT;
@@ -248,7 +261,7 @@ pub fn undo(paths: &Paths, shown: Option<&[u8]>) -> Result<(), Failure> {
 #[cfg(windows)]
 pub fn probe(root: &Path, program: Option<&Path>) -> Snapshot {
     use crate::automexia::wsl::{
-        decode_inventory, default_distribution_registered, query, valid_distribution_name,
+        decode_inventory, default_distribution_registered, query,
     };
 
     let unsupported = |reason| Snapshot::Unsupported(reason);

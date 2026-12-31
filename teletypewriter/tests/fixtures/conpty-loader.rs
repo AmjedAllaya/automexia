@@ -52,3 +52,14 @@ pub unsafe extern "system" fn ClosePseudoConsole(handle: isize) {
     // SAFETY: the helper retains its exclusive sentinel until Conpty::drop returns.
     unsafe { *(handle as *mut usize) = 0xC105E };
 }
+
+#[cfg(all(not(dependency), not(missing_reparent)))]
+#[no_mangle]
+pub unsafe extern "system" fn ConptyReparentPseudoConsole(
+    handle: isize,
+    window: *mut std::ffi::c_void,
+) -> i32 {
+    // SAFETY: the helper retains its exclusive sentinel until Conpty::drop returns.
+    unsafe { *(handle as *mut usize) = window as usize };
+    0
+}

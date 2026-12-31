@@ -126,7 +126,7 @@ Enter, and mouse events go to the correct owner.
 
 Paste three lines with a blank line, indentation, Unicode and a command long
 enough to scroll horizontally. Check the same review from a keyboard shortcut,
-the command palette and a right-click with an empty selection. Scroll in both
+the command palette and **Paste** in the right-click menu. Scroll in both
 directions, then cancel once with Escape and once with the mouse. Retry and
 confirm in Bash with bracketed paste enabled. The text appears at the prompt
 only after confirmation and runs after a separate Enter. Repeat in a split

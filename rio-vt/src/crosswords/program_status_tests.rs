@@ -177,3 +177,65 @@ fn the_end_of_the_process_ends_its_report() {
     terminal.term.end_program_status();
     assert_eq!(terminal.state(), None);
 }
+
+// The other two events that can ask for the user.
+
+#[test]
+fn the_bell_says_which_pane_rang() {
+    let mut terminal = Terminal::new();
+    terminal.feed("\x07");
+    let rang: Vec<usize> = terminal
+        .events
+        .events
+        .borrow()
+        .iter()
+        .filter_map(|event| match event {
+            RioEvent::Bell(route) => Some(*route),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rang, [ROUTE]);
+}
+
+#[test]
+fn only_a_command_that_took_a_while_is_reported_as_finished() {
+    let mut terminal = Terminal::new();
+    let finished = |terminal: &Terminal| {
+        terminal
+            .events
+            .events
+            .borrow_mut()
+            .drain(..)
+            .filter_map(|event| match event {
+                RioEvent::CommandFinished {
+                    route_id,
+                    elapsed_ms,
+                    exit_code,
+                } => Some((route_id, elapsed_ms, exit_code)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let start = "\x1b]133;A;aid=1\x07$ \x1b]133;B\x07make\r\n\x1b]133;C\x07";
+    terminal.feed(start);
+    terminal.feed("\x1b]133;D;0\x07");
+    assert!(
+        finished(&terminal).is_empty(),
+        "quick commands are not news"
+    );
+
+    terminal.feed(start);
+    let began = std::time::Instant::now() - std::time::Duration::from_secs(42);
+    terminal.term.semantic_command_started = Some((Some(1), began));
+    terminal.feed("\x1b]133;D;2\x07");
+    let events = finished(&terminal);
+    let [(route, elapsed_ms, exit_code)] = events[..] else {
+        panic!("one event, not {events:?}");
+    };
+    assert_eq!((route, exit_code), (ROUTE, Some(2)));
+    assert!((42_000..60_000).contains(&elapsed_ms), "{elapsed_ms}");
+
+    // A repeated end mark has no command to report.
+    terminal.feed("\x1b]133;D;2\x07");
+    assert!(finished(&terminal).is_empty());
+}

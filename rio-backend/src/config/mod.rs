@@ -329,9 +329,16 @@ pub struct Config {
     /// Pasting a clipboard picture saves it on this computer and pastes its path.
     #[serde(default = "default_bool_true", rename = "paste-images")]
     pub paste_images: bool,
+    /// A right click in a pane opens a menu. Off, it copies the selection or
+    /// pastes, and Shift with a right click opens the menu.
+    #[serde(default = "default_bool_true", rename = "right-click-menu")]
+    pub right_click_menu: bool,
     /// Whether programs may replace the clipboard with OSC 52. Never a read.
     #[serde(default = "bool::default", rename = "program-clipboard-write")]
     pub program_clipboard_write: bool,
+    /// Whether the shell integration leaves the person's own prompt in place.
+    #[serde(default = "bool::default", rename = "keep-shell-prompt")]
+    pub keep_shell_prompt: bool,
     #[serde(
         default = "bool::default",
         rename = "hide-mouse-cursor-when-typing",
@@ -875,6 +882,9 @@ impl Config {
             if let Some(hide_if_single) = navigation_overwrite.hide_if_single {
                 self.navigation.hide_if_single = hide_if_single;
             }
+            if let Some(vertical_tabs) = navigation_overwrite.vertical_tabs {
+                self.navigation.vertical_tabs = vertical_tabs;
+            }
             if let Some(use_split) = navigation_overwrite.use_split {
                 self.navigation.use_split = use_split;
             }
@@ -974,7 +984,9 @@ impl Default for Config {
             confirm_before_close: true,
             copy_on_select: false,
             paste_images: true,
+            right_click_menu: true,
             program_clipboard_write: false,
+            keep_shell_prompt: false,
             hide_cursor_when_typing: false,
             draw_bold_text_with_light_colors: false,
             hints: Hints::default(),
