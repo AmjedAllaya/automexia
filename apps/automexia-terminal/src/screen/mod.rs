@@ -12,6 +12,7 @@ mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod context_menu;
 mod decision_card;
 mod file_link;
 mod git_screen;
@@ -23,6 +24,7 @@ mod paste_preview;
 mod picture_paste;
 mod settings;
 pub(crate) mod suggestions;
+mod tab_list;
 pub mod touch;
 #[cfg(windows)]
 mod wsl_setup;
@@ -52,6 +54,7 @@ use crate::renderer::search::{
     SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind,
 };
 use crate::renderer::session_footer;
+use crate::renderer::tab_sidebar;
 use crate::renderer::{utils::padding_top_from_config, Renderer};
 use crate::screen::hint::{visible_regex_match_iter, HintMatches};
 use crate::selection::{Anchor, Selection, SelectionMotion, SelectionType};
@@ -1229,21 +1232,24 @@ impl Screen<'_> {
             keyboard: config.keyboard.clone(),
             scrollback_history_limit: config.scrollback_history_limit,
             program_clipboard_write: config.program_clipboard_write,
+            keep_shell_prompt: config.keep_shell_prompt,
         };
         crate::automexia::builtins::agent_workspace::publish_settings(config);
 
         let rich_text_id = next_rich_text_id();
+        let margin_left = config.margin.left
+            + tab_sidebar::width_for(&config.navigation, size.width as f32, scale as f32);
         let margin = Margin::new(
             padding_y_top,
             config.margin.right,
             padding_y_bottom,
-            config.margin.left,
+            margin_left,
         );
         let scaled_margin = Margin::new(
             padding_y_top * scale as f32,
             config.margin.right * scale as f32,
             padding_y_bottom * scale as f32,
-            config.margin.left * scale as f32,
+            margin_left * scale as f32,
         );
         let (text_dimensions, cell_metrics) = sugarloaf.compute_cell_metrics(
             config.fonts.size,
@@ -1900,6 +1906,8 @@ impl Screen<'_> {
             scale,
         );
         let padding_y_bottom = config.margin.bottom;
+        let margin_left = config.margin.left
+            + tab_sidebar::width_for(&config.navigation, window_size.width, scale);
 
         if should_update_font_library {
             self.sugarloaf.update_font(font_library);
@@ -1946,7 +1954,7 @@ impl Screen<'_> {
                 padding_y_top * scale,
                 config.margin.right * scale,
                 padding_y_bottom * scale,
-                config.margin.left * scale,
+                margin_left * scale,
             ));
 
             // Update per-panel font size and line height BEFORE
@@ -3163,6 +3171,10 @@ impl Screen<'_> {
                             self.mark_dirty();
                         }
                     }
+                    Act::JumpToWaitingPane => {
+                        self.cancel_search(clipboard);
+                        self.jump_to_waiting_pane();
+                    }
                     Act::SelectNextSplitOrTab => {
                         self.cancel_search(clipboard);
                         self.clear_selection();
@@ -3579,12 +3591,23 @@ impl Screen<'_> {
         let scale = self.sugarloaf.scale_factor();
         let scaled_top = padding_y_top * scale;
         let scaled_bottom = padding_y_bottom * scale;
+        // The list of tabs down the side comes and goes with the window width.
+        let scaled_left = (self.renderer.margin.left
+            + tab_sidebar::width_for(
+                &self.renderer.navigation,
+                self.sugarloaf.window_size().width,
+                scale,
+            ))
+            * scale;
 
         // Compare against the grid's scaled margin, the value the
         // layout actually uses. The per panel dimension margin is
         // zeroed by the taffy pass so it cannot be used as a guard.
         let current_margin = self.context_manager.current_grid().scaled_margin;
-        if current_margin.top == scaled_top && current_margin.bottom == scaled_bottom {
+        if current_margin.top == scaled_top
+            && current_margin.bottom == scaled_bottom
+            && current_margin.left == scaled_left
+        {
             return;
         }
 
@@ -3605,7 +3628,7 @@ impl Screen<'_> {
                 scaled_top,
                 margin.right,
                 scaled_bottom,
-                margin.left,
+                scaled_left,
             ));
             context_grid.update_dimensions(&mut self.sugarloaf);
         }
@@ -4876,6 +4899,7 @@ impl Screen<'_> {
         let scale_factor = self.sugarloaf.scale_factor();
 
         let hovering = num_tabs > 1
+            && self.tab_list_width() == 0.0
             && self.renderer.island_visible(num_tabs)
             && mouse_y <= self.chrome_header_height_px()
             && island::close_button_hit(
@@ -5188,6 +5212,12 @@ impl Screen<'_> {
             }
         }
 
+        // Everything in the list of tabs down the side ends there.
+        if self.over_tab_sidebar() {
+            self.click_tab_sidebar(clipboard, is_right_click);
+            return true;
+        }
+
         // Check if click is within island height
         if mouse_y > island_height_px {
             // Close picker if clicking outside
@@ -5215,6 +5245,15 @@ impl Screen<'_> {
                 return true;
             }
             return false;
+        }
+
+        // With the tabs down the side, the rest of the header only moves the
+        // window.
+        if self.tab_list_width() > 0.0 {
+            if !is_right_click {
+                self.on_chrome_press(window, chrome_press);
+            }
+            return true;
         }
 
         let layout = self.island_tab_layout(num_tabs);
@@ -6480,6 +6519,7 @@ impl Screen<'_> {
                 self.context_manager.select_prev_split();
                 self.resize_top_or_bottom_line();
             }
+            PaletteAction::JumpToWaitingPane => self.jump_to_waiting_pane(),
             PaletteAction::SelectPaneLeft
             | PaletteAction::SelectPaneRight
             | PaletteAction::SelectPaneUp

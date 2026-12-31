@@ -85,6 +85,21 @@ PowerShell execution policy or other operating-system policy.
 Choose persistent installation only for an explicit need such as nested shells
 outside normal Automexia launch. Session-only behavior is the preferred default.
 
+## Keeping your own prompt
+
+By default, Bash, Zsh, PowerShell and Command Prompt show Automexia's `λ` prompt. To see your
+own instead, such as Starship or Oh My Posh, turn on **Keep my shell's prompt** in Settings, or
+set `keep-shell-prompt = true`. It applies to new panes and tabs. Fish always keeps its own
+prompt.
+
+Automexia still marks where your prompt, your command and its output begin, so jumping between
+commands and the last-command actions keep working. Two things differ:
+
+- Command badges, timing and context tags are drawn only on an empty line at the top of your
+  prompt. A prompt without one shows none, because Automexia never draws over your prompt's text.
+- A Command Prompt `PROMPT` longer than 80 characters is left exactly as it is, without command
+  marks.
+
 ## Jump between completed commands
 
 Use the documented previous/next-command shortcuts or palette actions to move
@@ -224,6 +239,11 @@ Search operates on the selected pane or documented visible-workspace scope.
 Selection and copy are explicit. Paste never adds Enter. Clipboard operations
 and overlays remain bound to the focused route. Pasting a copied screenshot
 [pastes the path of a saved file](files-and-images.md#paste-a-screenshot-into-a-program-or-agent).
+
+With a Japanese, Chinese or Korean input method, the text you are still composing
+appears where it will be typed, underlined, in the terminal, the search bar and
+the command palette, and in the table filter line. Only the finished text is
+entered.
 
 See [Keyboard](../KEYBOARD.md) and
 [Productivity](productivity.md).

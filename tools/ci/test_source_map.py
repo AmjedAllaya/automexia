@@ -154,8 +154,7 @@ class TrialMoveTests(Fixture):
         untracked = listed("--others", "--exclude-standard")
         for name in listed("--cached") + untracked:
             source = ROOT / name
-            # The screenshot references are large and no structural check reads them.
-            if name.startswith("tests/fixtures/visual-baselines/images/") or not source.is_file():
+            if not source.is_file():
                 continue
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)

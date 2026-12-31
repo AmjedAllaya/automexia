@@ -102,6 +102,11 @@ the complete composition is painted separately from terminal history. Pane or
 overlay changes cancel terminal composition so a delayed commit cannot type
 into the replacement input target.
 
+On Windows the system's floating composition window is hidden and the terminal,
+search bar, command palette, settings, SSH hub and table filter each draw the
+composing text themselves; the candidate list stays a system window
+([ADR 0128](adr/0128-windows-inline-composition.md)).
+
 The Windows native API fixture runs through the existing isolated GUI harness:
 
 ```powershell

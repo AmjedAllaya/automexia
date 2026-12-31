@@ -1105,9 +1105,17 @@ fn metadata_readiness_pending_source_does_not_seed_an_independent_terminal() {
 
 #[test]
 fn metadata_readiness_clone_caller_uses_owned_launch_while_metadata_is_incomplete() {
-    use crate::context::launch::SessionLaunchDescriptor;
+    use crate::context::launch::{system_command_prompt, SessionLaunchDescriptor};
+    // The report only says that Command Prompt runs; the program is the
+    // system's own one, where there is such a thing.
+    let command_prompt =
+        system_command_prompt().unwrap_or_else(|| "fixture-shell".into());
     for (shell, values, expected_program) in [
-        ("CMD", vec![("automexia_shell_path", "cmd.exe")], "cmd.exe"),
+        (
+            "CMD",
+            vec![("automexia_shell_path", "cmd.exe")],
+            command_prompt.as_str(),
+        ),
         (
             "bash",
             vec![

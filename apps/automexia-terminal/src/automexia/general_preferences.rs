@@ -93,7 +93,9 @@ general_preferences! {
     booleans {
         copy_on_select => copy_on_select;
         paste_images => paste_images;
+        right_click_menu => right_click_menu;
         program_clipboard_write => program_clipboard_write;
+        keep_shell_prompt => keep_shell_prompt;
         confirm_before_quit => confirm_before_quit;
         confirm_before_close => confirm_before_close;
         hide_cursor_when_typing => hide_cursor_when_typing;
@@ -102,6 +104,7 @@ general_preferences! {
         scrollbar => enable_scroll_bar;
         audio_bell => bell.audio;
         output_notifications => notifications.from_output;
+        command_alerts => notifications.command_finished;
         check_updates => updates.check_automatically;
         cursor_blink => cursor.blinking;
         alt_escape => keyboard.disable_ctlseqs_alt;
@@ -111,12 +114,14 @@ general_preferences! {
         cpu_renderer => renderer.use_cpu;
         inherit_directory => navigation.current_working_directory;
         hide_single_tab => navigation.hide_if_single;
+        vertical_tabs => navigation.vertical_tabs;
         editor_split => navigation.open_config_with_split;
         recovery_enabled => session_recovery.enabled;
         recovery_history => session_recovery.save_history;
     }
     numbers {
         cursor_interval: u64 => cursor.blinking_interval, 350, 1200;
+        command_alert_seconds: u64 => notifications.command_finished_after_seconds, 1, 86400;
         scroll_multiplier: f64 => scroll.multiplier, 0.1, 100.0;
         scroll_divider: f64 => scroll.divider, 0.1, 100.0;
         history_limit: usize => scrollback_history_limit, 0, 1000000;

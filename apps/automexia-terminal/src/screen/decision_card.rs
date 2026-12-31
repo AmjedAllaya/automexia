@@ -46,6 +46,7 @@ impl Screen<'_> {
             return false;
         }
         !(self.paste_preview.is_some()
+            || self.renderer.context_menu.is_open()
             || self.renderer.confirm_quit.is_active()
             || self.renderer.assistant.is_active()
             || self.renderer.compatibility_inspector.is_active()

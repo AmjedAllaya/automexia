@@ -36,6 +36,8 @@ impl Screen<'_> {
             ))
         } else if self.renderer.confirm_quit.is_active() {
             Some((2, self.renderer.confirm_quit.accessibility_summary()))
+        } else if self.renderer.context_menu.is_open() {
+            Some((11, self.renderer.context_menu.accessibility_summary()))
         } else if self.renderer.assistant.is_active() {
             Some((3, "Diagnostic dialog. Escape closes. Keyboard focus remains in this dialog.".into()))
         } else if self.renderer.compatibility_inspector.is_active() {
