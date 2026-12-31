@@ -33,6 +33,10 @@ fn config(tabs_and_splits: bool, alt_without_sequences: bool) -> Config {
     };
     config.navigation.use_split = tabs_and_splits;
     config.keyboard.disable_ctlseqs_alt = alt_without_sequences;
+    // The default hint's mouse modifier is Super on a Mac build and Alt elsewhere.
+    for rule in &mut config.hints.rules {
+        rule.mouse.mods = vec!["Alt".to_string()];
+    }
     config
 }
 

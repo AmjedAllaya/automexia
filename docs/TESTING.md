@@ -1665,6 +1665,11 @@ INSTA_UPDATE=always cargo test -p automexia-terminal --bin automexia snapshot_te
 INSTA_UPDATE=always cargo test -p automexia-terminal --test behaviour_snapshots
 ```
 
+The key tables are compiled and compared on every platform, including by the
+manual native workflow on macOS. They therefore set every value that differs by
+build host, such as the default hint's mouse modifier, instead of taking the
+default.
+
 The settings and command recordings hold Linux values and are compiled on Linux
 only, which is where CI runs the workspace tests. The command tests run the real
 executables with an empty environment and one stand-in program on `PATH`.
