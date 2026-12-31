@@ -202,6 +202,17 @@ impl Screen<'_> {
         pasted
     }
 
+    /// Go to the pane that waits for the user, or finished or failed unnoticed.
+    /// Nothing happens when no pane does.
+    pub(super) fn jump_to_waiting_pane(&mut self) {
+        let Some(route_id) = self.context_manager.next_pane_wanting_a_look() else {
+            return;
+        };
+        self.clear_selection();
+        self.show_pane(route_id);
+        self.mark_dirty();
+    }
+
     fn show_pane(&mut self, route_id: usize) {
         let old = self.context_manager.current_index();
         if !self

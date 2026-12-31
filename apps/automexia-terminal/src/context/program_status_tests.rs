@@ -137,3 +137,59 @@ fn an_ended_process_and_a_restored_tab_show_the_truth() {
     assert!(manager.end_program_status(closed));
     assert_eq!(shown(&manager, 1), Some((ProgramState::Done, true)));
 }
+
+#[test]
+fn the_jump_takes_the_most_pressing_pane_and_cycles_among_equals() {
+    let panes = [
+        (10, None),
+        (11, Some(2)),
+        (12, Some(5)),
+        (13, None),
+        (14, Some(5)),
+    ];
+    // The most pressing one after the pane in front, wrapping around.
+    assert_eq!(super::next_after(&panes, 10), Some(12));
+    assert_eq!(super::next_after(&panes, 12), Some(14));
+    assert_eq!(super::next_after(&panes, 14), Some(12));
+    // A pane that no longer exists starts from the beginning.
+    assert_eq!(super::next_after(&panes, 99), Some(12));
+    // Never the pane in front, even when it is the only one that waits.
+    assert_eq!(super::next_after(&[(1, Some(5)), (2, None)], 1), None);
+    assert_eq!(super::next_after(&[], 1), None);
+}
+
+#[test]
+fn the_jump_visits_waiting_panes_first_and_forgets_results_once_seen() {
+    let mut manager = manager();
+    manager.add_context(false, 1);
+    manager.add_context(false, 2);
+    let routes: Vec<usize> = (0..3)
+        .map(|tab| {
+            manager.set_current(tab);
+            manager.current_route()
+        })
+        .collect();
+    manager.set_current(0);
+    manager.sync_terminal_focus(true);
+    assert_eq!(manager.next_pane_wanting_a_look(), None);
+
+    // Work in progress is not a reason to go anywhere.
+    assert!(report(&mut manager, routes[1], "state=working"));
+    assert_eq!(manager.next_pane_wanting_a_look(), None);
+
+    assert!(report(&mut manager, routes[1], "state=done"));
+    assert!(report(&mut manager, routes[2], "state=blocked"));
+    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[2]));
+
+    manager.set_current(2);
+    manager.sync_terminal_focus(true);
+    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[1]));
+
+    // Looking at the result settles it; the question is still open.
+    manager.set_current(1);
+    manager.sync_terminal_focus(true);
+    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[2]));
+    manager.set_current(2);
+    manager.sync_terminal_focus(true);
+    assert_eq!(manager.next_pane_wanting_a_look(), None);
+}
