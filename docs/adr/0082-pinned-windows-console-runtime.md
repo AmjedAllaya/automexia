@@ -12,8 +12,8 @@ geometry during output, without resizing, including direct and nested WSL.
 This is a transport limitation, not evidence that arbitrary hard lines should
 be joined by the table parser.
 
-Adopt `Microsoft.Windows.Console.ConPTY` version `1.24.260710001` from the
-[official NuGet package](https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.24.260710001).
+Adopt `Microsoft.Windows.Console.ConPTY` version `1.25.261218001` from the
+[official NuGet package](https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001).
 Keep the existing platform adapter and owned sibling loader from
 [ADR 0075](0075-owned-bundled-conpty-loader.md). No parser, extension, worker,
 global library cache, or second PTY owner is introduced.
@@ -35,9 +35,14 @@ Windows process capabilities, not new Rust dependencies or feature flags.
 
 The maintained upstream is [Microsoft Terminal](https://github.com/microsoft/terminal).
 Its [public advisory page](https://github.com/microsoft/terminal/security/advisories)
-listed no published advisories when checked on 2026-10-01. This is not a claim
-that no vulnerabilities exist; version updates require renewed provenance,
-advisory and native regression review.
+listed no published advisories when checked on 2026-10-01. A search on
+2026-12-30 found Microsoft's CVE-2026-54124 for Windows Terminal before
+1.24.11321.0, whose public record does not name ConPTY or OpenConsole; the
+advisory page itself could not be read that day. This is not a claim that no
+vulnerabilities exist; version updates require renewed provenance, advisory and
+native regression review. The daily
+[dependency watch](../CI-ASSURANCE.md#dependency-watch) reports a newer stable
+package, because Windows Update does not patch a bundled copy.
 
 Preparation runs only in build/package tooling, using the existing development
 cache lease. Download, member count, expanded bytes, PE offsets and paths are
@@ -86,6 +91,11 @@ also cover chunking, tall panes, bounded history, styles and structural table
 formats. The existing PTY lifecycle, handle-lifetime and launch-allocation
 fixtures also passed eleven tests beside the verified runtime, covering
 sustained output, resize, process exit, shutdown and repeated handle cleanup.
+Those results are for version 1.24. Since the 1.25 update, the Windows compile
+check verifies the vendor signatures and runs the PTY and terminal console tests
+beside the pinned runtime on every change, and the native wide-table transport
+test whenever the pinned version changes. The WSL table fixtures need a
+distribution that hosted runners do not have and were not rerun for 1.25.
 These checks do not establish native compositor appearance, all shell
 versions, ARM64 execution, Linux/macOS desktop behavior, signed installer
 operation or release readiness. Those remain separate platform gates.

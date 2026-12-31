@@ -25,7 +25,7 @@ use raw_window_handle::{
     HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use std::ffi::{c_char, CStr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 /// Why the native Vulkan renderer could not start.
 #[derive(Debug)]
@@ -95,6 +95,73 @@ impl Drop for Rollback<'_> {
     }
 }
 
+/// The loader and instance of this process, shared by every window.
+///
+/// NVIDIA's Wayland driver clears process-wide state when any instance is
+/// destroyed, so an instance of its own, destroyed with one window, could crash
+/// the others. The last window to close destroys this one.
+pub(crate) struct SharedInstance {
+    handle: Instance,
+    /// The platform surface extension it was created with.
+    surface_extension: &'static CStr,
+    /// Present only when validation layers were requested via
+    /// `AUTOMEXIA_VULKAN_VALIDATION=1`.
+    messenger: Option<DebugMessenger>,
+    /// Keeps `libvulkan` loaded, so it is dropped after the instance.
+    entry: Entry,
+}
+
+static INSTANCE: Mutex<Weak<SharedInstance>> = Mutex::new(Weak::new());
+
+impl SharedInstance {
+    fn create(surface_extension: &'static CStr) -> Result<Self, VulkanInitError> {
+        let entry = unsafe { Entry::load() }.map_err(VulkanInitError::Loader)?;
+        let validation = validation_requested();
+        let handle = create_instance(&entry, surface_extension, validation)?;
+        let messenger = validation
+            .then(|| create_debug_messenger(&entry, &handle))
+            .flatten();
+        Ok(Self {
+            handle,
+            surface_extension,
+            messenger,
+            entry,
+        })
+    }
+}
+
+impl std::ops::Deref for SharedInstance {
+    type Target = Instance;
+    #[inline]
+    fn deref(&self) -> &Instance {
+        &self.handle
+    }
+}
+
+impl Drop for SharedInstance {
+    fn drop(&mut self) {
+        // The messenger belongs to the instance, so it goes first.
+        self.messenger = None;
+        unsafe { self.handle.destroy_instance(None) };
+    }
+}
+
+/// The value `slot` points to, while something still holds it and it is
+/// `usable`; otherwise a new one from `create`, which `slot` then points to.
+fn shared_or_create<T, E>(
+    slot: &Mutex<Weak<T>>,
+    usable: impl FnOnce(&T) -> bool,
+    create: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E> {
+    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(shared) = slot.upgrade().filter(|shared| usable(shared)) {
+        return Ok(shared);
+    }
+    let shared = Arc::new(create()?);
+    *slot = Arc::downgrade(&shared);
+    Ok(shared)
+}
+
 /// Reference-counted owner of the raw Vulkan handles whose destruction
 /// must be sequenced last. Held as `Arc<VkShared>` by every struct
 /// (VulkanContext, VulkanGridRenderer, VulkanRenderer, VulkanBuffer,
@@ -114,15 +181,11 @@ impl Drop for Rollback<'_> {
 /// dispatches `shared.method(...)` calls straight to the device's
 /// dispatch table, so consumers don't have to write `shared.raw.method()`.
 pub struct VkShared {
-    // Declaration order = drop order. Vulkan rules:
-    //   * `vkDestroyDevice` requires the parent `Instance` to still be
-    //     alive (we look up the destroy entry point through it).
-    //   * `vkDestroyInstance` requires the loaded `libvulkan` symbols
-    //     (the `Entry`) to still be loaded.
+    // `vkDestroyDevice` requires the parent instance to still be alive, so the
+    // device is destroyed in `drop` before this reference to it is released.
     pub raw: Device,
-    pub instance: Instance,
+    pub(crate) instance: Arc<SharedInstance>,
     pub physical_device: vk::PhysicalDevice,
-    _entry: Entry,
 }
 
 // `ash::Device` / `ash::Instance` / `ash::Entry` are dispatch tables
@@ -146,8 +209,6 @@ impl Drop for VkShared {
             // queue.
             let _ = self.raw.device_wait_idle();
             self.raw.destroy_device(None);
-            self.instance.destroy_instance(None);
-            // `_entry` drops here, unloading `libvulkan`.
         }
     }
 }
@@ -233,11 +294,6 @@ pub struct VulkanContext {
     // the Drop impl (drop order = declaration order).
     surface: vk::SurfaceKHR,
     surface_loader: khr::surface::Instance,
-    /// Debug-utils messenger, present only when validation layers
-    /// were requested via `AUTOMEXIA_VULKAN_VALIDATION=1`. Drops before
-    /// `instance` (declaration order) so the messenger handle is
-    /// destroyed while the instance is still alive.
-    _debug_messenger: Option<DebugMessenger>,
 }
 
 /// Owns one `vk::DebugUtilsMessengerEXT` and its loader. Destroyed
@@ -286,24 +342,17 @@ impl VulkanContext {
         let scale = sugarloaf_window.scale;
 
         // Declaration order matters on failure: locals drop newest first, so
-        // the debug messenger goes before the instance it belongs to and the
-        // loader is unloaded last.
-        let entry = unsafe { Entry::load() }.map_err(VulkanInitError::Loader)?;
+        // whatever `rollback` destroys goes before the instance.
+        let extension = surface_extension(sugarloaf_window)?;
+        let instance = shared_or_create(
+            &INSTANCE,
+            |shared| shared.surface_extension == extension,
+            || SharedInstance::create(extension),
+        )?;
         let mut rollback = Rollback::default();
 
-        let validation_requested = validation_requested();
-        let instance = create_instance(&entry, sugarloaf_window, validation_requested)?;
-        rollback.push({
-            let instance = instance.clone();
-            move || unsafe { instance.destroy_instance(None) }
-        });
-        let _debug_messenger = if validation_requested {
-            create_debug_messenger(&entry, &instance)
-        } else {
-            None
-        };
-        let surface_loader = khr::surface::Instance::new(&entry, &instance);
-        let surface = create_surface(&entry, &instance, sugarloaf_window)?;
+        let surface_loader = khr::surface::Instance::new(&instance.entry, &instance);
+        let surface = create_surface(&instance.entry, &instance, sugarloaf_window)?;
         rollback.push({
             let surface_loader = surface_loader.clone();
             move || unsafe { surface_loader.destroy_surface(surface, None) }
@@ -381,7 +430,6 @@ impl VulkanContext {
             raw: device,
             instance,
             physical_device,
-            _entry: entry,
         });
 
         Ok(VulkanContext {
@@ -406,7 +454,6 @@ impl VulkanContext {
             pipeline_cache,
             surface,
             surface_loader,
-            _debug_messenger,
         })
     }
 
@@ -1141,12 +1188,9 @@ impl Drop for VulkanContext {
             self.swapchain_loader
                 .destroy_swapchain(self.swapchain, None);
             self.surface_loader.destroy_surface(self.surface, None);
-            // `_debug_messenger` (declared after this Drop's body
-            // unwind path completes) drops before `shared` (declared
-            // before it), so the messenger handle is destroyed while
-            // the instance is still alive. `vkDestroyDevice` and
-            // `vkDestroyInstance` run in `VkShared::drop` once the
-            // last `Arc<VkShared>` clone is gone.
+            // `vkDestroyDevice` runs in `VkShared::drop` once the last
+            // `Arc<VkShared>` clone is gone, and `vkDestroyInstance`
+            // once no device of any window needs the instance.
         }
     }
 }
@@ -1216,9 +1260,22 @@ fn save_pipeline_cache(device: &Device, cache: vk::PipelineCache) {
 // Internal helpers (free functions so `new()` stays readable).
 // -------------------------------------------------------------------------
 
+/// The platform surface extension that this window's handles need.
+fn surface_extension(window: &SugarloafWindow) -> Result<&'static CStr, VulkanInitError> {
+    let display = window
+        .display_handle()
+        .map_err(|_| VulkanInitError::UnsupportedWindow)?;
+    match display.as_raw() {
+        RawDisplayHandle::Xlib(_) => Ok(khr::xlib_surface::NAME),
+        RawDisplayHandle::Xcb(_) => Ok(khr::xcb_surface::NAME),
+        RawDisplayHandle::Wayland(_) => Ok(khr::wayland_surface::NAME),
+        _ => Err(VulkanInitError::UnsupportedWindow),
+    }
+}
+
 fn create_instance(
     entry: &Entry,
-    window: &SugarloafWindow,
+    surface_extension: &CStr,
     enable_validation: bool,
 ) -> Result<Instance, VulkanInitError> {
     let app_name = c"sugarloaf";
@@ -1233,18 +1290,8 @@ fn create_instance(
     // handle we were given. Adding extensions the driver doesn't
     // advertise makes `create_instance` fail, so we match the window
     // type exactly instead of asking for all three.
-    let mut extensions: Vec<*const c_char> = vec![khr::surface::NAME.as_ptr()];
-    let display = window
-        .display_handle()
-        .map_err(|_| VulkanInitError::UnsupportedWindow)?;
-    match display.as_raw() {
-        RawDisplayHandle::Xlib(_) => extensions.push(khr::xlib_surface::NAME.as_ptr()),
-        RawDisplayHandle::Xcb(_) => extensions.push(khr::xcb_surface::NAME.as_ptr()),
-        RawDisplayHandle::Wayland(_) => {
-            extensions.push(khr::wayland_surface::NAME.as_ptr())
-        }
-        _ => return Err(VulkanInitError::UnsupportedWindow),
-    }
+    let mut extensions: Vec<*const c_char> =
+        vec![khr::surface::NAME.as_ptr(), surface_extension.as_ptr()];
 
     // Validation: append `VK_EXT_debug_utils` so we can install a
     // messenger callback after instance creation. The layer
@@ -1677,6 +1724,51 @@ fn guess_composite_alpha(
     .into_iter()
     .find(|mode| supported_alpha.contains(*mode))
     .unwrap_or(CompositeAlphaFlagsKHR::OPAQUE)
+}
+
+#[cfg(test)]
+#[test]
+fn windows_share_one_value_until_the_last_of_them_drops_it() -> Result<(), ()> {
+    let slot = Mutex::new(Weak::new());
+    let created = std::cell::Cell::new(0);
+    let open = |usable: bool| {
+        shared_or_create(
+            &slot,
+            |_| usable,
+            || {
+                created.set(created.get() + 1);
+                Ok::<_, ()>(created.get())
+            },
+        )
+    };
+
+    let first = open(true)?;
+    let second = open(true)?;
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "a second window joins the first"
+    );
+    drop(first);
+    let third = open(true)?;
+    assert!(Arc::ptr_eq(&second, &third), "one window still holds it");
+    assert_eq!(created.get(), 1);
+
+    let other = open(false)?;
+    assert_eq!(
+        (*other, created.get()),
+        (2, 2),
+        "an unusable one is replaced"
+    );
+    drop((second, third, other));
+    assert_eq!(*open(true)?, 3, "the next window starts afresh");
+
+    // A failure is not remembered: the next window tries again.
+    let empty = Mutex::new(Weak::<u8>::new());
+    let failed = shared_or_create(&empty, |_| true, || Err("no driver"));
+    assert_eq!(failed, Err("no driver"));
+    let retried = shared_or_create(&empty, |_| true, || Ok::<_, &str>(7));
+    assert_eq!(retried, Ok(Arc::new(7)));
+    Ok(())
 }
 
 #[cfg(test)]

@@ -38,6 +38,9 @@ before PTY allocation. Explicit environment batches are checked before wide
 copies and use native ordinal name identity with last-override precedence;
 see [ADR 0071](adr/0071-validated-windows-launch-boundaries.md).
 
+Screen edits follow the VT rules around the cursor. Deleting characters moves and
+blanks only cells at and right of the cursor, however large the count.
+
 The native PTY adapter selects the core grid's resize policy before output is
 served. ConPTY (including WSL on Windows) retains its history-free mutable
 viewport origin; Unix PTYs retain their native reflow behavior. Wrapped history
@@ -47,7 +50,9 @@ native trailing padding cannot create extra logical output rows. Native seam
 partitioning preserves the final real cell, including inter-column blanks, and
 the native cursor reserves its cell at an exact shrink margin. All-blank soft
 wraps retain their spaces when copied; only hard breaks create newlines. Forced wraps,
-cursor distance and text extras remain owned by the grid. Prompt
+cursor distance and text extras remain owned by the grid. A pending wrap at the
+last column ends with a line feed, reverse index, or character or line edit, so
+the next character never wraps from a row the cursor has left. Prompt
 editing does not authorize claiming historical repaint rows. See
 [ADR 0048](adr/0048-native-resize-and-prompt-ownership.md).
 For mixed-axis native resizing, column reflow precedes height reduction so live
@@ -456,7 +461,10 @@ exposed pixels after a client resize, while a failed present remains eligible
 for an identical retry.
 
 Backend selection belongs to `rio-backend::config::renderer`, which resolves the
-features compiled into its Sugarloaf dependency. Native window transparency uses
+features compiled into its Sugarloaf dependency. On Linux, windows of the native
+Vulkan backend share one `VkInstance`, destroyed with the last of them:
+NVIDIA's Wayland driver clears process-wide state when any instance is
+destroyed, which crashed the remaining windows. Native window transparency uses
 that same decision: softbuffer's opaque RGB contract must not be advertised as
 per-pixel desktop transparency. Windows WGPU first initializes DirectComposition
 alone, avoiding unused WGL surfaces that change the HWND pixel format. If it is

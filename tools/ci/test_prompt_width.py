@@ -136,16 +136,24 @@ class Screen:
 
 
 class Session:
-    def __init__(self, shell: str, locale: str, directory: Path) -> None:
+    def __init__(
+        self,
+        shell: str,
+        locale: str,
+        directory: Path,
+        profile: str | None = None,
+        environment: dict[str, str] | None = None,
+    ) -> None:
         integration = ROOT / "shell-integration" / shell / f"automexia.{shell}"
         rc = directory / (".zshrc" if shell == "zsh" else "rc")
-        rc.write_text(f"source '{integration}'\n", encoding="utf-8")
+        rc.write_text(profile or f"source '{integration}'\n", encoding="utf-8")
         argv = (
             [shutil.which("zsh"), "--no-globalrcs", "-i"]
             if shell == "zsh"
             else [shutil.which("bash"), "--noprofile", "--rcfile", str(rc), "-i"]
         )
         environment = {
+            **(environment or {}),
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(directory),
             "ZDOTDIR": str(directory),
