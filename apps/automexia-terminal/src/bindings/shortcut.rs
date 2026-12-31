@@ -40,6 +40,7 @@ pub(crate) fn palette_binding_target(
         | SelectPrevLocalTab
         | CloneSplitRight
         | CloneSplitDown
+        | JumpToWaitingPane
         | ToggleViMode
         | ToggleAppearanceTheme
         | PreviewSelectedImage
@@ -90,6 +91,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         SelectPaneRight => Action::SelectPaneRight,
         SelectPaneUp => Action::SelectPaneUp,
         SelectPaneDown => Action::SelectPaneDown,
+        JumpToWaitingPane => Action::JumpToWaitingPane,
         CloseCurrentSplitOrTab => Action::CloseCurrentSplitOrTab,
         ConfigEditor => Action::ConfigEditor,
         OpenSettings => Action::OpenSettings,

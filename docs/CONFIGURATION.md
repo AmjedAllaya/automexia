@@ -131,6 +131,7 @@ opacity = 1.0
 [navigation]
 mode = "Tab"
 hide-if-single = false
+vertical-tabs = false
 max-tab-width = 184
 
 [fonts]
@@ -160,7 +161,9 @@ blinking = false
 | `confirm-before-close` | bool / `true` | Ask before closing a pane or tab that is still running something. See [closing something that is still running](user-guide/workspace.md#closing-something-that-is-still-running). |
 | `copy-on-select` | bool / `false` | Copy selection automatically. Selection-aware `Ctrl+C` works independently. |
 | `paste-images` | bool / `true` | When the clipboard holds a picture and no text, save it on this computer and paste its path. See [pasting a screenshot](user-guide/files-and-images.md#paste-a-screenshot-into-a-program-or-agent). |
+| `right-click-menu` | bool / `true` | Right-click opens the [terminal menu](user-guide/shortcuts.md#terminal-menu). Off, it copies the selection or pastes. |
 | `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |
+| `keep-shell-prompt` | bool / `false` | Show your shell's own prompt instead of Automexia's in Bash, Zsh, PowerShell and Command Prompt. Applies to new sessions. See [Keeping your own prompt](user-guide/commands-and-shell.md#keeping-your-own-prompt). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |
@@ -194,6 +197,8 @@ Unix and is used by the open-config action.
 | `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. Same range and clamping as `scroll.multiplier`, so a hand-edited `0`, negative or non-finite value cannot divide by zero, reverse the scroll direction or freeze scrolling. A key left out of `[scroll]` keeps its own default. |
 | `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
 | `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
+| `notifications.command-finished` | bool / `true` | Mark a pane you are not looking at, and notify while its window is unfocused, when a long shell-integrated command ends. |
+| `notifications.command-finished-after-seconds` | seconds / `30` | How long a command must run for its end to raise an alert. |
 | `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
 | `agents.on-error` | `"defer"` or `"deny"` / `"defer"` | What an agent's hook does when Automexia cannot be asked: `defer` lets the agent show its own prompt, `deny` blocks the call. See [Agent workspace](#agent-workspace). |
 | `agents.checkpoints` | bool / `true` | While the agent workspace is on, save a copy of the project's files before each prompt an agent works on. See [Checkpoints](user-guide/agent-workspace.md#checkpoints). |
@@ -278,6 +283,7 @@ border-radius = 0
 | `current-working-directory` | bool / `true` | New sessions may inherit validated directory metadata. Alias: `cwd`. |
 | `use-terminal-title` | bool / `false` | Legacy parser compatibility only; the current tab title pipeline does not consume this field. |
 | `hide-if-single` | bool / `false` | Hide global tab chrome only when one tab exists. |
+| `vertical-tabs` | bool / `false` | List tabs, and the programs in them that report a status, down the left side. Windows narrower than 640 logical pixels keep tabs on top. |
 | `use-split` | bool / `true` | Enable split actions/default bindings. |
 | `open-config-with-split` | bool / `true` | Open configuration using the split-aware workflow. |
 | `unfocused-split-opacity` | float / `0.7` | Clamped to `0.15…1.0`; `1.0` disables dimming. |
@@ -1374,6 +1380,18 @@ notifications off, use Settings > Terminal > Program notifications, or:
 ```toml
 [notifications]
 from-output = false
+```
+
+`from-output` also covers what a program says through
+[program status](guide/terminal-experience.md#program-and-agent-status) and the
+attention a bell asks for. Alerts about long commands come from Automexia's own
+shell integration, so they have their own settings. They are also in Settings >
+Terminal:
+
+```toml
+[notifications]
+command-finished = true
+command-finished-after-seconds = 30
 ```
 
 Titles are limited to 256 characters and bodies to 2048, and control

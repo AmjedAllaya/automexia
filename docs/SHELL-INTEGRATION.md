@@ -310,6 +310,11 @@ Windows `cmd.exe` paths cannot contain control characters and are not changed.
 `tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
 with hostile names and inspects the exact bytes sent to the terminal.
 
+On Windows, a reported folder on a network share (`\\server\share`) is ignored,
+because looking at it would sign in to that server with your Windows account.
+The `\\wsl.localhost` and `\\wsl$` shares are used as usual. To have new panes
+follow you into a network share, map it to a drive letter.
+
 ## Testing
 
 Test each supported installed shell with integration enabled, disabled, missing,
