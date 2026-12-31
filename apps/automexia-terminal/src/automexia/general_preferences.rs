@@ -104,6 +104,7 @@ general_preferences! {
         scrollbar => enable_scroll_bar;
         audio_bell => bell.audio;
         output_notifications => notifications.from_output;
+        command_alerts => notifications.command_finished;
         check_updates => updates.check_automatically;
         cursor_blink => cursor.blinking;
         alt_escape => keyboard.disable_ctlseqs_alt;
@@ -119,6 +120,7 @@ general_preferences! {
     }
     numbers {
         cursor_interval: u64 => cursor.blinking_interval, 350, 1200;
+        command_alert_seconds: u64 => notifications.command_finished_after_seconds, 1, 86400;
         scroll_multiplier: f64 => scroll.multiplier, 0.1, 100.0;
         scroll_divider: f64 => scroll.divider, 0.1, 100.0;
         history_limit: usize => scrollback_history_limit, 0, 1000000;

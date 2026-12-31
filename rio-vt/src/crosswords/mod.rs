@@ -95,6 +95,10 @@ pub const MIN_LINES: usize = 1;
 /// one audible bell) per byte.
 const MIN_BELL_INTERVAL: crate::time::Duration = crate::time::Duration::from_millis(200);
 
+/// Commands shorter than this are not reported as finished. It also bounds how
+/// often output that imitates shell marks can raise the event.
+const COMMAND_FINISHED_FLOOR_MS: u64 = 1_000;
+
 /// Whether a bell at `now` is far enough from the last emitted one.
 #[inline]
 fn bell_due(last: Option<crate::time::Instant>, now: crate::time::Instant) -> bool {
@@ -5958,6 +5962,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 (prompt_id, None)
             }
         };
+        if let Some(elapsed_ms) =
+            elapsed_ms.filter(|&elapsed| elapsed >= COMMAND_FINISHED_FLOOR_MS)
+        {
+            self.event_proxy.send_event(
+                RioEvent::CommandFinished {
+                    route_id: self.route_id,
+                    elapsed_ms,
+                    exit_code,
+                },
+                self.window_id,
+            );
+        }
         let history = self.grid.history_size() as i32;
         let screen_lines = self.grid.screen_lines() as i32;
         // The completed command belongs to the newest matching prompt. Search
@@ -7083,7 +7099,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
             return;
         }
         self.last_bell = Some(now);
-        self.event_proxy.send_event(RioEvent::Bell, self.window_id);
+        self.event_proxy
+            .send_event(RioEvent::Bell(self.route_id), self.window_id);
     }
 
     #[inline]
@@ -13651,7 +13668,7 @@ mod tests {
 
         impl EventListener for BellCounter {
             fn send_event(&self, event: RioEvent, _id: WindowId) {
-                if matches!(event, RioEvent::Bell) {
+                if matches!(event, RioEvent::Bell(_)) {
                     *self.bells.borrow_mut() += 1;
                 }
             }

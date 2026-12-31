@@ -35,6 +35,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod alerts;
 mod color_preview;
 mod decisions;
 mod fonts;
@@ -1596,12 +1597,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
             }
             RioEventType::Rio(RioEvent::ProgramStatus(route_id)) => {
-                if let Some(route) = self.router.routes.get_mut(&window_id) {
-                    let context_manager = &mut route.window.screen.context_manager;
-                    if context_manager.refresh_program_status(route_id) {
-                        route.request_overlay_redraw();
-                    }
-                }
+                self.program_status_in_pane(window_id, route_id);
+            }
+            RioEventType::Rio(RioEvent::CommandFinished {
+                route_id,
+                elapsed_ms,
+                exit_code,
+            }) => {
+                self.command_finished_in_pane(window_id, route_id, elapsed_ms, exit_code);
             }
             RioEventType::Rio(RioEvent::SelectionScrollTick) => {
                 if let Some(route) = self.router.routes.get_mut(&window_id) {
@@ -1609,11 +1612,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     route.request_redraw();
                 }
             }
-            RioEventType::Rio(RioEvent::Bell) => {
+            RioEventType::Rio(RioEvent::Bell(route_id)) => {
                 // Handle audio bell
                 if self.config.bell.audio {
                     self.handle_audio_bell();
                 }
+                self.bell_in_pane(window_id, route_id);
             }
             RioEventType::Rio(RioEvent::DesktopNotification { title, body }) => {
                 // Output must not interrupt someone already looking at the
@@ -3794,6 +3798,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
 
                 route.window.screen.on_focus_change(focused);
+                if focused {
+                    // Some window managers keep asking until told to stop.
+                    route.window.winit_window.request_user_attention(None);
+                }
             }
 
             WindowEvent::Occluded(occluded) => {

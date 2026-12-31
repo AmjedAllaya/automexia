@@ -6,8 +6,9 @@
 // island.rs was originally retired from boo editor
 // which is licensed under MIT license.
 
+use crate::context::attention::Marker;
 use crate::context::ContextManager;
-use crate::renderer::agent_status::{self, Marker};
+use crate::renderer::agent_status;
 use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
 use crate::renderer::tab_menu::{self, TabMenuLayout, TabMenuTarget};
@@ -1935,9 +1936,7 @@ impl Island {
                 );
             }
 
-            let marker = context_manager
-                .tab_program_status(tab_index)
-                .and_then(Marker::of);
+            let marker = context_manager.tab_marker(tab_index);
             if let Some(marker) = marker.filter(|_| !hidden_by_drag) {
                 agent_status::draw(
                     sugarloaf,
@@ -2144,10 +2143,7 @@ impl Island {
                     12,
                 );
             }
-            if let Some(marker) = context_manager
-                .tab_program_status(drag_idx)
-                .and_then(Marker::of)
-            {
+            if let Some(marker) = context_manager.tab_marker(drag_idx) {
                 agent_status::draw(
                     sugarloaf,
                     tab_marker_center(
@@ -3006,10 +3002,7 @@ fn draw_pane_local_tab_rails(
                     &icon_opts,
                 );
             }
-            let marker = context
-                .and_then(|context| context.program_status.as_ref())
-                .and_then(Marker::of);
-            if let Some(marker) = marker {
+            if let Some(marker) = context.and_then(|context| context.marker()) {
                 agent_status::draw(
                     sugarloaf,
                     [tab.x + 10.0 + metrics.local_tab_icon_size, tab.y + 7.0],

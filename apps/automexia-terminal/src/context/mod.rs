@@ -1,4 +1,5 @@
 pub mod activity;
+pub(crate) mod attention;
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
@@ -193,6 +194,10 @@ pub struct Context<T: EventListener> {
     pub ime: Ime,
     /// What this pane's programs report with OSC 7501.
     pub program_status: Option<rio_backend::ansi::program_status::ProgramStatus>,
+    /// What happened here while the user was looking elsewhere.
+    unseen: Option<attention::Unseen>,
+    /// The newest program status already offered as a desktop notification.
+    announced_revision: u64,
     managed_session: Option<ManagedSessionGuard>,
     _io_thread: Option<PtyWorkerLease>,
     shutdown_requested: AtomicBool,
@@ -518,6 +523,8 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         title: ContextTitle::default(),
         ime: Ime::new(),
         program_status: None,
+        unseen: None,
+        announced_revision: 0,
         managed_session: None,
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
@@ -697,6 +704,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: ContextTitle::default(),
             ime: Ime::new(),
             program_status: None,
+            unseen: None,
+            announced_revision: 0,
             managed_session: Some(ManagedSessionGuard {
                 runner,
                 lease,
@@ -1132,6 +1141,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: ContextTitle::default(),
             ime: Ime::new(),
             program_status: None,
+            unseen: None,
+            announced_revision: 0,
             managed_session: None,
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),

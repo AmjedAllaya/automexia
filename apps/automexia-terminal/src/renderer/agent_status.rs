@@ -1,9 +1,9 @@
-//! How a program's status (OSC 7501) looks on tabs and panes. Every state has
-//! its own shape as well as its own colour, so it reads without colour too.
+//! How a pane's marker looks on tabs and panes. Every marker has its own shape
+//! as well as its own colour, so it reads without colour too.
 
+use crate::context::attention::Marker;
 use crate::context::ContextManager;
 use crate::renderer::ui_theme::{color_u8, readable_on, UiTheme};
-use rio_backend::ansi::program_status::{BlockedKind, ProgramState, ProgramStatus};
 use rio_backend::config::presentation::FooterAppearance;
 use rio_backend::event::EventProxy;
 use rio_backend::sugarloaf::text::DrawOpts;
@@ -22,73 +22,36 @@ const BADGE_TOP_MARGIN: f32 = 6.0;
 /// A pane narrower than this has no room for words.
 const BADGE_MIN_PANE_WIDTH: f32 = 260.0;
 
+/// How a marker is drawn, apart from its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Marker {
-    Blocked,
-    Failed,
-    Working,
-    Done,
+enum Shape {
+    /// Work in progress.
+    Ring,
+    /// A small filled dot.
+    Dot,
+    /// A filled circle with a sign in it.
+    Sign(&'static str),
 }
 
 impl Marker {
-    /// The marker for a status; `None` when there is nothing to tell.
-    pub(crate) fn of(status: &ProgramStatus) -> Option<Self> {
-        match status.state {
-            ProgramState::Blocked => Some(Self::Blocked),
-            ProgramState::Working => Some(Self::Working),
-            ProgramState::Error if !status.seen => Some(Self::Failed),
-            ProgramState::Done if !status.seen => Some(Self::Done),
-            _ => None,
-        }
-    }
-
     pub(crate) fn color(self, theme: &UiTheme) -> [f32; 4] {
         match self {
-            Self::Blocked => theme.warning,
+            Self::Blocked | Self::Bell => theme.warning,
             Self::Failed => theme.danger,
             Self::Working => theme.accent,
             Self::Done => theme.success,
         }
     }
 
-    /// Working is a ring; the others are filled and carry a sign.
-    fn glyph(self) -> Option<&'static str> {
+    fn shape(self) -> Shape {
         match self {
-            Self::Blocked => Some("!"),
-            Self::Failed => Some("×"),
-            Self::Done => Some("✓"),
-            Self::Working => None,
+            Self::Blocked => Shape::Sign("!"),
+            Self::Failed => Shape::Sign("×"),
+            Self::Done => Shape::Sign("✓"),
+            Self::Working => Shape::Ring,
+            Self::Bell => Shape::Dot,
         }
     }
-}
-
-/// The status in words, such as `codex needs permission`.
-pub(crate) fn label(status: &ProgramStatus) -> Cow<'static, str> {
-    let name = status
-        .app
-        .as_deref()
-        .or(status.title.as_deref())
-        .unwrap_or("Program");
-    let text = match (status.state, status.kind, status.progress) {
-        (ProgramState::Blocked, Some(BlockedKind::Permission), _) => {
-            format!("{name} needs permission")
-        }
-        (ProgramState::Blocked, Some(BlockedKind::Question), _) => {
-            format!("{name} has a question")
-        }
-        (ProgramState::Blocked, Some(BlockedKind::Auth), _) => {
-            format!("{name} needs you to sign in")
-        }
-        (ProgramState::Blocked, None, _) => format!("{name} is waiting for you"),
-        (ProgramState::Working, _, Some(progress)) => {
-            format!("{name} is working · {progress}%")
-        }
-        (ProgramState::Working, _, None) => format!("{name} is working"),
-        (ProgramState::Done, _, _) => format!("{name} finished"),
-        (ProgramState::Error, _, _) => format!("{name} failed"),
-        (ProgramState::Idle, _, _) => format!("{name} is idle"),
-    };
-    Cow::Owned(text)
 }
 
 /// Draw a marker centred on `(x, y)`. `behind` is the surface it sits on.
@@ -115,9 +78,18 @@ pub(crate) fn draw(
         );
     };
     // A thin halo separates the marker from the icon below it.
+    let glyph = match marker.shape() {
+        Shape::Dot => {
+            dot(MARKER_SIZE - 1.0, behind, order);
+            dot(MARKER_SIZE - 4.0, color, order.saturating_add(1));
+            return;
+        }
+        Shape::Ring => None,
+        Shape::Sign(sign) => Some(sign),
+    };
     dot(MARKER_SIZE + 3.0, behind, order);
     dot(MARKER_SIZE, color, order.saturating_add(1));
-    let Some(glyph) = marker.glyph() else {
+    let Some(glyph) = glyph else {
         dot(MARKER_SIZE - 5.0, behind, order.saturating_add(2));
         return;
     };
@@ -137,8 +109,11 @@ pub(crate) fn draw(
 }
 
 /// The words a pane badge shows. Work in progress needs none.
-fn badge_text(marker: Marker, status: &ProgramStatus) -> Option<Cow<'static, str>> {
-    (marker != Marker::Working).then(|| label(status))
+fn badge_text(
+    marker: Marker,
+    label: Option<Cow<'static, str>>,
+) -> Option<Cow<'static, str>> {
+    label.filter(|_| marker != Marker::Working)
 }
 
 /// Where the badge of one pane goes: its top right corner. `pane` is the
@@ -179,10 +154,8 @@ pub(crate) fn draw_pane_badges(
     let grid = context_manager.current_grid();
     let margin = grid.get_scaled_margin();
     for item in grid.contexts().values() {
-        let Some(status) = item.context().program_status.as_ref() else {
-            continue;
-        };
-        let Some(marker) = Marker::of(status) else {
+        let context = item.context();
+        let Some(marker) = context.marker() else {
             continue;
         };
         let [left, top, width, height] = crate::layout::pane_terminal_rect_with_footer(
@@ -197,7 +170,8 @@ pub(crate) fn draw_pane_badges(
             width / scale,
             height / scale,
         ];
-        draw_badge(sugarloaf, pane, marker, status, theme);
+        let text = badge_text(marker, context.marker_label());
+        draw_badge(sugarloaf, pane, marker, text, theme);
     }
 }
 
@@ -205,7 +179,7 @@ fn draw_badge(
     sugarloaf: &mut Sugarloaf,
     pane: [f32; 4],
     marker: Marker,
-    status: &ProgramStatus,
+    text: Option<Cow<'static, str>>,
     theme: &UiTheme,
 ) {
     let opts = DrawOpts {
@@ -213,7 +187,6 @@ fn draw_badge(
         color: color_u8(theme.text),
         ..DrawOpts::default()
     };
-    let text = badge_text(marker, status);
     let text_width = text
         .as_deref()
         .map_or(0.0, |text| sugarloaf.text_mut().measure(text, &opts));

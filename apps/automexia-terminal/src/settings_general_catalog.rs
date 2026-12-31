@@ -37,6 +37,8 @@ definitions! {
     scrollbar, "enable-scroll-bar", Terminal, Immediate, "Show scrollbar", "Show the terminal history scrollbar.";
     audio_bell, "bell.audio", Terminal, Immediate, "Audible bell", "Allow applications to ring the system bell.";
     output_notifications, "notifications.from-output", Terminal, Immediate, "Program notifications", "Let programs show desktop notifications while the window is in the background.";
+    command_alerts, "notifications.command-finished", Terminal, Immediate, "Long command alerts", "Mark the tab, and notify while the window is in the background, when a long command ends.";
+    command_alert_seconds, "notifications.command-finished-after-seconds", Terminal, Immediate, "Long command threshold", "Seconds a command must run for its end to raise an alert; 1–86400.";
     program_clipboard_write, "program-clipboard-write", Terminal, Immediate, "Let programs copy to the clipboard", "Programs, including remote ones, can replace the clipboard from the pane you are using. They can never read it.";
     check_updates, "updates.check-automatically", Advanced, Immediate, "Check for updates automatically", "Once a day, ask GitHub whether a newer release is published. Nothing is installed without a click.";
     cursor_blink, "cursor.blinking", Terminal, Immediate, "Blinking cursor", "Animate the input cursor.";
@@ -269,7 +271,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 31);
+        assert_eq!(catalog.entries().len(), 33);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");
