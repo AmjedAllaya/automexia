@@ -35,6 +35,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod alerts;
 mod color_preview;
 mod decisions;
 mod fonts;
@@ -1596,12 +1597,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
             }
             RioEventType::Rio(RioEvent::ProgramStatus(route_id)) => {
-                if let Some(route) = self.router.routes.get_mut(&window_id) {
-                    let context_manager = &mut route.window.screen.context_manager;
-                    if context_manager.refresh_program_status(route_id) {
-                        route.request_overlay_redraw();
-                    }
-                }
+                self.program_status_in_pane(window_id, route_id);
+            }
+            RioEventType::Rio(RioEvent::CommandFinished {
+                route_id,
+                elapsed_ms,
+                exit_code,
+            }) => {
+                self.command_finished_in_pane(window_id, route_id, elapsed_ms, exit_code);
             }
             RioEventType::Rio(RioEvent::SelectionScrollTick) => {
                 if let Some(route) = self.router.routes.get_mut(&window_id) {
@@ -1609,11 +1612,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     route.request_redraw();
                 }
             }
-            RioEventType::Rio(RioEvent::Bell) => {
+            RioEventType::Rio(RioEvent::Bell(route_id)) => {
                 // Handle audio bell
                 if self.config.bell.audio {
                     self.handle_audio_bell();
                 }
+                self.bell_in_pane(window_id, route_id);
             }
             RioEventType::Rio(RioEvent::DesktopNotification { title, body }) => {
                 // Output must not interrupt someone already looking at the
@@ -2170,6 +2174,19 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             return;
         }
 
+        // The menu is painted above the approval card, so it answers first: a
+        // click on one of its entries must never reach the card underneath.
+        if route
+            .window
+            .screen
+            .handle_context_menu_window_event(&event, &mut self.router.clipboard)
+        {
+            // A covered pane's resize/selection cursor must not leak into the view.
+            route.window.winit_window.set_cursor(CursorIcon::Default);
+            route.request_overlay_redraw();
+            return;
+        }
+
         // The Welcome screen draws no card, so none may take its input.
         if route.path == RoutePath::Terminal
             && route
@@ -2259,6 +2276,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     };
                 let preview_changed = route.path == RoutePath::Terminal
                     && route.window.screen.update_image_preview_hover();
+                if route.path == RoutePath::Terminal
+                    && route.window.screen.update_link_hover()
+                {
+                    route.request_redraw();
+                }
                 if highlight_changed || preview_changed {
                     let cursor = if route.window.screen.highlighted_hint().is_some() {
                         CursorIcon::Pointer
@@ -2535,6 +2557,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 if state == ElementState::Pressed && button == MouseButton::Left {
                     route.window.screen.mouse.hint_click_latched = None;
                     route.window.screen.mouse.image_preview_click_latched = false;
+                    route.window.screen.mouse.selection_gesture = false;
                 }
 
                 if state == ElementState::Pressed
@@ -2561,6 +2584,15 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             return;
                         }
                     }
+                }
+
+                // Only the left and right buttons act on the list of tabs;
+                // none of them pastes into the terminal from there.
+                if state == ElementState::Pressed
+                    && !matches!(button, MouseButton::Left | MouseButton::Right)
+                    && route.window.screen.over_tab_sidebar()
+                {
+                    return;
                 }
 
                 if state == ElementState::Pressed {
@@ -2717,6 +2749,14 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             route.request_redraw();
                         }
 
+                        if button == MouseButton::Right
+                            && route.window.screen.right_press_opens_menu()
+                            && route.window.screen.open_context_menu()
+                        {
+                            route.request_redraw();
+                            return;
+                        }
+
                         if button == MouseButton::Left
                             && route.window.screen.activate_image_preview_at_pointer()
                         {
@@ -2775,10 +2815,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             if let MouseButton::Left = button {
                                 let pos =
                                     route.window.screen.mouse_position(display_offset);
-                                route
-                                    .window
-                                    .screen
-                                    .on_left_click(pos, &mut self.router.clipboard);
+                                route.window.screen.on_left_click(pos);
                             }
 
                             route.request_redraw();
@@ -2861,11 +2898,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         };
                         let hint_click = latched_hint.is_some();
 
-                        if should_report_terminal_mouse(
-                            route.window.screen.modifiers.state().shift_key(),
-                            route.window.screen.mouse_mode(),
-                            hint_click,
-                        ) {
+                        // A press that made a selection was not reported, even
+                        // if Shift is up again by now.
+                        let selecting = button == MouseButton::Left
+                            && std::mem::take(
+                                &mut route.window.screen.mouse.selection_gesture,
+                            );
+
+                        if !selecting
+                            && should_report_terminal_mouse(
+                                route.window.screen.modifiers.state().shift_key(),
+                                route.window.screen.mouse_mode(),
+                                hint_click,
+                            )
+                        {
                             let code = match button {
                                 MouseButton::Left => 0,
                                 MouseButton::Middle => 1,
@@ -2882,10 +2928,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             return;
                         }
 
-                        // Releasing a drag selection copies it (with
-                        // copy-on-select) and must not activate a hint
-                        // sitting under the release point; hints fire on
-                        // plain clicks only, when no selection exists.
+                        // Releasing a selection copies it and must not
+                        // activate a hint sitting under the release point;
+                        // hints fire on plain clicks only, when no selection
+                        // exists.
                         if route.window.screen.selection_is_empty() {
                             if button == MouseButton::Left {
                                 if let Some(latched) = latched_hint {
@@ -2906,11 +2952,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                     }
                                 }
                             }
-                        } else if matches!(button, MouseButton::Left | MouseButton::Right)
-                            && self.config.copy_on_select
-                        {
-                            route.window.screen.copy_selection(
-                                ClipboardType::Clipboard,
+                        } else if selecting {
+                            route.window.screen.copy_finished_selection(
+                                self.config.copy_on_select,
                                 &mut self.router.clipboard,
                             );
                         }
@@ -2921,7 +2965,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             WindowEvent::CursorLeft { .. } => {
                 if route.window.screen.clear_close_button_hover()
                     | route.window.screen.clear_chrome_action_hover()
+                    | route.window.screen.clear_tab_sidebar_hover()
                     | route.window.screen.dismiss_image_preview_hover()
+                    | route.window.screen.clear_link_hover()
                 {
                     route.request_redraw();
                 }
@@ -2957,6 +3003,13 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 route.window.screen.mouse.x = x;
                 route.window.screen.mouse.y = y;
                 route.window.screen.mouse.raw_y = position.y;
+                // Before any overlay claims the move, so a pointer that left
+                // the terminal text takes the link address with it.
+                if route.path == RoutePath::Terminal
+                    && route.window.screen.update_link_hover()
+                {
+                    route.request_redraw();
+                }
 
                 if route.window.screen.renderer.confirm_quit.is_active() {
                     let scale = route.window.screen.sugarloaf.scale_factor();
@@ -3156,6 +3209,17 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
                 if route.window.screen.update_chrome_action_hover(x, y) {
                     route.request_redraw();
+                }
+                // A selection or a resize that started in a pane keeps the
+                // pointer while it passes over the list of tabs.
+                if route.window.screen.update_tab_sidebar_hover() {
+                    route.request_redraw();
+                }
+                if route.window.screen.mouse.left_button_state == ElementState::Released
+                    && route.window.screen.over_tab_sidebar()
+                {
+                    route.window.winit_window.set_cursor(CursorIcon::Default);
+                    return;
                 }
                 if route.window.screen.is_hovering_session_footer(x, y) {
                     route.window.winit_window.set_cursor(CursorIcon::Default);
@@ -3514,6 +3578,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     }
                     WheelEventTarget::Terminal => {}
                 }
+                if route.window.screen.over_tab_sidebar() {
+                    let distance = match delta {
+                        MouseScrollDelta::LineDelta(_, lines) => lines * 32.0,
+                        MouseScrollDelta::PixelDelta(position) => logical_wheel_pixels(
+                            position.y,
+                            route.window.screen.sugarloaf.scale_factor(),
+                        )
+                            as f32,
+                    };
+                    if route.window.screen.scroll_tab_sidebar(distance) {
+                        route.request_redraw();
+                    }
+                    return;
+                }
                 // Focus the pane under the pointer before reading dimensions
                 // or delivering this same wheel event.
                 let _ = route.window.screen.select_current_based_on_wheel();
@@ -3645,7 +3723,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             WindowEvent::Ime(ime) => {
                 if route.window.screen.renderer.command_palette.is_enabled() {
                     route.window.screen.renderer.command_palette.set_composing(
-                        matches!(&ime, Ime::Preedit(text, _) if !text.is_empty()),
+                        match &ime {
+                            Ime::Preedit(text, _) => text,
+                            _ => "",
+                        },
                     );
                     if route
                         .window
@@ -3724,14 +3805,23 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
 
-                route.window.screen.terminal_ime(ime);
+                if route.window.screen.search_active() {
+                    route.window.screen.search_ime(ime);
+                } else {
+                    route.window.screen.terminal_ime(ime);
+                }
                 route.request_redraw();
             }
             WindowEvent::Touch(touch) => {
                 if route.window.screen.connection_hub_is_active() {
                     return;
                 }
-                on_touch(route, touch, &mut self.router.clipboard);
+                on_touch(
+                    route,
+                    touch,
+                    self.config.copy_on_select,
+                    &mut self.router.clipboard,
+                );
             }
 
             WindowEvent::Focused(focused) => {
@@ -3766,6 +3856,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
 
                 route.window.screen.on_focus_change(focused);
+                if focused {
+                    // Some window managers keep asking until told to stop.
+                    route.window.winit_window.request_user_attention(None);
+                }
             }
 
             WindowEvent::Occluded(occluded) => {
@@ -3830,8 +3924,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
 
-                let path = crate::platform::shell_escape(&path.to_string_lossy());
-                route.window.screen.paste(&(path + " "), true);
+                route.window.screen.paste_dropped_file(&path);
             }
 
             WindowEvent::Resized(new_size) => {

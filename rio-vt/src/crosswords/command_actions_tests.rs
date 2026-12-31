@@ -183,6 +183,51 @@ fn wsl_host_enter_receipt_matches_only_the_current_capable_prompt() {
     );
 }
 
+#[test]
+fn a_wsl_start_is_waited_for_until_the_distribution_prints() {
+    let mut t = terminal();
+    t.expect_wsl_start();
+    assert!(t.wsl_start().is_some());
+    // Windows names and clears its console before the distribution is up.
+    feed(&mut t, "\x1b]0;wsl.exe\x07\x1b[2J   \r\n");
+    assert!(t.wsl_start().is_some());
+    feed(&mut t, "fixture:~$ ");
+    assert!(t.wsl_start().is_none());
+
+    // A command that ended without printing is not still starting.
+    t.expect_wsl_start();
+    feed(&mut t, "\x1b]133;D;0\x07");
+    assert!(t.wsl_start().is_none());
+}
+
+#[test]
+fn a_wsl_typed_at_cmd_is_waited_for_from_enter() {
+    for (draft, waits) in [("wsl", true), ("wsl --list", false)] {
+        let mut t = terminal();
+        wsl_prompt(&mut t, "CMD", draft);
+        let _ = t.note_wsl_host_enter(std::time::Instant::now());
+        assert_eq!(t.wsl_start().is_some(), waits, "{draft}");
+    }
+}
+
+#[test]
+fn a_typed_wsl_is_waited_for_only_with_proof_that_it_was_typed() {
+    let mut t = terminal();
+    wsl_prompt(&mut t, "PowerShell", "");
+    feed(&mut t, "\x1b]133;B;amx-wsl=1\x07");
+    assert_eq!(t.note_wsl_host_enter(std::time::Instant::now()), None);
+    feed(&mut t, "\r\n\x1b]133;C;amx-wsl=1\x07");
+    assert!(t.wsl_start().is_some());
+    feed(&mut t, "fixture:~$ ");
+    assert!(t.wsl_start().is_none());
+
+    // A marker that output could have printed, with no Enter at the host.
+    let mut t = terminal();
+    wsl_prompt(&mut t, "PowerShell", "");
+    feed(&mut t, "\r\n\x1b]133;C;amx-wsl=1\x07");
+    assert!(t.wsl_start().is_none());
+}
+
 /// Counts the shutdown announcements a terminal sends.
 #[derive(Clone, Default)]
 struct RecordedEvents(std::sync::Arc<std::sync::atomic::AtomicUsize>);
@@ -742,6 +787,52 @@ fn command_actions_result_id_reuse_retires_old_generation() {
         t.command_output(t.last_command_handle().unwrap()).unwrap(),
         "second"
     );
+}
+
+/// A prompt the person kept, as Starship draws it: a blank row, their status
+/// row, then the input row. Only its first row carries `A`.
+fn kept_prompt(t: &mut Crosswords<VoidListener>, aid: u32) {
+    let style = "\x1b]1337;SetUserVar=semantic_prompt_style=b3du\x07";
+    let status = "project on main";
+    feed(
+        t,
+        &format!("{style}\x1b]133;A;aid={aid}\x07\r\n{status}\r\n> \x1b]133;B\x07"),
+    );
+}
+
+#[test]
+fn a_kept_multi_line_prompt_is_never_read_as_command_output() {
+    let mut t = terminal();
+    kept_prompt(&mut t, 1);
+    feed(
+        &mut t,
+        "echo hello\r\n\x1b]133;C\x07hello\r\n\x1b]133;D;0\x07",
+    );
+    kept_prompt(&mut t, 2);
+    let handle = t.last_command_handle().unwrap();
+    assert_eq!(t.command_text(handle).unwrap(), "echo hello");
+    assert_eq!(t.command_output(handle).unwrap(), "hello");
+}
+
+#[test]
+fn a_screen_clear_never_brings_back_a_kept_prompt() {
+    let mut t = terminal();
+    kept_prompt(&mut t, 1);
+    // The shell clears the screen and draws only its input line again.
+    feed(&mut t, "\x1b[H\x1b[2J> \x1b]133;B\x07");
+    let screen = t.bounds_to_string(Pos::new(Line(0), Column(0)), {
+        Pos::new(Line(7), Column(39))
+    });
+    assert_eq!(screen.trim(), ">", "a saved prompt row was drawn again");
+    // The remaining row still owns its input.
+    feed(
+        &mut t,
+        "echo after\r\n\x1b]133;C\x07after\r\n\x1b]133;D;0\x07",
+    );
+    kept_prompt(&mut t, 2);
+    let handle = t.last_command_handle().unwrap();
+    assert_eq!(t.command_text(handle).unwrap(), "echo after");
+    assert_eq!(t.command_output(handle).unwrap(), "after");
 }
 
 #[test]

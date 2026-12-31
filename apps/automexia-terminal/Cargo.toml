@@ -176,6 +176,7 @@ ahash = { version = "0.8.12", default-features = false, features = ["std"] }
 dunce = "1.0.5"
 rfd = { workspace = true, features = ["common-controls-v6"] }
 tinyvec = { version = "1.8.1", features = ["alloc"] }
+winreg = { workspace = true }
 windows-sys = { workspace = true, features = [
     "Win32_System_Com",
     "Win32_System_Console",

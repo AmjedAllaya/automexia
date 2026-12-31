@@ -110,14 +110,21 @@ fn an_allowed_write_names_its_pane_and_target() {
 
 #[test]
 fn an_allowed_terminal_still_never_reads_the_clipboard() {
-    for selector in ["c", "p", "s", ""] {
+    for (selector, target) in [("c", "c"), ("p", "p"), ("s", "s"), ("", "c")] {
         let recorder = allowed(format!("\x1b]52;{selector};?\x07").as_bytes());
-        assert!(recorder.events.borrow().iter().all(|event| !matches!(
+        let events = recorder.events.borrow();
+        assert!(events.iter().all(|event| !matches!(
             event,
-            RioEvent::ClipboardLoad(..)
-                | RioEvent::ClipboardStore(..)
-                | RioEvent::PtyWrite(..)
+            RioEvent::ClipboardLoad(..) | RioEvent::ClipboardStore(..)
         )));
+        let replies: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                RioEvent::PtyWrite(_, text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(replies, [format!("\x1b]52;{target};\x07")]);
     }
 }
 

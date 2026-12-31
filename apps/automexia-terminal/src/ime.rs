@@ -47,6 +47,19 @@ impl CompositionOwner {
 
 /// Composition is transient UI state, never unbounded terminal history.
 const MAX_PREEDIT_BYTES: usize = 4096;
+
+/// Composing text as a one-line text field shows it: no control characters and
+/// at most `max_bytes`.
+pub(crate) fn field_composition(text: &str, max_bytes: usize) -> String {
+    let mut shown = String::new();
+    for character in text.chars().filter(|c| !c.is_control()) {
+        if shown.len() + character.len_utf8() > max_bytes {
+            break;
+        }
+        shown.push(character);
+    }
+    shown
+}
 #[derive(Debug, Default)]
 pub struct Ime {
     /// Whether the IME is enabled.

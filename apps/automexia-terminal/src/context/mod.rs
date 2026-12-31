@@ -1,4 +1,5 @@
 pub mod activity;
+pub(crate) mod attention;
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
@@ -193,6 +194,10 @@ pub struct Context<T: EventListener> {
     pub ime: Ime,
     /// What this pane's programs report with OSC 7501.
     pub program_status: Option<rio_backend::ansi::program_status::ProgramStatus>,
+    /// What happened here while the user was looking elsewhere.
+    unseen: Option<attention::Unseen>,
+    /// The newest program status already offered as a desktop notification.
+    announced_revision: u64,
     managed_session: Option<ManagedSessionGuard>,
     _io_thread: Option<PtyWorkerLease>,
     shutdown_requested: AtomicBool,
@@ -405,6 +410,8 @@ pub struct ContextManagerConfig {
     pub scrollback_history_limit: usize,
     /// Whether panes let programs replace the clipboard with OSC 52.
     pub program_clipboard_write: bool,
+    /// Whether new sessions keep the person's own shell prompt.
+    pub keep_shell_prompt: bool,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -516,6 +523,8 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         title: ContextTitle::default(),
         ime: Ime::new(),
         program_status: None,
+        unseen: None,
+        announced_revision: 0,
         managed_session: None,
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
@@ -660,11 +669,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         #[cfg(not(target_os = "windows"))]
         let shell_pid = *pty.child.pid.clone() as u32;
         #[cfg(target_os = "windows")]
-        let shell_pid = pty
-            .child_watcher()
-            .pid()
-            .map(std::num::NonZeroU32::get)
-            .unwrap_or(0);
+        let shell_pid = {
+            pty.set_owner_window(window_id.into());
+            pty.child_watcher()
+                .pid()
+                .map(std::num::NonZeroU32::get)
+                .unwrap_or(0)
+        };
 
         let machine = Machine::new(
             Arc::clone(&terminal),
@@ -695,6 +706,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: ContextTitle::default(),
             ime: Ime::new(),
             program_status: None,
+            unseen: None,
+            announced_revision: 0,
             managed_session: Some(ManagedSessionGuard {
                 runner,
                 lease,
@@ -905,6 +918,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             )
         };
 
+        crate::automexia::shell_integration::apply_prompt_preference(
+            &mut launch_environment,
+            config.keep_shell_prompt,
+            std::env::var_os(crate::automexia::shell_integration::KEEP_PROMPT_ENV)
+                .is_some(),
+        );
+
         // Let any extension that offers a pane environment add its variables,
         // for example so an agent started here can find the agent workspace.
         // The host validates what it is offered; this reads memory only.
@@ -993,6 +1013,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
         }
+        // Installing WSL reports its own progress; a distribution that has to
+        // boot first leaves the pane empty.
+        if launch_descriptor.is_wsl() && !launch_descriptor.is_wsl_setup_install() {
+            terminal.expect_wsl_start();
+        }
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
         let pty;
@@ -1071,6 +1096,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     return Err(Box::new(err));
                 }
             };
+            pty.set_owner_window(window_id.into());
             shell_pid = pty
                 .child_watcher()
                 .pid()
@@ -1118,6 +1144,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: ContextTitle::default(),
             ime: Ime::new(),
             program_status: None,
+            unseen: None,
+            announced_revision: 0,
             managed_session: None,
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
@@ -2343,6 +2371,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        self.config.keep_shell_prompt = config.keep_shell_prompt;
         if self.config.program_clipboard_write != config.program_clipboard_write {
             self.config.program_clipboard_write = config.program_clipboard_write;
             // Every live terminal, including hidden local tabs and closed tabs
@@ -3030,6 +3059,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
             program_clipboard_write: config.program_clipboard_write,
+            keep_shell_prompt: config.keep_shell_prompt,
         };
 
         let current = self.current();

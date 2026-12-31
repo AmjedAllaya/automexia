@@ -166,6 +166,14 @@ profile that only inherits permissions from its folder still only inherits them
 afterwards, and rules of its own stay. A profile with exactly one copy of every
 inherited rule, which earlier versions left behind, inherits them again.
 
+A signed profile, one with an Authenticode signature block, is only read. Any
+change would break the signature, and PowerShell would then refuse the profile
+where signatures are required. The installer prints the lines to add above the
+signature block instead; add them and sign the profile again. Without them,
+Automexia's first session still has shell integration, and PowerShell started
+from inside it does not. The uninstaller likewise leaves a signed profile alone
+and says which lines to delete.
+
 ### Native command completion
 
 PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
@@ -301,6 +309,11 @@ This is done with shell builtins, so the prompt hook still starts no process.
 Windows `cmd.exe` paths cannot contain control characters and are not changed.
 `tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
 with hostile names and inspects the exact bytes sent to the terminal.
+
+On Windows, a reported folder on a network share (`\\server\share`) is ignored,
+because looking at it would sign in to that server with your Windows account.
+The `\\wsl.localhost` and `\\wsl$` shares are used as usual. To have new panes
+follow you into a network share, map it to a drive letter.
 
 ## Testing
 

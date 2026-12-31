@@ -72,6 +72,25 @@ pub fn run(
     Ok(Some(path_text::quoted(&path, destination) + " "))
 }
 
+/// The text a dropped file inserts into `pane`. A file name is untrusted: one
+/// that is not text, or holds a control character such as a line break, gives
+/// nothing. It reads no file and starts no process.
+pub fn dropped_text(file: &Path, pane: &Pane) -> Option<String> {
+    let path = file
+        .to_str()
+        .filter(|path| !path.chars().any(char::is_control))?;
+    let destination = match pane {
+        Pane::Local(destination) => destination,
+        // The other machine's shell is taken to be a POSIX one.
+        Pane::Remote => &Destination::Posix,
+    };
+    let guest = matches!(destination, Destination::Wsl { .. })
+        .then(|| super::places::guest_path_from_windows(path))
+        .flatten();
+    let path = guest.as_deref().unwrap_or(path);
+    Some(path_text::quoted(path, destination) + " ")
+}
+
 /// The path inside `distribution` of a file on a Windows drive, asked of the
 /// WSL launcher `wsl`.
 #[cfg(windows)]
@@ -157,6 +176,46 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_name_is_one_quoted_word() {
+        let file = Path::new("/tmp/my file;id&.txt");
+        for pane in [Pane::Local(Destination::Posix), Pane::Remote] {
+            assert_eq!(
+                dropped_text(file, &pane).as_deref(),
+                Some("'/tmp/my file;id&.txt' ")
+            );
+        }
+        let windows = Path::new(r"C:\Users\Example\a & calc.txt");
+        assert_eq!(
+            dropped_text(windows, &Pane::Local(Destination::Windows)).as_deref(),
+            Some("\"C:\\Users\\Example\\a & calc.txt\" ")
+        );
+        assert_eq!(
+            dropped_text(windows, &Pane::Local(Destination::PowerShell)).as_deref(),
+            Some(r"'C:\Users\Example\a & calc.txt' ")
+        );
+    }
+
+    #[test]
+    fn a_dropped_file_gets_its_path_inside_wsl() {
+        let pane = Pane::Local(Destination::Wsl { distribution: None });
+        assert_eq!(
+            dropped_text(Path::new(r"C:\Users\Example\a b.txt"), &pane).as_deref(),
+            Some("'/mnt/c/Users/Example/a b.txt' ")
+        );
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_is_not_inserted() {
+        for name in ["/tmp/a\nid", "/tmp/a\rid", "/tmp/a\u{1b}[201~id"] {
+            assert_eq!(
+                dropped_text(Path::new(name), &Pane::Local(Destination::Posix)),
+                None,
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_picture_becomes_a_saved_file_and_its_quoted_path() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("my pictures").join("pasted");
@@ -175,7 +234,10 @@ mod tests {
             .unwrap()
             .unwrap()
             .path();
-        assert_eq!(text, format!("'{}' ", file.display()));
+        // A Windows temporary folder has backslashes, which POSIX quoting writes
+        // outside the quotes.
+        let word = path_text::quoted(file.to_str().unwrap(), &Destination::Posix);
+        assert_eq!(text, format!("{word} "));
         assert!(std::fs::read(file).unwrap().starts_with(b"\x89PNG"));
     }
 

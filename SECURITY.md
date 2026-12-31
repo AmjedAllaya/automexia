@@ -68,9 +68,10 @@ redacted.
 Copy and paste are explicit and route-scoped. Paste never adds Enter. Overlays
 own their input while open, so palette/search/dialog keys do not reach the PTY.
 
-Terminal output never reads the clipboard. It can replace it with text (OSC 52)
-only after the user turns on `program-clipboard-write`, which is off by default,
-and only from the active pane of the focused window. Empty requests are ignored.
+Terminal output never reads the clipboard: a request to read it gets an empty
+reply. It can replace it with text (OSC 52) only after the user turns on
+`program-clipboard-write`, which is off by default, and only from the active
+pane of the focused window. Empty writes are ignored.
 See [ADR 0118](docs/adr/0118-program-clipboard-writes.md).
 
 No public insertion or alias path expands credentials, reads hidden history,

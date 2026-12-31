@@ -224,6 +224,14 @@ function Remove-MarkedBlock([string]$Path) {
     $starts = ([regex]::Matches($text, [regex]::Escape($MarkerStart))).Count
     $ends = ([regex]::Matches($text, [regex]::Escape($MarkerEnd))).Count
     if ($starts -eq 0 -and $ends -eq 0) { return }
+    if (Test-AutomexiaSignedText $text) {
+        Write-Warning (@(
+            "This PowerShell profile is signed, so it was left unchanged: $Path"
+            "To remove shell integration from it, delete the lines from '$MarkerStart' to '$MarkerEnd' and sign it again."
+            if (-not $KeepFiles) { 'Until then, PowerShell started inside Automexia reports that the script is missing.' }
+        ) -join [Environment]::NewLine)
+        return
+    }
     if ($starts -ne 1 -or $ends -ne 1) {
         throw "Malformed Automexia managed block; profile left unchanged: $Path"
     }
