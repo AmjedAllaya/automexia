@@ -860,10 +860,10 @@ impl Screen<'_> {
                 let changed = match direction {
                     "up" => self
                         .context_manager
-                        .move_divider_down(amount, &mut self.sugarloaf),
+                        .move_divider_up(amount, &mut self.sugarloaf),
                     "down" => self
                         .context_manager
-                        .move_divider_up(amount, &mut self.sugarloaf),
+                        .move_divider_down(amount, &mut self.sugarloaf),
                     "left" => self
                         .context_manager
                         .move_divider_left(amount, &mut self.sugarloaf),

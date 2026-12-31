@@ -754,6 +754,70 @@ mod pane_tab_tests {
         grid
     }
 
+    /// Lays the grid out in a 1000 by 600 window and returns one pane's size.
+    fn pane_size(grid: &mut ContextGrid<VoidListener>, route_id: usize) -> (f32, f32) {
+        grid.try_update_size(1000.0, 600.0).unwrap();
+        grid.compute_layout().unwrap();
+        let item = grid
+            .inner
+            .values()
+            .find(|item| item.val.route_id == route_id)
+            .unwrap();
+        (item.layout_rect[2], item.layout_rect[3])
+    }
+
+    #[test]
+    fn a_divider_moves_the_way_it_is_told_from_either_side() {
+        // The default pane margins leave a space between neighbours.
+        for focused in [11, 22] {
+            let mut grid = two_panel_grid();
+            let left = pane_size(&mut grid, 11).0;
+            let right = pane_size(&mut grid, 22).0;
+            assert!(grid.select_active_route(focused));
+
+            assert!(grid.move_divider_core(BorderDirection::Vertical, -40.0));
+            assert_eq!(pane_size(&mut grid, 11).0, left - 40.0, "from {focused}");
+            assert_eq!(pane_size(&mut grid, 22).0, right + 40.0, "from {focused}");
+
+            assert!(grid.move_divider_core(BorderDirection::Vertical, 40.0));
+            assert_eq!(pane_size(&mut grid, 11).0, left, "from {focused}");
+            assert!(!grid.move_divider_core(BorderDirection::Horizontal, 40.0));
+        }
+    }
+
+    #[test]
+    fn a_nested_pane_moves_the_nearest_divider_that_runs_that_way() {
+        // Pane 11 on the left, pane 22 above pane 33 on the right.
+        let mut grid = two_panel_grid();
+        let third = grid.try_split_down().unwrap();
+        grid.inner.insert(third, ContextGridItem::new(dead(33)));
+        grid.current = third;
+        let [first, second, third] = [11, 22, 33].map(|id| pane_size(&mut grid, id));
+
+        assert!(grid.move_divider_core(BorderDirection::Vertical, -40.0));
+        assert_eq!(pane_size(&mut grid, 11), (first.0 - 40.0, first.1));
+        assert_eq!(pane_size(&mut grid, 22), (second.0 + 40.0, second.1));
+        assert_eq!(pane_size(&mut grid, 33), (third.0 + 40.0, third.1));
+
+        assert!(grid.move_divider_core(BorderDirection::Horizontal, -40.0));
+        assert_eq!(pane_size(&mut grid, 11), (first.0 - 40.0, first.1));
+        assert_eq!(pane_size(&mut grid, 22).1, second.1 - 40.0);
+        assert_eq!(pane_size(&mut grid, 33).1, third.1 + 40.0);
+    }
+
+    #[test]
+    fn a_divider_stops_at_the_smallest_pane_and_stays_put_while_zoomed() {
+        let mut grid = two_panel_grid();
+        let size = pane_size(&mut grid, 11);
+        assert!(!grid.move_divider_core(BorderDirection::Vertical, -size.0));
+        assert_eq!(pane_size(&mut grid, 11), size);
+
+        assert!(grid.begin_split_zoom());
+        assert!(!grid.move_divider_core(BorderDirection::Vertical, -40.0));
+        assert!(grid.restore_zoom_styles());
+        assert_eq!(pane_size(&mut grid, 11), size);
+    }
+
     #[test]
     fn a_window_position_names_a_cell_only_over_terminal_content() {
         let mut grid = ContextGrid::new(
@@ -1757,16 +1821,19 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         height: Option<f32>,
     ) -> Result<(), TaffyError> {
         let mut style = self.tree.style(node)?.clone();
+        // Flex gives a pane its padding first and shares out what is left, so
+        // the share to ask for is the size without it.
+        let padding = self.tree.layout(node)?.padding;
 
         // Use flex_grow proportional to the desired size so panels
         // scale correctly when the window is resized.
         if let Some(w) = width {
             style.flex_basis = length(0.0);
-            style.flex_grow = w;
+            style.flex_grow = (w - padding.left - padding.right).max(0.0);
             style.flex_shrink = 1.0;
         } else if let Some(h) = height {
             style.flex_basis = length(0.0);
-            style.flex_grow = h;
+            style.flex_grow = (h - padding.top - padding.bottom).max(0.0);
             style.flex_shrink = 1.0;
         }
 
@@ -2009,126 +2076,6 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
                 break;
             }
         }
-    }
-
-    fn find_horizontal_neighbors(&self, node_id: NodeId) -> Option<(NodeId, NodeId)> {
-        if !self.inner.contains_key(&node_id) {
-            return None;
-        }
-        let current_layout = self.tree.layout(node_id).ok()?;
-
-        let gap = self.panel_config.column_gap * self.scale;
-
-        // Find panel directly to the left (overlapping Y range, touching on X axis)
-        for &other_id in self.inner.keys() {
-            if other_id == node_id {
-                continue;
-            }
-
-            let other_layout = self.tree.layout(other_id).ok()?;
-
-            // Check if vertically overlapping (Y ranges overlap)
-            let current_y_end = current_layout.location.y + current_layout.size.height;
-            let other_y_end = other_layout.location.y + other_layout.size.height;
-            let y_overlap = current_layout.location.y < other_y_end
-                && other_layout.location.y < current_y_end;
-
-            if y_overlap {
-                // Check if other panel is directly to the left (touching with gap)
-                let other_right = other_layout.location.x + other_layout.size.width;
-                let distance = current_layout.location.x - other_right;
-
-                if distance >= 0.0 && distance <= gap + 1.0 {
-                    return Some((other_id, node_id));
-                }
-            }
-        }
-
-        // Try finding panel to the right
-        let current_right = current_layout.location.x + current_layout.size.width;
-        for &other_id in self.inner.keys() {
-            if other_id == node_id {
-                continue;
-            }
-
-            let other_layout = self.tree.layout(other_id).ok()?;
-
-            // Check if vertically overlapping
-            let current_y_end = current_layout.location.y + current_layout.size.height;
-            let other_y_end = other_layout.location.y + other_layout.size.height;
-            let y_overlap = current_layout.location.y < other_y_end
-                && other_layout.location.y < current_y_end;
-
-            if y_overlap {
-                let distance = other_layout.location.x - current_right;
-
-                if distance >= 0.0 && distance <= gap + 1.0 {
-                    return Some((node_id, other_id));
-                }
-            }
-        }
-
-        None
-    }
-
-    fn find_vertical_neighbors(&self, node_id: NodeId) -> Option<(NodeId, NodeId)> {
-        if !self.inner.contains_key(&node_id) {
-            return None;
-        }
-        let current_layout = self.tree.layout(node_id).ok()?;
-
-        let gap = self.panel_config.row_gap * self.scale;
-
-        // Find panel directly above (overlapping X range, touching on Y axis)
-        for &other_id in self.inner.keys() {
-            if other_id == node_id {
-                continue;
-            }
-
-            let other_layout = self.tree.layout(other_id).ok()?;
-
-            // Check if horizontally overlapping (X ranges overlap)
-            let current_x_end = current_layout.location.x + current_layout.size.width;
-            let other_x_end = other_layout.location.x + other_layout.size.width;
-            let x_overlap = current_layout.location.x < other_x_end
-                && other_layout.location.x < current_x_end;
-
-            if x_overlap {
-                // Check if other panel is directly above (touching with gap)
-                let other_bottom = other_layout.location.y + other_layout.size.height;
-                let distance = current_layout.location.y - other_bottom;
-
-                if distance >= 0.0 && distance <= gap + 1.0 {
-                    return Some((other_id, node_id));
-                }
-            }
-        }
-
-        // Try finding panel below
-        let current_bottom = current_layout.location.y + current_layout.size.height;
-        for &other_id in self.inner.keys() {
-            if other_id == node_id {
-                continue;
-            }
-
-            let other_layout = self.tree.layout(other_id).ok()?;
-
-            // Check if horizontally overlapping
-            let current_x_end = current_layout.location.x + current_layout.size.width;
-            let other_x_end = other_layout.location.x + other_layout.size.width;
-            let x_overlap = current_layout.location.x < other_x_end
-                && other_layout.location.x < current_x_end;
-
-            if x_overlap {
-                let distance = other_layout.location.y - current_bottom;
-
-                if distance >= 0.0 && distance <= gap + 1.0 {
-                    return Some((node_id, other_id));
-                }
-            }
-        }
-
-        None
     }
 
     fn apply_taffy_layout(&mut self, sugarloaf: &mut Sugarloaf) -> bool {
@@ -2922,208 +2869,78 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
     }
 
     pub fn move_divider_up(&mut self, amount: f32, sugarloaf: &mut Sugarloaf) -> bool {
-        if self.panel_count() <= 1 {
-            return false;
-        }
-
-        let current_node = self.current;
-
-        // Find vertically adjacent panels - returns (top_node, bottom_node)
-        if let Some((top_node, bottom_node)) = self.find_vertical_neighbors(current_node)
-        {
-            // Get current sizes
-            let top_layout = match self.tree.layout(top_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-            let bottom_layout = match self.tree.layout(bottom_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-
-            let min_height = 50.0;
-
-            // Determine which panel to shrink based on which one is current
-            let new_top_height;
-            let new_bottom_height;
-
-            if current_node == bottom_node {
-                // Current is bottom: shrink bottom, expand top (divider moves up)
-                new_bottom_height = bottom_layout.size.height - amount;
-                new_top_height = top_layout.size.height + amount;
-            } else {
-                // Current is top: shrink top, expand bottom (divider moves up)
-                new_top_height = top_layout.size.height - amount;
-                new_bottom_height = bottom_layout.size.height + amount;
-            }
-
-            if new_top_height < min_height || new_bottom_height < min_height {
-                return false;
-            }
-
-            // Update panel sizes using flex_basis
-            let _ = self.set_panel_size(top_node, None, Some(new_top_height));
-            let _ = self.set_panel_size(bottom_node, None, Some(new_bottom_height));
-
-            // Apply layout and update all contexts
-            return self.apply_taffy_layout(sugarloaf);
-        }
-
-        false
+        self.move_divider(BorderDirection::Horizontal, -amount, sugarloaf)
     }
 
     pub fn move_divider_down(&mut self, amount: f32, sugarloaf: &mut Sugarloaf) -> bool {
-        if self.panel_count() <= 1 {
-            return false;
-        }
-
-        let current_node = self.current;
-
-        // Find vertically adjacent panels - returns (top_node, bottom_node)
-        if let Some((top_node, bottom_node)) = self.find_vertical_neighbors(current_node)
-        {
-            // Get current sizes
-            let top_layout = match self.tree.layout(top_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-            let bottom_layout = match self.tree.layout(bottom_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-
-            let min_height = 50.0;
-
-            // Determine which panel to expand based on which one is current
-            let new_top_height;
-            let new_bottom_height;
-
-            if current_node == bottom_node {
-                // Current is bottom: expand bottom, shrink top (divider moves down)
-                new_bottom_height = bottom_layout.size.height + amount;
-                new_top_height = top_layout.size.height - amount;
-            } else {
-                // Current is top: expand top, shrink bottom (divider moves down)
-                new_top_height = top_layout.size.height + amount;
-                new_bottom_height = bottom_layout.size.height - amount;
-            }
-
-            if new_top_height < min_height || new_bottom_height < min_height {
-                return false;
-            }
-
-            // Update panel sizes using flex_basis
-            let _ = self.set_panel_size(top_node, None, Some(new_top_height));
-            let _ = self.set_panel_size(bottom_node, None, Some(new_bottom_height));
-
-            // Apply layout and update all contexts
-            return self.apply_taffy_layout(sugarloaf);
-        }
-
-        false
+        self.move_divider(BorderDirection::Horizontal, amount, sugarloaf)
     }
 
     pub fn move_divider_left(&mut self, amount: f32, sugarloaf: &mut Sugarloaf) -> bool {
-        if self.panel_count() <= 1 {
-            return false;
-        }
-
-        let current_node = self.current;
-
-        // Find horizontally adjacent panels - returns (left_node, right_node)
-        if let Some((left_node, right_node)) =
-            self.find_horizontal_neighbors(current_node)
-        {
-            // Get current sizes
-            let left_layout = match self.tree.layout(left_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-            let right_layout = match self.tree.layout(right_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
-
-            let min_width = 100.0;
-
-            // Determine which panel to shrink based on which one is current
-            let new_left_width;
-            let new_right_width;
-
-            if current_node == right_node {
-                // Current is right: shrink right, expand left (divider moves left)
-                new_right_width = right_layout.size.width - amount;
-                new_left_width = left_layout.size.width + amount;
-            } else {
-                // Current is left: shrink left, expand right (divider moves left)
-                new_left_width = left_layout.size.width - amount;
-                new_right_width = right_layout.size.width + amount;
-            }
-
-            if new_left_width < min_width || new_right_width < min_width {
-                return false;
-            }
-
-            // Update panel sizes using flex_basis
-            let _ = self.set_panel_size(left_node, Some(new_left_width), None);
-            let _ = self.set_panel_size(right_node, Some(new_right_width), None);
-
-            // Apply layout and update all contexts
-            return self.apply_taffy_layout(sugarloaf);
-        }
-
-        false
+        self.move_divider(BorderDirection::Vertical, -amount, sugarloaf)
     }
 
     pub fn move_divider_right(&mut self, amount: f32, sugarloaf: &mut Sugarloaf) -> bool {
-        if self.panel_count() <= 1 {
+        self.move_divider(BorderDirection::Vertical, amount, sugarloaf)
+    }
+
+    fn move_divider(
+        &mut self,
+        direction: BorderDirection,
+        delta: f32,
+        sugarloaf: &mut Sugarloaf,
+    ) -> bool {
+        self.move_divider_core(direction, delta) && self.apply_taffy_layout(sugarloaf)
+    }
+
+    /// Moves a divider of the focused pane by `delta` physical pixels, positive
+    /// being right or down, whichever side of it the pane is on. The divider is
+    /// the one of the nearest split that runs this way, found in the split tree
+    /// rather than by the space between panes, which margins and gaps change.
+    fn move_divider_core(&mut self, direction: BorderDirection, delta: f32) -> bool {
+        // A zoomed pane shows no divider, and its hidden siblings keep the
+        // styles that unzooming restores.
+        if self.zoomed.is_some() {
             return false;
         }
+        let (flex_direction, min_size) = match direction {
+            BorderDirection::Vertical => (taffy::FlexDirection::Row, 100.0),
+            BorderDirection::Horizontal => (taffy::FlexDirection::Column, 50.0),
+        };
 
-        let current_node = self.current;
-
-        // Find horizontally adjacent panels - returns (left_node, right_node)
-        if let Some((left_node, right_node)) =
-            self.find_horizontal_neighbors(current_node)
-        {
-            // Get current sizes
-            let left_layout = match self.tree.layout(left_node).ok() {
-                Some(layout) => layout,
-                None => return false,
+        let mut node = self.current;
+        while let Some(parent) = self.tree.parent(node) {
+            let children = self.tree.children(parent).unwrap_or_default();
+            let runs_this_way = self
+                .tree
+                .style(parent)
+                .is_ok_and(|style| style.flex_direction == flex_direction);
+            let position = children.iter().position(|&child| child == node);
+            node = parent;
+            let (true, Some(position)) = (runs_this_way && children.len() > 1, position)
+            else {
+                continue;
             };
-            let right_layout = match self.tree.layout(right_node).ok() {
-                Some(layout) => layout,
-                None => return false,
-            };
 
-            let min_width = 100.0;
-
-            // Determine which panel to expand based on which one is current
-            let new_left_width;
-            let new_right_width;
-
-            if current_node == right_node {
-                // Current is right: expand right, shrink left (divider moves right)
-                new_right_width = right_layout.size.width + amount;
-                new_left_width = left_layout.size.width - amount;
-            } else {
-                // Current is left: expand left, shrink right (divider moves right)
-                new_left_width = left_layout.size.width + amount;
-                new_right_width = right_layout.size.width - amount;
-            }
-
-            if new_left_width < min_width || new_right_width < min_width {
+            // The divider after the pane, or the one before it for the last.
+            let first = position.min(children.len() - 2);
+            let (before, after) = (children[first], children[first + 1]);
+            let before_size = self.get_panel_size(before, direction) + delta;
+            let after_size = self.get_panel_size(after, direction) - delta;
+            if before_size < min_size || after_size < min_size {
                 return false;
             }
-
-            // Update panel sizes using flex_basis
-            let _ = self.set_panel_size(left_node, Some(new_left_width), None);
-            let _ = self.set_panel_size(right_node, Some(new_right_width), None);
-
-            // Apply layout and update all contexts
-            return self.apply_taffy_layout(sugarloaf);
+            return match direction {
+                BorderDirection::Vertical => {
+                    self.set_panel_size(before, Some(before_size), None).is_ok()
+                        && self.set_panel_size(after, Some(after_size), None).is_ok()
+                }
+                BorderDirection::Horizontal => {
+                    self.set_panel_size(before, None, Some(before_size)).is_ok()
+                        && self.set_panel_size(after, None, Some(after_size)).is_ok()
+                }
+            };
         }
-
         false
     }
 

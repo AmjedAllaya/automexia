@@ -51,8 +51,10 @@ use crate::hints::HintState;
 use crate::layout::ContextDimension;
 use crate::mouse::{calculate_mouse_position, Mouse};
 use crate::renderer::island::{self, ChromeAction, LocalTabAction, TabStripLayout};
+#[cfg(feature = "native-gui-test-hooks")]
+use crate::renderer::search::SearchToggle;
 use crate::renderer::search::{
-    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind, SearchToggle,
+    SearchFocusTarget, SearchResultSummary, SearchScope, SearchScopeKind,
 };
 use crate::renderer::session_footer;
 use crate::renderer::tab_sidebar;
@@ -2848,12 +2850,10 @@ impl Screen<'_> {
                         self.clone_split_down();
                     }
                     Act::MoveDividerUp => {
-                        // User wants divider to move up visually, which means expanding the bottom split
-                        self.move_divider_down();
+                        self.move_divider_up();
                     }
                     Act::MoveDividerDown => {
-                        // User wants divider to move down visually, which means expanding the top split
-                        self.move_divider_up();
+                        self.move_divider_down();
                     }
                     Act::MoveDividerLeft => {
                         self.move_divider_left();
