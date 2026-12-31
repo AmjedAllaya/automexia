@@ -17,8 +17,8 @@ The list also holds what is installed, ready to open:
   themselves are left out. Without a distribution, one general WSL starter is
   listed instead.
 - On Linux and macOS: Bash, Zsh, Fish, Nushell, PowerShell, Elvish and Xonsh,
-  taken from `PATH` and `/etc/shells`. On macOS, Bash, Zsh and Fish start as
-  login shells.
+  taken from `PATH` and `/etc/shells`. Only absolute paths listed in that file
+  are used. On macOS, Bash, Zsh and Fish start as login shells.
 
 Automexia looks again each time you open the list. It only reads file names,
 `/etc/shells` and, on Windows, the registry: nothing is started and nothing is
