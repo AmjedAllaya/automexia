@@ -871,6 +871,15 @@ impl Grid<Square> {
                             // whitespace and need to wrap it like normal content.
                             Vec::new()
                         } else {
+                            // Without reflow the row was cut. A wide character
+                            // that lost its second half goes with it.
+                            if !reflow
+                                && columns > 0
+                                && row.len() == columns
+                                && matches!(row[Column(columns - 1)].wide(), Wide::Wide)
+                            {
+                                row[Column(columns - 1)] = Square::default();
+                            }
                             // Since it fits, just push the existing line without any reflow.
                             extend_reflow_row(&mut row, columns);
                             point_remap.finish_row(new_raw.len(), row.len());
