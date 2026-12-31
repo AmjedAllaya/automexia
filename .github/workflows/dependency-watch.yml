@@ -167,7 +167,7 @@ jobs:
           {
             printf 'Automexia bundles Microsoft.Windows.Console.ConPTY %s; NuGet has %s.\n\n' "$PINNED" "$LATEST"
             printf 'Windows Update does not patch a bundled copy, so its fixes reach users only when Automexia ships them.\n\n'
-            printf 'To update, follow the "Dependency watch" section of `docs/CI-ASSURANCE.md`. This issue closes itself once the pinned version is current.\n'
+            printf 'To update, follow the "Dependency watch" section of docs/CI-ASSURANCE.md. This issue closes itself once the pinned version is current.\n'
           } > "$body"
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file "$body"
