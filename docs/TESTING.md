@@ -1457,6 +1457,11 @@ packaging, and credential integration as applicable. Cross-compilation and
 mock adapters are supporting evidence only. Unrun platforms remain explicit
 external gates and are never reported as passing.
 
+Pull request checks compile the workspace on Windows and run only the updater
+tests there. A test that compares paths or quoted words must still hold with
+Windows separators: build the expected word with the same quoting function, or
+use a fixed path, instead of writing quotes around a temporary folder by hand.
+
 ## Terminal conformance
 
 Terminal tests cover:
@@ -1659,6 +1664,11 @@ part of the change:
 INSTA_UPDATE=always cargo test -p automexia-terminal --bin automexia snapshot_tests
 INSTA_UPDATE=always cargo test -p automexia-terminal --test behaviour_snapshots
 ```
+
+The key tables are compiled and compared on every platform, including by the
+manual native workflow on macOS. They therefore set every value that differs by
+build host, such as the default hint's mouse modifier, instead of taking the
+default.
 
 The settings and command recordings hold Linux values and are compiled on Linux
 only, which is where CI runs the workspace tests. The command tests run the real
