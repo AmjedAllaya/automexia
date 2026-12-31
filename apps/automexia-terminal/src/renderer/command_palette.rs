@@ -232,11 +232,12 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
-/// The keys that give the keyboard to a waiting approval card.
-const SHORTCUT_APPROVAL: &str = if cfg!(target_os = "macos") {
-    "Cmd+Shift+Y"
+/// The keys for what waits for the user: the approval card, then the jump to
+/// a waiting pane.
+const WAITING_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
+    ["Cmd+Shift+Y", "Cmd+Shift+I"]
 } else {
-    "Ctrl+Shift+Y"
+    ["Ctrl+Shift+Y", "Ctrl+Shift+I"]
 };
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
@@ -295,6 +296,7 @@ enum CommandIcon {
     FocusRight,
     FocusUp,
     FocusDown,
+    Attention,
     Close,
     Settings,
     Profiles,
@@ -553,6 +555,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         SelectPaneDown => RowPresentation {
             icon: CommandIcon::FocusDown,
             accent: UiAccent::Cyan,
+        },
+        JumpToWaitingPane => RowPresentation {
+            icon: CommandIcon::Attention,
+            accent: UiAccent::Warning,
         },
         OpenProfiles => RowPresentation {
             icon: CommandIcon::Profiles,
@@ -835,6 +841,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::SelectPaneDown,
     },
     Command {
+        title: "Jump to Waiting Pane",
+        shortcut: WAITING_SHORTCUTS[1],
+        action: PaletteAction::JumpToWaitingPane,
+    },
+    Command {
         title: "Close Split or Tab",
         shortcut: SHORTCUT_CLOSE_SURFACE,
         action: PaletteAction::CloseCurrentSplitOrTab,
@@ -996,7 +1007,7 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         title: "Answer a waiting approval",
-        shortcut: SHORTCUT_APPROVAL,
+        shortcut: WAITING_SHORTCUTS[0],
         action: PaletteAction::ReviewApproval,
     },
     Command {
@@ -1995,6 +2006,11 @@ fn draw_command_icon(
             canvas.line(11.0, 11.5, 11.0, 13.0);
             canvas.dot(10.0, 15.0, 2.2);
         }
+        CommandIcon::Attention => {
+            canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
+            canvas.line(11.0, 6.0, 11.0, 12.5);
+            canvas.dot(10.0, 14.5, 2.2);
+        }
         CommandIcon::Back => {
             for [x1, y1, x2, y2] in BACK_ARROW_STROKES {
                 canvas.line(x1, y1, x2, y2);
@@ -2437,7 +2453,8 @@ pub(crate) struct MenuParent {
 
 pub struct CommandPalette {
     enabled: bool,
-    composing: bool,
+    /// Text the input method is still composing, shown after the query.
+    composing: String,
     menu_parent: Option<MenuParent>,
     pub query: String,
     query_selected: bool,
@@ -2474,7 +2491,7 @@ impl Default for CommandPalette {
     fn default() -> Self {
         Self {
             enabled: false,
-            composing: false,
+            composing: String::new(),
             menu_parent: None,
             query: String::new(),
             query_selected: false,
@@ -2656,7 +2673,7 @@ impl CommandPalette {
             self.menu_parent = None;
         }
         self.enabled = enabled;
-        self.composing = false;
+        self.composing.clear();
         self.shortcut_editor = None;
         self.shortcut_change = None;
         self.shortcut_click = None;
@@ -2678,12 +2695,21 @@ impl CommandPalette {
         }
     }
 
-    pub(crate) fn set_composing(&mut self, composing: bool) {
-        self.composing = composing;
+    pub(crate) fn set_composing(&mut self, text: &str) {
+        self.composing = crate::ime::field_composition(text, MAX_PALETTE_QUERY_BYTES);
     }
 
     pub(crate) fn is_composing(&self) -> bool {
-        self.composing
+        !self.composing.is_empty()
+    }
+
+    /// What the input row shows: the typed text, then the text being composed.
+    fn input_line(&self) -> std::borrow::Cow<'_, str> {
+        if self.composing.is_empty() {
+            std::borrow::Cow::Borrowed(&self.query)
+        } else {
+            std::borrow::Cow::Owned(self.action_query_prefix() + self.composing.as_str())
+        }
     }
 
     /// Keep one command-menu origin, never a toggle between the last two pages.
@@ -3449,7 +3475,7 @@ impl CommandPalette {
                 && !self.is_action_text()
                 && !self.is_action_placeholder(),
         ) {
-            if self.composing {
+            if self.is_composing() {
                 return true;
             }
             if self.is_action_search()
@@ -4282,10 +4308,11 @@ impl CommandPalette {
             - ESC_BADGE_WIDTH
             - 18.0)
             .max(0.0);
-        let titled = self.is_titled_page() && self.query.is_empty();
-        let text_color = if self.action_query_selected() {
+        let input_line = self.input_line();
+        let titled = self.is_titled_page() && input_line.is_empty();
+        let text_color = if self.action_query_selected() && !self.is_composing() {
             theme.accent
-        } else if self.query.is_empty() && !titled {
+        } else if input_line.is_empty() && !titled {
             theme.muted_text
         } else {
             theme.text
@@ -4298,26 +4325,38 @@ impl CommandPalette {
             color: color_u8(text_color),
             ..DrawOpts::default()
         };
-        let display_text = if self.query.is_empty() {
+        let display_text = if input_line.is_empty() {
             elide_end(sugarloaf, placeholder, input_text_width, &input_opts)
         } else {
-            elide_start(
-                sugarloaf,
-                self.query.as_str(),
-                input_text_width,
-                &input_opts,
-            )
+            elide_start(sugarloaf, &input_line, input_text_width, &input_opts)
         };
         let input_rendered_width =
             sugarloaf
                 .text_mut()
                 .draw(text_x, text_y, &display_text, &input_opts);
+        if self.is_composing() {
+            // The underline marks text that is not yet typed.
+            let width = sugarloaf
+                .text_mut()
+                .measure(&self.composing, &input_opts)
+                .min(input_rendered_width);
+            sugarloaf.rect(
+                None,
+                text_x + input_rendered_width - width,
+                text_y + INPUT_FONT_SIZE + 2.0,
+                width,
+                1.0,
+                theme.accent,
+                DEPTH_ELEMENT,
+                ORDER,
+            );
+        }
 
         let elapsed_ms = self.caret_blink_start.elapsed().as_millis();
         let caret_visible = (elapsed_ms / CARET_BLINK_MS).is_multiple_of(2);
 
         if caret_visible && !titled {
-            let text_width = if self.query.is_empty() {
+            let text_width = if input_line.is_empty() {
                 0.0
             } else {
                 input_rendered_width

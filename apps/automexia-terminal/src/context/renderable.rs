@@ -149,6 +149,9 @@ pub struct RenderableContent {
     pub shell_integration: bool,
     /// Whether the shell is currently waiting for editable prompt input.
     pub shell_prompt_active: bool,
+    /// Whether the shell kept the person's own prompt. Its rows are theirs, so
+    /// prompt context and status go only on rows that are blank.
+    pub shell_owns_prompt: bool,
     /// Visible-area scroll offset at the time of the snapshot. Used by
     /// downstream selection-line / hint-line math.
     pub display_offset: usize,
@@ -170,6 +173,8 @@ pub struct RenderableContent {
     /// so its cursor is drawn with the `vi-cursor` colour. Vi mode belongs to
     /// the terminal, not the window: another tab or split is not affected.
     pub is_vi_mode: bool,
+    /// When a WSL start that has printed nothing yet began.
+    pub(crate) wsl_start: Option<Instant>,
     /// Kitty graphics state captured under the snapshot lock. Owned
     /// here so the kitty overlay path doesn't need to lock again.
     pub kitty_virtual_placements: FxHashMap<(u32, u32), VirtualPlacement>,
@@ -260,6 +265,7 @@ impl RenderableContent {
             seeded_session_metadata: false,
             shell_integration: false,
             shell_prompt_active: false,
+            shell_owns_prompt: false,
             display_offset: 0,
             active_prompt_follow: false,
             columns: 0,
@@ -269,6 +275,7 @@ impl RenderableContent {
             atlas_placements: Vec::new(),
             blinking_cursor: false,
             is_vi_mode: false,
+            wsl_start: None,
             kitty_virtual_placements: FxHashMap::default(),
             kitty_images: FxHashMap::default(),
             kitty_placements: Vec::new(),

@@ -160,6 +160,14 @@ function Test-MarkedBlockBody([string]$Path, [string]$ExpectedBody) {
     return $matches.Count -eq 1 -and $matches[0].Groups['body'].Value -ceq $ExpectedBody
 }
 
+function Test-AutomexiaSignedProfile([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $false
+    }
+    if ((Get-Item -LiteralPath $Path -Force).Length -gt $ProfileBytesLimit) { return $false }
+    return Test-AutomexiaSignedText ([IO.File]::ReadAllText($Path))
+}
+
 function Test-StampedInstall([string]$Fingerprint) {
     if (-not (Test-Path -LiteralPath $StampPath -PathType Leaf)) { return $false }
     try {
@@ -176,7 +184,9 @@ function Test-StampedInstall([string]$Fingerprint) {
         if (-not $SkipPowerShell) {
             $expectedHook = Get-AutomexiaPowerShellHook
             foreach ($profile in @($state.Profiles)) {
-                if (-not (Test-MarkedBlockBody ([string]$profile) $expectedHook)) { return $false }
+                if (Test-MarkedBlockBody ([string]$profile) $expectedHook) { continue }
+                # A signed profile never gets the hook from here.
+                if (-not (Test-AutomexiaSignedProfile ([string]$profile))) { return $false }
             }
         }
         return $true
@@ -310,6 +320,18 @@ function Add-MarkedBlock([string]$Path, [string]$Body) {
         }
         $existing = [IO.File]::ReadAllText($Path, $encoding)
         $acl = Get-AutomexiaFileAcl $Path
+    }
+    if (Test-AutomexiaSignedText $existing) {
+        if (-not (Test-MarkedBlockBody $Path $Body)) {
+            Write-Warning (@(
+                "This PowerShell profile is signed, so it was left unchanged: $Path"
+                'For shell integration in new PowerShell sessions, add these lines above its signature block and sign it again:'
+                $MarkerStart
+                $Body
+                $MarkerEnd
+            ) -join [Environment]::NewLine)
+        }
+        return
     }
     $starts = ([regex]::Matches($existing, [regex]::Escape($MarkerStart))).Count
     $ends = ([regex]::Matches($existing, [regex]::Escape($MarkerEnd))).Count

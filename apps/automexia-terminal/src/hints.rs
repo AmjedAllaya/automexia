@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 #[path = "hints_tests.rs"]
 mod keyboard_tests;
 
+pub(crate) mod address;
 pub(crate) mod preview;
 mod scan;
 pub(crate) use scan::match_at;

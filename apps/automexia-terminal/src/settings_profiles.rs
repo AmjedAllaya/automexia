@@ -23,6 +23,8 @@ pub(super) enum ProfileConfirmation {
 pub(super) struct ProfilesView {
     base: ProfileDocument,
     snapshot: ProfileSnapshot,
+    /// Kept apart from the snapshot, which a save replaces.
+    detected: Vec<NamedProfile>,
     entries: Vec<NamedProfile>,
     pub(super) selected: Option<NamedProfile>,
     pub(super) draft: Option<NamedProfile>,
@@ -140,6 +142,13 @@ impl ProfilesView {
             self.entries
                 .insert(0, NamedProfile::new("default".into(), "Default".into()));
         }
+        // A saved or configured profile with the same identifier takes the
+        // place of the one that was found.
+        for found in &self.detected {
+            if !self.entries.iter().any(|p| p.id == found.id) {
+                self.entries.push(found.clone());
+            }
+        }
         for (id, name) in [("work", "Work"), ("personal", "Personal"), ("ssh", "SSH")] {
             if !self.entries.iter().any(|p| p.id == id) {
                 let mut profile = NamedProfile::new(id.into(), name.into());
@@ -149,7 +158,11 @@ impl ProfilesView {
                 self.entries.push(profile);
             }
         }
-        if cfg!(target_os = "windows") && !self.entries.iter().any(|p| p.id == "wsl") {
+        // One general WSL starter, for when no distribution has its own.
+        if cfg!(target_os = "windows")
+            && !self.entries.iter().any(|p| p.id == "wsl")
+            && !self.detected.iter().any(|p| p.id.starts_with("wsl-"))
+        {
             let mut p = NamedProfile::new("wsl".into(), "WSL".into());
             p.program = Some("wsl.exe".into());
             p.platform = ProfilePlatform::Windows;
@@ -353,6 +366,10 @@ impl ProfilesView {
                     &p.name,
                     "Open details, edit, or launch this profile.",
                 )?;
+                if self.is_detected(p) {
+                    r.description =
+                        "Found on this computer. Open it, or edit a copy of it.".into();
+                }
                 if !p.platform.supports(ProfilePlatform::current()) {
                     r.description =
                         "For another operating system. Edit to adapt before launching."
@@ -369,6 +386,10 @@ impl ProfilesView {
             }
         }
         Catalog::new(self.revision, rows)
+    }
+    /// Listed because it was found, not because someone saved or configured it.
+    fn is_detected(&self, profile: &NamedProfile) -> bool {
+        self.detected.iter().any(|found| found == profile)
     }
     fn new_id(&self) -> String {
         (1..=MAX_PROFILES + 1)
@@ -409,6 +430,10 @@ impl SettingsView {
     pub(crate) fn receive_profiles(&mut self, snapshot: ProfileSnapshot) {
         self.status.clear();
         if let Some(p) = &mut self.profiles {
+            let mut snapshot = snapshot;
+            if let Some(detected) = snapshot.detected.take() {
+                p.detected = detected;
+            }
             p.snapshot = snapshot;
             p.busy = false;
             p.draft = None;
@@ -928,9 +953,41 @@ mod tests {
         v.receive_profiles(ProfileSnapshot {
             document,
             bytes: None,
+            detected: None,
         });
         v.profile_back();
         assert!(v.profiles.is_none());
+    }
+    #[test]
+    fn found_shells_are_listed_until_a_saved_profile_takes_their_place() {
+        let mut v = view();
+        let mut found = NamedProfile::new("wsl-fixture".into(), "Fixture (WSL)".into());
+        found.program = Some("wsl.exe".into());
+        found.args = vec!["--distribution".into(), "Fixture".into()];
+        v.receive_profiles(ProfileSnapshot {
+            detected: Some(vec![found.clone()]),
+            ..ProfileSnapshot::default()
+        });
+        let listed = |v: &SettingsView| v.profiles.as_ref().unwrap().entries.clone();
+        assert!(listed(&v).contains(&found));
+        // A distribution with its own profile replaces the general WSL starter.
+        assert!(!listed(&v).iter().any(|p| p.id == "wsl"));
+
+        let mut saved = found.clone();
+        saved.name = "My Fixture".into();
+        v.receive_profiles(ProfileSnapshot {
+            document: ProfileDocument {
+                version: 1,
+                profiles: vec![saved.clone()],
+            },
+            bytes: None,
+            detected: None,
+        });
+        // The save did not look again, and what was found is still known.
+        let entries = listed(&v);
+        assert_eq!(entries.iter().filter(|p| p.id == "wsl-fixture").count(), 1);
+        assert!(entries.contains(&saved));
+        assert!(!v.profiles.as_ref().unwrap().is_detected(&saved));
     }
     #[test]
     fn profile_launch_is_explicit_and_cancel_does_not_launch() {

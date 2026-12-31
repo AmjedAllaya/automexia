@@ -57,6 +57,7 @@ The configurable action is `CopyTableOutput`; it is also under **Tools** as
 | `Alt+J` / `Alt+D` | Clone the active shell/profile/directory into an independent session right / down. |
 | `Alt+Arrow` | Select the nearest pane geometrically. |
 | `F6` / `Shift+F6` | Cycle to next / previous pane. |
+| `Ctrl+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. See [program and agent status](guide/terminal-experience.md#program-and-agent-status). |
 | `Alt+Shift+Arrow` | Resize the selected split on Windows. |
 | `Ctrl+Alt+Shift+Arrow` | Resize the selected split on Linux/BSD. |
 
@@ -174,6 +175,7 @@ adds Enter to an unfinished command.
 | `Cmd+Alt+Shift+R` / `Cmd+Alt+Shift+D` | Clone active session right / down with an independent PTY. |
 | `Cmd+Alt+Arrow` | Select a neighboring pane. |
 | `Cmd+]` / `Cmd+[` | Cycle next / previous pane. |
+| `Cmd+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. |
 | `Ctrl+Cmd+Arrow` | Resize the selected split. |
 | `Cmd+C` / `Cmd+V` | Copy / paste. `Ctrl+C` remains selection-aware as described above. |
 | `Cmd+A` | Select all. |
@@ -447,7 +449,7 @@ SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,
 SplitRight, SplitDown, CloneSplitRight, CloneSplitDown,
 SelectNextSplit, SelectPrevSplit, SelectPaneLeft, SelectPaneRight,
-SelectPaneUp, SelectPaneDown, SelectNextSplitOrTab,
+SelectPaneUp, SelectPaneDown, JumpToWaitingPane, SelectNextSplitOrTab,
 SelectPrevSplitOrTab, MoveDividerUp, MoveDividerDown, MoveDividerLeft,
 MoveDividerRight, ToggleViMode, ToggleAppearanceTheme, ToggleFullscreen,
 OpenCommandPalette, OpenConnectionHub, OpenActionCenter,
