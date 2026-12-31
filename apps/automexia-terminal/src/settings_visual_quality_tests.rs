@@ -246,6 +246,7 @@ fn settings_golden_page(page: &str, name: &str) {
                     view.receive_profiles(crate::automexia::profiles::ProfileSnapshot {
                         document,
                         bytes: None,
+                        detected: None,
                     });
                     if page == "profile-edit" {
                         view.profile_action("new");

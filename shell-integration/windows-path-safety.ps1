@@ -154,6 +154,13 @@ function Assert-AutomexiaSafeProfilePathChain([string]$Path) {
     }
 }
 
+# A signature covers a whole script, so changing a signed profile in any way
+# breaks it and PowerShell refuses the profile where signatures are required.
+# Such a profile belongs to its owner: the installers only read it.
+function Test-AutomexiaSignedText([string]$Text) {
+    return [regex]::IsMatch($Text, '(?m)^# SIG # Begin signature block')
+}
+
 # File.Replace also turns the inherited rules of a destination that has no rules
 # of its own into explicit copies. Those copies would keep access that the folder
 # later withdraws, so remove the ones the folder still grants. A destination that

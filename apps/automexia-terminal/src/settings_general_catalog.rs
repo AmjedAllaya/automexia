@@ -28,6 +28,7 @@ definitions! {
     cursor_shape, "cursor.shape", Terminal, Immediate, "Cursor shape", "Block, underline, beam or hidden input cursor.";
     copy_on_select, "copy-on-select", Input, Immediate, "Copy on selection", "Copy selected terminal text to the clipboard.";
     paste_images, "paste-images", Input, Immediate, "Paste pictures as files", "Paste a clipboard picture as the path of a file saved on this computer.";
+    right_click_menu, "right-click-menu", Input, Immediate, "Right click opens a menu", "Off: right click copies or pastes, and Shift with right click opens the menu.";
     confirm_before_quit, "confirm-before-quit", Window, Immediate, "Confirm before quitting", "Ask before closing a window with active sessions.";
     confirm_before_close, "confirm-before-close", Window, Immediate, "Confirm before closing busy tabs", "Ask before closing a pane or tab that is still running a program.";
     hide_cursor_when_typing, "hide-mouse-cursor-when-typing", Input, Immediate, "Hide pointer while typing", "Mouse movement shows the pointer again.";
@@ -36,6 +37,8 @@ definitions! {
     scrollbar, "enable-scroll-bar", Terminal, Immediate, "Show scrollbar", "Show the terminal history scrollbar.";
     audio_bell, "bell.audio", Terminal, Immediate, "Audible bell", "Allow applications to ring the system bell.";
     output_notifications, "notifications.from-output", Terminal, Immediate, "Program notifications", "Let programs show desktop notifications while the window is in the background.";
+    command_alerts, "notifications.command-finished", Terminal, Immediate, "Long command alerts", "Mark the tab, and notify while the window is in the background, when a long command ends.";
+    command_alert_seconds, "notifications.command-finished-after-seconds", Terminal, Immediate, "Long command threshold", "Seconds a command must run for its end to raise an alert; 1–86400.";
     program_clipboard_write, "program-clipboard-write", Terminal, Immediate, "Let programs copy to the clipboard", "Programs, including remote ones, can replace the clipboard from the pane you are using. They can never read it.";
     check_updates, "updates.check-automatically", Advanced, Immediate, "Check for updates automatically", "Once a day, ask GitHub whether a newer release is published. Nothing is installed without a click.";
     cursor_blink, "cursor.blinking", Terminal, Immediate, "Blinking cursor", "Animate the input cursor.";
@@ -48,8 +51,10 @@ definitions! {
     pause_unfocused, "renderer.disable-unfocused-render", Advanced, Immediate, "Pause rendering when unfocused", "Reduce background drawing; terminal processes keep running.";
     pause_occluded, "renderer.disable-occluded-render", Advanced, Immediate, "Pause rendering when obscured", "Skip drawing while the operating system reports the window is hidden.";
     cpu_renderer, "renderer.use-cpu", Advanced, Restart, "CPU rendering", "Choose the CPU renderer after restarting; protocol support depends on the backend.";
+    keep_shell_prompt, "keep-shell-prompt", Shell, NewSession, "Keep my shell's prompt", "Show your own prompt, such as Starship or Oh My Posh, instead of Automexia's. Command marks still work.";
     inherit_directory, "navigation.current-working-directory", Shell, NewSession, "Inherit working directory", "New terminals may inherit the active terminal directory.";
     hide_single_tab, "navigation.hide-if-single", Window, Immediate, "Hide a single tab", "Hide a single tab when native window decorations provide the window controls.";
+    vertical_tabs, "navigation.vertical-tabs", Window, Immediate, "Vertical tabs", "List tabs, and the programs in them that report a status, down the left side of a wide window.";
     editor_split, "navigation.open-config-with-split", Shell, Immediate, "Open configuration in a split", "Choose a split when opening the configuration editor.";
     window_width, "window.width", Window, NewWindow, "Initial window width", "Initial width in logical pixels; explicit columns can take precedence.";
     window_height, "window.height", Window, NewWindow, "Initial window height", "Initial height in logical pixels; explicit rows can take precedence.";
@@ -267,7 +272,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 29);
+        assert_eq!(catalog.entries().len(), 34);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");

@@ -69,6 +69,11 @@ def newest_two(releases: list[dict], slot: str) -> list[tuple[str, str]]:
 
 def updater_changed(since: str, run=subprocess.run) -> bool:
     """Whether the updater differs from `since`. Unknown counts as changed."""
+    return paths_changed(since, UPDATER_PATHS, run=run)
+
+
+def paths_changed(since: str, paths: tuple[str, ...], run=subprocess.run) -> bool:
+    """Whether `paths` differ from `since`. Unknown counts as changed."""
     if not since.strip("0"):
         return True
 
@@ -80,7 +85,7 @@ def updater_changed(since: str, run=subprocess.run) -> bool:
         # way: a shallow fetch would cut the history off a full clone.
         shallow = git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
         git("fetch", "--quiet", "--no-tags", *(["--depth=1"] if shallow else []), "origin", since)
-    return git("diff", "--quiet", since, "HEAD", "--", *UPDATER_PATHS).returncode != 0
+    return git("diff", "--quiet", since, "HEAD", "--", *paths).returncode != 0
 
 
 def fetch(url: str, sink, limit: int, headers: dict[str, str] | None = None) -> None:

@@ -568,10 +568,15 @@ print('test result: ok. 1 passed; 0 failed; 0 ignored;')
                         if line.strip().startswith('python tools/ci/visual_quality.py ')]
             self.assertEqual(len(commands), 1, name)
             for required in ('--build ', '--baseline-receipts ', '--require-baseline',
-                             '--baseline-images tests/fixtures/visual-baselines/images',
+                             '--baseline-images artifacts/visual-store/images',
                              'tests/fixtures/visual-baselines/', '--output artifacts/visual-quality'):
                 self.assertIn(required, commands[0], name)
             self.assertNotIn('||', commands[0], name)
+            # The pinned store is fetched, and every receipt verified against it, first.
+            lines = [line.strip() for line in source.splitlines()]
+            fetch = 'python tools/ci/visual_store.py fetch'
+            self.assertEqual(lines.count(fetch), 1, name)
+            self.assertLess(lines.index(fetch), lines.index(commands[0]), name)
         # The Linux job sizes the workers from the runner; the native jobs keep one.
         ci = (visual.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf8')
         command = next(line.strip() for line in ci.splitlines() if line.strip().startswith('python tools/ci/visual_quality.py '))

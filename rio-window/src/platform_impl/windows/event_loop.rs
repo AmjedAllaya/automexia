@@ -33,9 +33,7 @@ use windows_sys::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, TIMER_ALL_ACCESS,
 };
 use windows_sys::Win32::UI::Controls::{HOVER_DEFAULT, WM_MOUSELEAVE};
-use windows_sys::Win32::UI::Input::Ime::{
-    GCS_COMPSTR, GCS_RESULTSTR, ISC_SHOWUICOMPOSITIONWINDOW,
-};
+use windows_sys::Win32::UI::Input::Ime::{GCS_COMPSTR, GCS_RESULTSTR};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
@@ -88,7 +86,7 @@ use crate::platform_impl::platform::dark_mode::try_theme;
 use crate::platform_impl::platform::dpi::{become_dpi_aware, dpi_to_scale_factor};
 use crate::platform_impl::platform::drop_handler::FileDropHandler;
 use crate::platform_impl::platform::icon::WinCursor;
-use crate::platform_impl::platform::ime::ImeContext;
+use crate::platform_impl::platform::ime::{without_composition_window, ImeContext};
 use crate::platform_impl::platform::keyboard::KeyEventBuilder;
 use crate::platform_impl::platform::keyboard_layout::LAYOUT_CACHE;
 use crate::platform_impl::platform::monitor::{self, MonitorHandle};
@@ -162,6 +160,8 @@ impl ThreadMsgTargetData {
 #[derive(Clone, Copy)]
 pub(crate) enum ProcResult {
     DefWindowProc(WPARAM),
+    /// The default procedure with a changed `lparam` too.
+    DefWindowProcWith(WPARAM, LPARAM),
     Value(isize),
 }
 
@@ -1778,9 +1778,9 @@ unsafe fn public_window_callback_inner(
         }
 
         WM_IME_SETCONTEXT => {
-            // Hide composing text drawn by IME.
-            let wparam = wparam & (!ISC_SHOWUICOMPOSITIONWINDOW as usize);
-            result = ProcResult::DefWindowProc(wparam);
+            // The application draws the composing text itself.
+            result =
+                ProcResult::DefWindowProcWith(wparam, without_composition_window(lparam));
         }
 
         // this is necessary for us to maintain minimize/restore state
@@ -2714,12 +2714,12 @@ unsafe fn public_window_callback_inner(
         .catch_unwind(callback)
         .unwrap_or_else(|| result = ProcResult::Value(-1));
 
-    match result {
-        ProcResult::DefWindowProc(wparam) => unsafe {
-            DefWindowProcW(window, msg, wparam, lparam)
-        },
-        ProcResult::Value(val) => val,
-    }
+    let (wparam, lparam) = match result {
+        ProcResult::DefWindowProc(wparam) => (wparam, lparam),
+        ProcResult::DefWindowProcWith(wparam, lparam) => (wparam, lparam),
+        ProcResult::Value(val) => return val,
+    };
+    unsafe { DefWindowProcW(window, msg, wparam, lparam) }
 }
 
 unsafe extern "system" fn thread_event_target_callback(

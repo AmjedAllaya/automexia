@@ -70,7 +70,8 @@ class RefreshVisualBaselinesTests(unittest.TestCase):
     def run_tool(self, *arguments) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = refresh.main([*arguments, '--baselines', str(self.baselines)])
+            code = refresh.main([*arguments, '--baselines', str(self.baselines),
+                                 '--images', str(self.baselines / 'images')])
         return code, out.getvalue(), err.getvalue()
 
     def snapshot(self) -> dict[str, bytes]:
@@ -270,16 +271,13 @@ class RefreshVisualBaselinesTests(unittest.TestCase):
         with patch.dict(sys.modules, {'PIL': None}):
             self.assertIsNone(refresh.decoded_pixels_equal(base, base))
 
-    def test_every_reviewed_receipt_names_a_stored_image_with_matching_bytes(self):
-        directory = visual.ROOT / 'tests/fixtures/visual-baselines'
-        digests = {}
-        for path in sorted(directory.glob('*.json')):
-            for metadata in refresh.read_receipts(path).values():
-                digests.setdefault(metadata['image_sha256'], path.name)
-        self.assertGreater(len(digests), 0)
-        for digest, owner in digests.items():
-            with self.subTest(digest=digest[:12], receipts=owner):
-                self.assertIsNotNone(refresh.stored_image(directory / 'images', digest))
+    def test_the_default_store_must_be_fetched_before_anything_is_written(self):
+        err = io.StringIO()
+        with patch.object(visual, 'STORE', self.root / 'never-fetched'), contextlib.redirect_stderr(err):
+            code = refresh.main([f'windows-2022={self.candidates()}', '--baselines', str(self.baselines)])
+        self.assertEqual(code, 1)
+        self.assertIn('visual_store.py fetch', err.getvalue())
+        self.assertEqual(self.snapshot(), {})
 
 
 if __name__ == '__main__':

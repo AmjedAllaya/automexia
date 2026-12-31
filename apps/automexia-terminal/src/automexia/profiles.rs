@@ -18,6 +18,9 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 pub struct ProfileSnapshot {
     pub document: ProfileDocument,
     pub bytes: Option<Vec<u8>>,
+    /// The shells found on this computer. Present after a load; a save has no
+    /// reason to look again.
+    pub detected: Option<Vec<NamedProfile>>,
 }
 #[derive(Clone)]
 pub enum ProfileOperation {
@@ -243,7 +246,11 @@ fn load(root: &Path) -> Result<ProfileSnapshot, ProfileIoError> {
         })
         .transpose()?
         .unwrap_or_default();
-    Ok(ProfileSnapshot { document, bytes })
+    Ok(ProfileSnapshot {
+        document,
+        bytes,
+        detected: None,
+    })
 }
 fn profile_error(error: ProfileError) -> ProfileIoError {
     match error {
@@ -260,7 +267,12 @@ fn perform(
 ) -> Result<ProfileOutcome, ProfileIoError> {
     check_cancel(cancelled)?;
     match operation {
-        ProfileOperation::Load => load(root).map(ProfileOutcome::Loaded),
+        ProfileOperation::Load => {
+            let mut snapshot = load(root)?;
+            check_cancel(cancelled)?;
+            snapshot.detected = Some(super::installed_shells::detect());
+            Ok(ProfileOutcome::Loaded(snapshot))
+        }
         ProfileOperation::Save { document, expected } => {
             let text = document.to_toml().map_err(profile_error)?;
             let directory = root.join("profiles");
@@ -285,6 +297,7 @@ fn perform(
             Ok(ProfileOutcome::Loaded(ProfileSnapshot {
                 document,
                 bytes: Some(text.into_bytes()),
+                detected: None,
             }))
         }
         ProfileOperation::Import(path) => {
