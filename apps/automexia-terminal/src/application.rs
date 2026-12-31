@@ -3666,7 +3666,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             WindowEvent::Ime(ime) => {
                 if route.window.screen.renderer.command_palette.is_enabled() {
                     route.window.screen.renderer.command_palette.set_composing(
-                        matches!(&ime, Ime::Preedit(text, _) if !text.is_empty()),
+                        match &ime {
+                            Ime::Preedit(text, _) => text,
+                            _ => "",
+                        },
                     );
                     if route
                         .window
@@ -3745,7 +3748,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
 
-                route.window.screen.terminal_ime(ime);
+                if route.window.screen.search_active() {
+                    route.window.screen.search_ime(ime);
+                } else {
+                    route.window.screen.terminal_ime(ime);
+                }
                 route.request_redraw();
             }
             WindowEvent::Touch(touch) => {
