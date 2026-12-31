@@ -5,17 +5,7 @@ pub mod keep_warm;
 pub mod setup;
 pub mod startup;
 
-/// A distribution name Automexia may pass to `wsl.exe --distribution`.
-pub(crate) fn valid_distribution_name(name: &str) -> bool {
-    name.len() <= 96
-        && name
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-        })
-}
+pub(crate) use super::wsl_resources::valid_distribution_name;
 #[cfg(windows)]
 #[derive(Default)]
 struct InventoryOwner {

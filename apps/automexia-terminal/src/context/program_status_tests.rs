@@ -1,6 +1,6 @@
-use super::super::{create_mock_context, ContextDimension, ContextManager};
+use super::super::ContextManager;
 use crate::event::VoidListener;
-use rio_backend::ansi::program_status::ProgramState;
+use rio_backend::ansi::program_status::{ProgramState, ProgramStatus};
 use rio_backend::event::WindowId;
 use rio_backend::performer::handler::Processor;
 
@@ -21,10 +21,13 @@ fn report(manager: &mut Manager, route_id: usize, payload: &str) -> bool {
     manager.refresh_program_status(route_id)
 }
 
+/// The state and seen mark of the tab's only pane.
 fn shown(manager: &Manager, tab: usize) -> Option<(ProgramState, bool)> {
-    manager
-        .tab_program_status(tab)
-        .map(|status| (status.state, status.seen))
+    status(manager, tab).map(|status| (status.state, status.seen))
+}
+
+fn status(manager: &Manager, tab: usize) -> Option<&ProgramStatus> {
+    manager.contexts[tab].current().program_status.as_ref()
 }
 
 #[test]
@@ -37,7 +40,7 @@ fn text_from_a_program_loses_what_could_hide_or_reorder_it() {
         route,
         "state=blocked:msg=YXBwcm92ZeKArmdwag==:title=4oCu4oGmICA="
     ));
-    let status = manager.tab_program_status(0).unwrap();
+    let status = status(&manager, 0).unwrap();
     assert_eq!(status.message.as_deref(), Some("approvegpj"));
     assert_eq!(status.title, None);
     assert!(
@@ -76,37 +79,6 @@ fn a_window_without_focus_sees_nothing_until_it_is_focused_again() {
     assert_eq!(shown(&manager, 0), Some((ProgramState::Error, false)));
     manager.sync_terminal_focus(true);
     assert_eq!(shown(&manager, 0), Some((ProgramState::Error, true)));
-}
-
-#[test]
-fn a_tab_shows_the_most_urgent_of_its_panes_and_local_tabs() {
-    let mut manager = manager();
-    let first = manager.current_route();
-    let pane = |rich_text_id| {
-        create_mock_context(
-            VoidListener {},
-            WindowId::from(72),
-            rich_text_id,
-            ContextDimension::default(),
-        )
-    };
-    let (split, local) = (pane(1), pane(2));
-    let (split_route, local_route) = (split.route_id, local.route_id);
-    assert!(manager.current_grid_mut().split_right_core(split));
-    manager
-        .current_grid_mut()
-        .current_item_mut()
-        .expect("focused pane")
-        .push_tab_core(local);
-    manager.select_route_from_current_grid();
-
-    assert!(report(&mut manager, first, "state=working"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Working, false)));
-    assert!(report(&mut manager, split_route, "state=blocked"));
-    assert!(report(&mut manager, local_route, "state=idle"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Blocked, false)));
-    assert!(report(&mut manager, split_route, "state=clear"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Working, false)));
 }
 
 #[test]

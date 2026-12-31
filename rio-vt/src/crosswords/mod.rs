@@ -95,6 +95,10 @@ pub const MIN_LINES: usize = 1;
 /// one audible bell) per byte.
 const MIN_BELL_INTERVAL: crate::time::Duration = crate::time::Duration::from_millis(200);
 
+/// Commands shorter than this are not reported as finished. It also bounds how
+/// often output that imitates shell marks can raise the event.
+const COMMAND_FINISHED_FLOOR_MS: u64 = 1_000;
+
 /// Whether a bell at `now` is far enough from the last emitted one.
 #[inline]
 fn bell_due(last: Option<crate::time::Instant>, now: crate::time::Instant) -> bool {
@@ -846,6 +850,9 @@ where
     /// output detection truthful even when the source prompt leaves the
     /// bounded scrollback ring before OSC 133 D arrives.
     semantic_command_output_observed: bool,
+    /// Set while a WSL start has printed nothing yet. A cold start boots the
+    /// distribution first, and Windows shows nothing meanwhile.
+    wsl_start: Option<std::time::Instant>,
     /// Pane-local identity for completed commands. It is independent from
     /// physical rows so renderer pulses remain stable through reflow.
     semantic_command_result_sequence: u64,
@@ -902,6 +909,27 @@ impl<U: EventListener> Crosswords<U> {
     #[inline]
     pub fn content_stamp(&self) -> archive::ContentStamp {
         archive::ContentStamp::new(self.instance_id, self.display_generation)
+    }
+
+    /// A WSL session is starting here. Call after any saved history is back on
+    /// screen, so that only what the distribution prints ends the wait.
+    pub fn expect_wsl_start(&mut self) {
+        self.wsl_start = Some(std::time::Instant::now());
+        self.damage_cursor_line();
+    }
+
+    /// When the WSL start that has printed nothing yet began.
+    pub fn wsl_start(&self) -> Option<std::time::Instant> {
+        self.wsl_start
+    }
+
+    /// The first visible character ends the wait. Blank cells are only Windows
+    /// clearing its console.
+    #[inline]
+    fn end_wsl_start_wait(&mut self, mut printed: impl Iterator<Item = char>) {
+        if self.wsl_start.is_some() && printed.any(|c| c != ' ') {
+            self.wsl_start = None;
+        }
     }
 
     /// Whether a shell integration mark says a command is still running. A
@@ -990,6 +1018,7 @@ impl<U: EventListener> Crosswords<U> {
             semantic_command_candidate: None,
             semantic_command_started: None,
             semantic_command_output_observed: false,
+            wsl_start: None,
             semantic_command_result_sequence: 0,
             instance_id: archive::next_instance_id(),
             display_generation: 0,
@@ -1348,6 +1377,58 @@ impl<U: EventListener> Crosswords<U> {
                     && !self.mode.contains(Mode::ALT_SCREEN)
             })
             .map(|_| std::time::Instant::now() + std::time::Duration::from_secs(2));
+    }
+
+    /// Whether the shell integration left the person's own prompt in place.
+    /// The shell alone draws and redraws such a prompt, so the terminal keeps
+    /// no context rows of its own for it.
+    pub fn shell_owns_prompt(&self) -> bool {
+        self.user_vars
+            .get("semantic_prompt_style")
+            .is_some_and(|style| style == "own")
+    }
+
+    /// A person's own prompt may span several rows, while `A` marks only the
+    /// first one. Claim the rest, up to the row that takes input, so they are
+    /// not read as command output.
+    fn claim_own_prompt_rows(&mut self) {
+        use crate::crosswords::grid::row::SemanticPrompt;
+        const MAX_ROWS: i32 = 32;
+
+        let Some(prompt_id) = self.active_semantic_prompt.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let cursor = self.grid.cursor.pos.row;
+        let top = self.grid.topmost_line().0.max(cursor.0 - MAX_ROWS);
+        // An earlier input row belongs to an earlier prompt: never cross it.
+        let owner = (top..=cursor.0)
+            .rev()
+            .map(Line)
+            .take_while(|line| {
+                *line == cursor || self.grid[*line].semantic_input.is_none()
+            })
+            .find(|line| self.grid[*line].semantic_prompt == SemanticPrompt::Prompt)
+            .filter(|line| self.grid[*line].semantic_prompt_id == prompt_id);
+        match owner {
+            Some(owner) => {
+                for line in (owner.0 + 1..=cursor.0).map(Line) {
+                    if self.grid[line].semantic_prompt == SemanticPrompt::None {
+                        self.grid[line].set_semantic_prompt(
+                            SemanticPrompt::PromptContinuation,
+                            prompt_id,
+                        );
+                        if line.0 >= 0 {
+                            self.damage.damage_line(line.0 as usize);
+                        }
+                    }
+                }
+            }
+            // Without its first row, the shell redrew only the input line, for
+            // example after a screen clear. That row is the whole prompt now.
+            None => {
+                self.grid[cursor].set_semantic_prompt(SemanticPrompt::Prompt, prompt_id);
+            }
+        }
     }
 
     /// Whether CMD's integrated line editor owns the current cursor row.
@@ -4287,6 +4368,11 @@ impl<U: EventListener> Crosswords<U> {
     /// boundary: completed history stays in the main grid, while only the few
     /// in-flight prompt rows are retained for an automatic repaint repair.
     fn capture_active_prompt_snapshot(&mut self, before_resize: bool) {
+        // A person's own prompt is redrawn by the shell; restoring a saved copy
+        // of it would draw it twice.
+        if self.shell_owns_prompt() {
+            return;
+        }
         let Some(active) = self.active_semantic_prompt.as_ref() else {
             return;
         };
@@ -5413,6 +5499,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         #[cfg(any(windows, test))]
         self.clear_wsl_host_enter();
         self.semantic_command_output_observed = false;
+        self.wsl_start = None;
         self.pending_semantic_command_boundary = None;
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
@@ -5728,6 +5815,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
         }
         #[cfg(any(windows, test))]
         self.note_wsl_prompt_capability(_wsl_capability);
+        if self.shell_owns_prompt() {
+            self.claim_own_prompt_rows();
+        }
         // Readline/ZLE replay B without A: their prompt contains only the
         // editor prefix, while Automexia owns the saved context. Wait for this
         // boundary, never restore from an intermediate ED/home/EL fragment.
@@ -5848,6 +5938,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.release_active_prompt_follow();
         self.shell_clear_deadline = None;
         self.shell_clear_rehome_deadline = None;
+        self.wsl_start = None;
         // OSC 133 B/C are optional in several integrations. A valid D can
         // therefore close the currently active prompt even when no explicit
         // command candidate or timer was established. Capture this bounded,
@@ -5871,6 +5962,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 (prompt_id, None)
             }
         };
+        if let Some(elapsed_ms) =
+            elapsed_ms.filter(|&elapsed| elapsed >= COMMAND_FINISHED_FLOOR_MS)
+        {
+            self.event_proxy.send_event(
+                RioEvent::CommandFinished {
+                    route_id: self.route_id,
+                    elapsed_ms,
+                    exit_code,
+                },
+                self.window_id,
+            );
+        }
         let history = self.grid.history_size() as i32;
         let screen_lines = self.grid.screen_lines() as i32;
         // The completed command belongs to the newest matching prompt. Search
@@ -6136,6 +6239,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
+        self.end_wsl_start_wait(std::iter::once(c));
 
         // Handle zero-width characters.
         if width == 0 {
@@ -6290,6 +6394,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
+        self.end_wsl_start_wait(codepoints.iter().filter_map(|&cp| char::from_u32(cp)));
         if !codepoints.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
@@ -6403,6 +6508,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // The caller guarantees `s` is ASCII; charset mapping and insert
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
+        self.end_wsl_start_wait(s.chars());
         if !s.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
@@ -6993,7 +7099,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
             return;
         }
         self.last_bell = Some(now);
-        self.event_proxy.send_event(RioEvent::Bell, self.window_id);
+        self.event_proxy
+            .send_event(RioEvent::Bell(self.route_id), self.window_id);
     }
 
     #[inline]
@@ -13561,7 +13668,7 @@ mod tests {
 
         impl EventListener for BellCounter {
             fn send_event(&self, event: RioEvent, _id: WindowId) {
-                if matches!(event, RioEvent::Bell) {
+                if matches!(event, RioEvent::Bell(_)) {
                     *self.bells.borrow_mut() += 1;
                 }
             }

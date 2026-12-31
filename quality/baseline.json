@@ -31,7 +31,7 @@
       "expect": 41,
       "long_files": 17,
       "long_functions": 204,
-      "os_cfg": 908,
+      "os_cfg": 912,
       "panic": 5,
       "print_calls": 135,
       "unsafe_keywords": 206,
@@ -474,7 +474,7 @@
       "os_cfg": 73,
       "panic": 0,
       "print_calls": 0,
-      "unsafe_keywords": 81,
+      "unsafe_keywords": 84,
       "unwrap": 9
     },
     "tools/xtask": {

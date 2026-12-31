@@ -21,6 +21,47 @@ class CmdPromptTests(unittest.TestCase):
     def test_interactive_prompt_keeps_maximum_identity_registration_complete(self):
         self.check_prompt(">", maximum=True)
 
+    def test_a_kept_prompt_stays_and_is_marked_once(self):
+        # Loading twice stands for a nested CMD, which inherits the marked PROMPT.
+        output = self.run_kept("OWN$G", b"automexia.cmd\r\ncd next\r\nexit\r\n")
+        marked = b"\x1b]133;A\x1b\\OWN>\x1b]133;B\x1b\\"
+        self.assertEqual(output.count(marked), 3, output)
+        self.assertEqual(output.count(b"\x1b]133;B\x1b\\"), 3, output)
+        self.assertNotIn(b"133;P;k=c", output)
+        self.assertIn(b"SetUserVar=semantic_prompt_style=b3du", output)
+        self.assertIn(b"]7;file:///", output)
+
+    def test_a_very_long_kept_prompt_is_left_exactly_as_it_is(self):
+        prompt = "L" * 100 + "$G"
+        output = self.run_kept(prompt, b"set PROMPT\r\nexit\r\n")
+        self.assertIn(b"PROMPT=" + prompt.encode("ascii") + b"\r\n", output)
+        self.assertNotIn(b"133;B", output)
+
+    def run_kept(self, prompt, commands):
+        reference = "0123456789abcdef" * 2
+        encode = lambda value: base64.b64encode(value.encode("ascii")).decode("ascii")
+        with tempfile.TemporaryDirectory(prefix="automexia-cmd-kept-") as folder:
+            fixture = Path(folder)
+            source = (ROOT / "shell-integration/cmd/automexia.cmd").read_text()
+            (fixture / "automexia.cmd").write_bytes(source.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
+            (fixture / "automexia-alias-loader.ps1").write_text("Write-Output 'UNSAFE_PERMISSIONS|||'", encoding="ascii")
+            (fixture / "next").mkdir()
+            env = dict(os.environ)
+            env.update(TERM_PROGRAM="Automexia", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0",
+                       AUTOMEXIA_KEEP_PROMPT="1", PROMPT=prompt,
+                       AUTOMEXIA_CMD_USER_BASE64=encode("alice"), AUTOMEXIA_CMD_PATH_BASE64=encode("cmd.exe"),
+                       AUTOMEXIA_CMD_REFERENCE_V1="1", AUTOMEXIA_CMD_REFERENCE=reference,
+                       AUTOMEXIA_CMD_REFERENCE_BASE64=encode(reference),
+                       AUTOMEXIA_CONFIG_HOME=str(fixture / "empty-config"))
+            env.pop("AUTOMEXIA_CMD_USER_PROMPT", None)
+            command = Path(os.environ["SystemRoot"]) / "System32/cmd.exe"
+            result = subprocess.run([str(command), "/D", "/Q", "/K", "chcp 65001>nul & automexia.cmd"],
+                                    cwd=fixture, env=env, input=commands,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout
+
     def check_prompt(self, glyph, maximum=False):
         # CMD's actual prompt renderer truncates its format at 511 UTF-16 units.
         # Echoing %PROMPT% in a /C batch does not exercise that behavior.
