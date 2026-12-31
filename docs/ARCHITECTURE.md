@@ -455,7 +455,10 @@ exposed pixels after a client resize, while a failed present remains eligible
 for an identical retry.
 
 Backend selection belongs to `rio-backend::config::renderer`, which resolves the
-features compiled into its Sugarloaf dependency. Native window transparency uses
+features compiled into its Sugarloaf dependency. On Linux, windows of the native
+Vulkan backend share one `VkInstance`, destroyed with the last of them:
+NVIDIA's Wayland driver clears process-wide state when any instance is
+destroyed, which crashed the remaining windows. Native window transparency uses
 that same decision: softbuffer's opaque RGB contract must not be advertised as
 per-pixel desktop transparency. Windows WGPU first initializes DirectComposition
 alone, avoiding unused WGL surfaces that change the HWND pixel format. If it is
