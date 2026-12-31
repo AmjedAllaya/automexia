@@ -34,6 +34,7 @@ mod git_changes;
 pub mod google;
 #[doc(hidden)]
 pub mod inline_tables;
+pub(crate) mod installed_shells;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod interface_preferences;
 mod kubernetes_probe;
@@ -45,6 +46,8 @@ pub mod migration;
 pub mod output_semantics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod package_customizations;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod paste_image;
 pub mod places;
 #[cfg(windows)]
 pub(crate) mod powershell_policy;

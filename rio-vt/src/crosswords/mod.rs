@@ -26,6 +26,7 @@ pub mod style;
 pub mod vi_mode;
 
 mod integration_scope;
+mod program_status;
 pub use integration_scope::IntegrationScopeInfo;
 
 #[cfg(test)]
@@ -845,6 +846,9 @@ where
     /// output detection truthful even when the source prompt leaves the
     /// bounded scrollback ring before OSC 133 D arrives.
     semantic_command_output_observed: bool,
+    /// Set while a WSL start has printed nothing yet. A cold start boots the
+    /// distribution first, and Windows shows nothing meanwhile.
+    wsl_start: Option<std::time::Instant>,
     /// Pane-local identity for completed commands. It is independent from
     /// physical rows so renderer pulses remain stable through reflow.
     semantic_command_result_sequence: u64,
@@ -868,6 +872,9 @@ where
     pub damage_event_in_flight: bool,
     /// When the last bell event was emitted; see [`MIN_BELL_INTERVAL`].
     last_bell: Option<crate::time::Instant>,
+
+    /// OSC 7501 records of the programs running here.
+    program_status: program_status::ProgramStatusState,
 
     /// Whether DECRQCRA is answered. Off unless the host opts in, because
     /// checksumming one cell at a time reads the screen back to the program.
@@ -898,6 +905,27 @@ impl<U: EventListener> Crosswords<U> {
     #[inline]
     pub fn content_stamp(&self) -> archive::ContentStamp {
         archive::ContentStamp::new(self.instance_id, self.display_generation)
+    }
+
+    /// A WSL session is starting here. Call after any saved history is back on
+    /// screen, so that only what the distribution prints ends the wait.
+    pub fn expect_wsl_start(&mut self) {
+        self.wsl_start = Some(std::time::Instant::now());
+        self.damage_cursor_line();
+    }
+
+    /// When the WSL start that has printed nothing yet began.
+    pub fn wsl_start(&self) -> Option<std::time::Instant> {
+        self.wsl_start
+    }
+
+    /// The first visible character ends the wait. Blank cells are only Windows
+    /// clearing its console.
+    #[inline]
+    fn end_wsl_start_wait(&mut self, mut printed: impl Iterator<Item = char>) {
+        if self.wsl_start.is_some() && printed.any(|c| c != ' ') {
+            self.wsl_start = None;
+        }
     }
 
     /// Whether a shell integration mark says a command is still running. A
@@ -986,6 +1014,7 @@ impl<U: EventListener> Crosswords<U> {
             semantic_command_candidate: None,
             semantic_command_started: None,
             semantic_command_output_observed: false,
+            wsl_start: None,
             semantic_command_result_sequence: 0,
             instance_id: archive::next_instance_id(),
             display_generation: 0,
@@ -997,6 +1026,7 @@ impl<U: EventListener> Crosswords<U> {
             pending_semantic_command_boundary: None,
             damage_event_in_flight: false,
             last_bell: None,
+            program_status: Default::default(),
             checksum_reports: false,
             checksum_default: crate::ansi::checksum::ChecksumFlags::empty(),
             checksum_flags: crate::ansi::checksum::ChecksumFlags::empty(),
@@ -5459,11 +5489,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.active_semantic_prompt = None;
         self.shell_clear_deadline = None;
         self.shell_clear_rehome_deadline = None;
+        self.reset_program_status();
         self.semantic_command_candidate = None;
         self.semantic_command_started = None;
         #[cfg(any(windows, test))]
         self.clear_wsl_host_enter();
         self.semantic_command_output_observed = false;
+        self.wsl_start = None;
         self.pending_semantic_command_boundary = None;
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
@@ -5622,6 +5654,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
             .send_event(RioEvent::ProgressReport(report), self.window_id);
     }
 
+    fn program_status(
+        &mut self,
+        request: crate::ansi::program_status::ProgramStatusRequest,
+        terminator: &str,
+    ) {
+        self.apply_program_status(request, terminator);
+    }
+
     fn set_current_directory(&mut self, path: std::path::PathBuf) {
         if self.integration_scope_active() {
             return;
@@ -5661,6 +5701,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // Before anything below moves the cursor.
         if starts_line {
             self.end_soft_wrap_into_cursor_line();
+        }
+        if mark == crate::crosswords::grid::row::SemanticPrompt::Prompt {
+            self.program_status_at_prompt();
         }
         let prompt_id = self.scope_prompt_identity(
             prompt_id,
@@ -5756,6 +5799,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             PromptInputShell, SemanticInput, SemanticPrompt,
         };
 
+        // Set for the first B of an owned prompt, before its input was claimed.
+        let first_input_id = self.active_semantic_prompt.as_ref().and_then(|active| {
+            (active.phase == ActivePromptPhase::Context)
+                .then_some(active.id)
+                .flatten()
+        });
         if let Some(active) = self.active_semantic_prompt.as_mut() {
             active.phase = ActivePromptPhase::Input;
             active.context_row_open = false;
@@ -5813,6 +5862,20 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 != Some("fish")
         };
         let row = self.grid.cursor.pos.row;
+        // Input typed before the editor started is echoed below the context
+        // rows, so the editor can draw its prompt on a row no mark has claimed.
+        if let Some(id) = first_input_id.filter(|id| {
+            precise_input
+                && !self.mode.contains(Mode::ALT_SCREEN)
+                && self.grid[row].semantic_prompt == SemanticPrompt::None
+                && self
+                    .active_prompt_rows(*id, false)
+                    .iter()
+                    .any(|owned| *owned < row)
+        }) {
+            self.grid[row]
+                .set_semantic_prompt(SemanticPrompt::PromptContinuation, Some(id));
+        }
         if precise_input
             && self.active_semantic_prompt.is_some()
             && !self.mode.contains(Mode::ALT_SCREEN)
@@ -5834,6 +5897,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let _wsl_setup =
             self.accept_wsl_command_start(_accepted_bare_wsl, std::time::Instant::now);
         self.complete_command_input_boundary();
+        self.program_status_at_command();
         self.release_active_prompt_follow();
         self.active_semantic_prompt = None;
         self.shell_clear_deadline = None;
@@ -5870,6 +5934,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.release_active_prompt_follow();
         self.shell_clear_deadline = None;
         self.shell_clear_rehome_deadline = None;
+        self.wsl_start = None;
         // OSC 133 B/C are optional in several integrations. A valid D can
         // therefore close the currently active prompt even when no explicit
         // command candidate or timer was established. Capture this bounded,
@@ -6158,6 +6223,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
+        self.end_wsl_start_wait(std::iter::once(c));
 
         // Handle zero-width characters.
         if width == 0 {
@@ -6312,6 +6378,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
+        self.end_wsl_start_wait(codepoints.iter().filter_map(|&cp| char::from_u32(cp)));
         if !codepoints.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
@@ -6425,6 +6492,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // The caller guarantees `s` is ASCII; charset mapping and insert
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
+        self.end_wsl_start_wait(s.chars());
         if !s.is_empty() {
             self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
@@ -8669,6 +8737,8 @@ mod device_status_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+#[cfg(test)]
+mod typed_ahead_prompt_tests;
 
 #[cfg(test)]
 mod in_band_size_reports_tests;

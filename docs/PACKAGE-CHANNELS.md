@@ -52,6 +52,67 @@ app's signature, so the cask declares `auto_updates true`: the built-in updater
 may replace that copy, and `brew upgrade` still updates one that is older than
 the cask.
 
+## How to submit a release
+
+Do this only with the owner's approval, because each command publishes under the
+owner's name. First fetch the manifests of the release. The `Install channels`
+run keeps them for 14 days; after that, run the workflow again with the version.
+
+```sh
+gh run list --workflow install-channels.yml --limit 5
+gh run download RUN_ID --name package-manifests --dir manifests
+```
+
+### winget
+
+With [WingetCreate](https://github.com/microsoft/winget-create) and a GitHub
+token set up as its
+[token notes](https://github.com/microsoft/winget-create/blob/main/doc/token.md)
+describe:
+
+```sh
+wingetcreate submit manifests/winget/manifests/a/AmjedAllaya/Automexia/VERSION
+```
+
+Microsoft's bot asks a first-time contributor to accept its license agreement in
+a comment on that pull request. winget has no prerelease channel, so
+`winget install AmjedAllaya.Automexia` gives every user the alpha. The alpha
+installers are unsigned, and Microsoft's checks can hold such a pull request.
+
+### Homebrew tap and Scoop bucket
+
+Create each repository once:
+
+```sh
+gh repo create AmjedAllaya/homebrew-automexia --public --add-readme
+gh repo create AmjedAllaya/scoop-automexia --public --add-readme
+gh repo clone AmjedAllaya/homebrew-automexia
+gh repo clone AmjedAllaya/scoop-automexia
+```
+
+Then, for each release, copy the file, commit and push:
+
+```sh
+mkdir -p homebrew-automexia/Casks scoop-automexia/bucket
+cp manifests/homebrew/Casks/automexia.rb homebrew-automexia/Casks/
+cp manifests/scoop/bucket/automexia.json scoop-automexia/bucket/
+```
+
+### AUR
+
+The AUR closed new account registration after malicious uploads in 2026, and it
+was still closed on 2026-12-29. Check that registration is open before planning
+this channel; an existing account works. With its SSH key added to the account:
+
+```sh
+git clone ssh://aur@aur.archlinux.org/automexia-bin.git
+cp manifests/aur/automexia-bin/PKGBUILD manifests/aur/automexia-bin/.SRCINFO automexia-bin/
+cd automexia-bin
+git add PKGBUILD .SRCINFO
+git commit -m "Update to VERSION"
+git push origin HEAD:master
+```
+
 ## Code signing
 
 The release signature on `SHA256SUMS` protects the installers and manifests.

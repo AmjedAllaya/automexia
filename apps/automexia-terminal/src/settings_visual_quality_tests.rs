@@ -246,6 +246,7 @@ fn settings_golden_page(page: &str, name: &str) {
                     view.receive_profiles(crate::automexia::profiles::ProfileSnapshot {
                         document,
                         bytes: None,
+                        detected: None,
                     });
                     if page == "profile-edit" {
                         view.profile_action("new");
@@ -364,7 +365,7 @@ fn settings_golden_page(page: &str, name: &str) {
                     ("card", bounds),
                     ("viewport", [0.0, 0.0, size[0] as f32, size[1] as f32]),
                 ],
-                &crate::visual_quality::font_hashes(&canvas.fonts),
+                &canvas.fonts,
             );
         }
     }

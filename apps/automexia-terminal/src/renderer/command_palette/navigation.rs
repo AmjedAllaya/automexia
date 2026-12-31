@@ -98,7 +98,7 @@ impl Category {
             }
             ConfigEditor | PreviewSelectedImage | ViewTableOutput | CopyTableOutput
             | OpenMarket | OpenConnections | OpenSshPicker | OpenGitScreen
-            | OpenReviews | OpenActions | CheckForUpdates => Self::Tools,
+            | OpenReviews | ReviewApproval | OpenActions | CheckForUpdates => Self::Tools,
         }
     }
 }

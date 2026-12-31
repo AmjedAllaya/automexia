@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clipboard;
+
 use image_rs::{ImageFormat, ImageReader};
 use std::collections::VecDeque;
 use std::io::{Cursor, Read};
@@ -376,10 +378,15 @@ fn open_regular_file_without_links(
     Ok((file, opened_metadata))
 }
 
+/// Terminal text must not name a file on another computer: on Windows, merely
+/// looking at it sends that computer the user's sign-in. Either slash counts, so
+/// `\/server` is refused too, and so is `\??\`, which reaches network shares
+/// through the NT namespace.
 fn is_non_local_token(token: &str) -> bool {
-    token.starts_with("//")
-        || token.starts_with("\\\\")
-        || token.contains("://")
+    matches!(
+        token.as_bytes(),
+        [b'/' | b'\\', b'/' | b'\\', ..] | [b'/' | b'\\', b'?', b'?', ..]
+    ) || token.contains("://")
         || token
             .get(..5)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
@@ -705,6 +712,19 @@ mod tests {
         assert!(ImageCandidate::new("FILE:C:\\temp\\a.png", None, None).is_none());
         assert!(ImageCandidate::new("//server/share/a.png", None, None).is_none());
         assert!(ImageCandidate::new(r"\\server\share\a.png", None, None).is_none());
+        for spelling in [
+            r"\/server\share\a.png",
+            r"/\server\share\a.png",
+            r"\??\UNC\server\share\a.png",
+            "/??/UNC/server/share/a.png",
+            r"\\?\UNC\server\share\a.png",
+            r"'\/server\share\a.png'",
+        ] {
+            assert!(
+                ImageCandidate::new(spelling, None, None).is_none(),
+                "{spelling}"
+            );
+        }
         assert!(ImageCandidate::new("image.png\nnext-command", None, None).is_none());
         assert!(ImageCandidate::new("image.png\u{1b}", None, None).is_none());
     }

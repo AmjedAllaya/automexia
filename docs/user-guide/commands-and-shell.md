@@ -237,7 +237,13 @@ See the [colour decision](../adr/0052-truthful-operational-status-colours.md).
 
 Search operates on the selected pane or documented visible-workspace scope.
 Selection and copy are explicit. Paste never adds Enter. Clipboard operations
-and overlays remain bound to the focused route.
+and overlays remain bound to the focused route. Pasting a copied screenshot
+[pastes the path of a saved file](files-and-images.md#paste-a-screenshot-into-a-program-or-agent).
+
+With a Japanese, Chinese or Korean input method, the text you are still composing
+appears where it will be typed, underlined, in the terminal, the search bar and
+the command palette, and in the table filter line. Only the finished text is
+entered.
 
 See [Keyboard](../KEYBOARD.md) and
 [Productivity](productivity.md).

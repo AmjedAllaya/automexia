@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::sync::OnceLock;
 
+use automexia_extension_api::decision::DecisionProvider;
 use automexia_extension_api::integration::{
     validate_owned_variables, CommandProvider, CommandSurface, PaneContext,
     PaneEnvironmentProvider, VariableRole,
@@ -31,6 +32,7 @@ pub struct Registration {
     pub extension_id: &'static str,
     pub environment: Option<Box<dyn PaneEnvironmentProvider>>,
     pub command: Option<Box<dyn CommandProvider>>,
+    pub decisions: Option<Box<dyn DecisionProvider>>,
 }
 
 /// Why a registration was refused. The registry is built from first-party
@@ -140,6 +142,14 @@ impl ExtensionHost {
             .iter()
             .filter_map(|entry| entry.command.as_deref())
             .map(|provider| provider.surface())
+    }
+
+    /// The extensions that ask the person questions, in registration order.
+    /// The position of each is stable for the life of the process.
+    pub fn decision_providers(&self) -> impl Iterator<Item = &dyn DecisionProvider> + '_ {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.decisions.as_deref())
     }
 
     /// Commands whose name is also in `reserved`, normally the core command

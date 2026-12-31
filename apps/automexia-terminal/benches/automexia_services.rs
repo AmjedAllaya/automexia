@@ -391,6 +391,7 @@ fn extension_host(c: &mut Criterion) {
         extension_id: "example.bench",
         environment: Some(Box::new(Provider)),
         command: None,
+        decisions: None,
     }])
     .unwrap();
     let base: Vec<(String, String)> = (0..40)

@@ -35,6 +35,7 @@ exit Some(0)
   "enabled": false,
   "board_running": false,
   "board_pid": null,
+  "window": false,
   "state": null
 }
 

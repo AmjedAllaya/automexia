@@ -892,6 +892,7 @@ dependencies = [
  "blake3",
  "chacha20poly1305",
  "clap",
+ "clipboard-win",
  "corcovado",
  "core-foundation 0.10.1",
  "cpal",
@@ -941,7 +942,9 @@ dependencies = [
  "url",
  "wgpu",
  "windows-sys 0.61.2",
+ "winreg",
  "winres",
+ "x11-clipboard",
  "zeroize",
 ]
 

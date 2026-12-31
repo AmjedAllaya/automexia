@@ -68,6 +68,47 @@ stock `cmd.exe` cannot provide a generic truthful exit status or duration.
 
 Use it as a scanning aid, not as a replacement for the tool's own exit code or structured output.
 
+## Paste a screenshot into a program or agent
+
+Command-line programs, coding agents among them, read a picture from a file.
+Copy a screenshot or a picture, then paste in the terminal as usual
+(`Ctrl+Shift+V`, `Ctrl+V` on Windows, `Cmd+V` on macOS, or the right-click
+paste). Automexia saves the picture as a PNG and pastes its path. It does not
+press Enter.
+
+- Text wins: when the clipboard holds text and a picture, the text is pasted.
+- The path is written for the shell in that pane, and quoted only when it needs
+  to be. In a WSL pane it is the path inside the distribution, such as
+  `/mnt/c/Users/…`.
+- A pane connected to another machine (SSH) gets a warning instead, because
+  the file stays on this computer.
+- On Linux and BSD, a `performable:` paste binding from an imported
+  configuration pastes text only, and passes its key on when there is none.
+
+The files are kept in your own cache folder, readable only by your account.
+The newest 32 are kept, and pictures older than 24 hours are removed at the
+next picture paste:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\automexia\pasted-pictures` |
+| Linux and BSD | `$XDG_CACHE_HOME/automexia/pasted-pictures`, usually under `~/.cache` |
+| macOS | `~/Library/Caches/automexia/pasted-pictures` |
+
+A screenshot can contain passwords or private data. Set `paste-images = false`
+in [the configuration](../CONFIGURATION.md) to turn this off, and delete the
+folder to remove what was already saved.
+
+On Linux under Wayland, install `wl-clipboard` if pasting a picture does
+nothing. Without it Automexia can only read the X11 clipboard.
+
+## Drop a file on a pane
+
+Dropping a file on the window inserts its path into the current pane, quoted for
+the shell there, followed by a space. It does not press Enter. In a WSL pane the
+path is the one under `/mnt`. A name that holds a line break or another control
+character is not inserted.
+
 ## Three ways to work with images
 
 | Approach | Use it when | Who controls display? |

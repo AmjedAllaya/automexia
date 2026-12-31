@@ -12,6 +12,9 @@
 //! before terminal, split, tab, or window-chrome input.
 
 use crate::renderer::responsive::{Density, Viewport};
+use crate::renderer::ui_theme::{
+    BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW_ALPHA,
+};
 use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
@@ -33,12 +36,13 @@ const SCOPE_GAP: f32 = 2.0;
 const PANE_SCOPE_WIDTH: f32 = 48.0;
 const WORKSPACE_SCOPE_WIDTH: f32 = 72.0;
 const RESULT_WIDTH: f32 = 70.0;
-const INPUT_FONT_SIZE: f32 = 13.0;
-const SCOPE_FONT_SIZE: f32 = 10.0;
-const RESULT_FONT_SIZE: f32 = 9.0;
+const INPUT_FONT_SIZE: f32 = BODY_FONT_SIZE;
+const SCOPE_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
+const RESULT_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
 const BUTTON_FONT_SIZE: f32 = 14.0;
 const CARET_WIDTH: f32 = 1.5;
 const CARET_BLINK_MS: u128 = 500;
+const MAX_COMPOSING_BYTES: usize = 256;
 const DEPTH_SHADOW: f32 = 0.05;
 const DEPTH_SURFACE: f32 = 0.10;
 const DEPTH_ELEMENT: f32 = 0.20;
@@ -442,6 +446,8 @@ pub enum SearchOverlayAction {
 
 pub struct SearchOverlay {
     active_search: Option<String>,
+    /// Text the input method is still composing, shown after the query.
+    composing: String,
     scope: SearchScope,
     results: SearchResultSummary,
     result_label: String,
@@ -457,6 +463,7 @@ impl Default for SearchOverlay {
     fn default() -> Self {
         Self {
             active_search: None,
+            composing: String::new(),
             scope: SearchScope::Pane { route_id: 0 },
             results: SearchResultSummary::EmptyQuery,
             result_label: String::new(),
@@ -569,6 +576,21 @@ impl SearchOverlay {
         })
     }
 
+    pub(crate) fn set_composing(&mut self, text: &str) {
+        self.composing = crate::ime::field_composition(text, MAX_COMPOSING_BYTES);
+        self.caret_blink_start = Instant::now();
+    }
+
+    /// What the input shows: the query, then the text being composed.
+    fn query_line(&self) -> std::borrow::Cow<'_, str> {
+        let query = self.active_search.as_deref().unwrap_or_default();
+        if self.composing.is_empty() {
+            std::borrow::Cow::Borrowed(query)
+        } else {
+            std::borrow::Cow::Owned(format!("{query}{}", self.composing))
+        }
+    }
+
     pub fn set_active_search(
         &mut self,
         active_search: Option<String>,
@@ -581,6 +603,9 @@ impl SearchOverlay {
         let opened = !was_active && will_be_active;
         let results_changed = self.results != results;
 
+        if !will_be_active {
+            self.composing.clear();
+        }
         self.active_search = active_search;
         self.scope = scope;
         self.results = results;
@@ -713,7 +738,7 @@ impl SearchOverlay {
         let input_background = theme.background;
         let hover_background = theme.raised;
         let dim_text = theme.muted_text;
-        let surface_radius = if layout.floating { 12.0 } else { 0.0 };
+        let surface_radius = if layout.floating { POPOVER_RADIUS } else { 0.0 };
 
         if layout.floating {
             sugarloaf.rounded_rect(
@@ -722,7 +747,7 @@ impl SearchOverlay {
                 layout.surface.y + 4.0,
                 layout.surface.width,
                 layout.surface.height,
-                theme.shadow(0.38),
+                theme.shadow(POPOVER_SHADOW_ALPHA),
                 DEPTH_SHADOW,
                 surface_radius,
                 ORDER,
@@ -804,11 +829,12 @@ impl SearchOverlay {
                     ..DrawOpts::default()
                 };
                 let label_width = sugarloaf.text_mut().measure(label, &scope_opts);
-                sugarloaf.text_mut().draw(
-                    rect.x + (rect.width - label_width) / 2.0,
+                sugarloaf.text_mut().draw_clipped(
+                    rect.x + ((rect.width - label_width) / 2.0).max(0.0),
                     rect.y + (rect.height - SCOPE_FONT_SIZE) / 2.0,
                     label,
                     &scope_opts,
+                    [rect.x, rect.y, rect.width, rect.height],
                 );
             }
         }
@@ -861,15 +887,15 @@ impl SearchOverlay {
             );
         }
 
-        let active_search = self.active_search.as_deref().unwrap_or_default();
-        let text = if active_search.is_empty() {
+        let query_line = self.query_line();
+        let text = if query_line.is_empty() {
             layout.placeholder
         } else {
-            active_search
+            &query_line
         };
         let text_opts = DrawOpts {
             font_size: INPUT_FONT_SIZE,
-            color: color_u8(if active_search.is_empty() {
+            color: color_u8(if query_line.is_empty() {
                 dim_text
             } else {
                 theme.text
@@ -884,6 +910,23 @@ impl SearchOverlay {
             sugarloaf
                 .text_mut()
                 .draw(text_x, text_y, &display_text, &text_opts);
+        if !self.composing.is_empty() {
+            // The underline marks text that is not yet typed.
+            let width = sugarloaf
+                .text_mut()
+                .measure(&self.composing, &text_opts)
+                .min(rendered_width);
+            sugarloaf.rect(
+                None,
+                text_x + rendered_width - width,
+                text_y + INPUT_FONT_SIZE + 2.0,
+                width,
+                1.0,
+                accent,
+                DEPTH_ELEMENT,
+                ORDER,
+            );
+        }
 
         if self.focus_target == SearchFocusTarget::Query
             && (self.caret_blink_start.elapsed().as_millis() / CARET_BLINK_MS)
@@ -891,7 +934,7 @@ impl SearchOverlay {
         {
             sugarloaf.rect(
                 None,
-                if active_search.is_empty() {
+                if query_line.is_empty() {
                     text_x
                 } else {
                     text_x + rendered_width
@@ -910,7 +953,8 @@ impl SearchOverlay {
             (layout.next, SearchOverlayAction::Next, "↓"),
             (layout.close, SearchOverlayAction::Close, "×"),
         ] {
-            if self.hovered_button == Some(action) {
+            let hovered = self.hovered_button == Some(action);
+            if hovered {
                 sugarloaf.rounded_rect(
                     None,
                     rect.x,
@@ -923,12 +967,13 @@ impl SearchOverlay {
                     ORDER,
                 );
             }
+            // Close is not destructive: stay neutral until the pointer commits to it.
             let button_opts = DrawOpts {
                 font_size: BUTTON_FONT_SIZE,
-                color: color_u8(if action == SearchOverlayAction::Close {
-                    theme.danger
-                } else {
-                    theme.text
+                color: color_u8(match (action, hovered) {
+                    (SearchOverlayAction::Close, true) => theme.danger,
+                    (SearchOverlayAction::Close, false) => dim_text,
+                    _ => theme.text,
                 }),
                 ..DrawOpts::default()
             };
@@ -974,6 +1019,28 @@ fn elide_from_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composing_text_follows_the_query_and_leaves_with_the_bar() {
+        let mut search = SearchOverlay::default();
+        let results = SearchResultSummary::EmptyQuery;
+        let open = |search: &mut SearchOverlay, query: Option<&str>| {
+            search.set_active_search(
+                query.map(str::to_string),
+                SearchScope::Workspace,
+                results,
+            );
+        };
+        open(&mut search, Some("ta"));
+        search.set_composing("に\u{7}ほ");
+        assert_eq!(search.query_line(), "taにほ");
+        search.set_composing("");
+        assert_eq!(search.query_line(), "ta");
+        search.set_composing(&"あ".repeat(MAX_COMPOSING_BYTES));
+        assert!(search.query_line().len() <= 2 + MAX_COMPOSING_BYTES);
+        open(&mut search, None);
+        assert_eq!(search.query_line(), "");
+    }
 
     #[test]
     fn pane_search_replaces_only_its_own_footer_surface() {

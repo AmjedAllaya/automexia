@@ -10,7 +10,8 @@ use crate::bindings::shortcut::{legacy_binding_target, palette_binding_target};
 use crate::renderer::responsive::{elide_end, elide_start, Viewport};
 use crate::renderer::scrollbar;
 use crate::renderer::ui_theme::{
-    color_u8, UiAccent, UiTheme, CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS,
+    color_u8, UiAccent, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, CARD_RADIUS,
+    CONTROL_RADIUS, KEYCAP_RADIUS, TITLE_FONT_SIZE,
 };
 use automexia_ui_model::quick_actions::{
     risk_label, QuickActionListItem, QuickActionReviewView, QuickActionRisk, RowStyle,
@@ -39,15 +40,15 @@ const PALETTE_MARGIN_TOP: f32 = 76.0;
 const PALETTE_PADDING: f32 = 12.0;
 
 const INPUT_HEIGHT: f32 = 52.0;
-const INPUT_FONT_SIZE: f32 = 15.0;
+const INPUT_FONT_SIZE: f32 = TITLE_FONT_SIZE;
 const INPUT_PADDING_X: f32 = 16.0;
 const INPUT_ICON_WELL: f32 = 32.0;
 const ESC_BADGE_WIDTH: f32 = 42.0;
 
 const RESULT_ITEM_HEIGHT: f32 = 44.0;
-const RESULT_FONT_SIZE: f32 = 14.5;
+const RESULT_FONT_SIZE: f32 = BODY_FONT_SIZE;
 const RESULT_ICON_SIZE: f32 = 22.0;
-const SHORTCUT_FONT_SIZE: f32 = 11.0;
+const SHORTCUT_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
 const MAX_VISIBLE_RESULTS: usize = 10;
 const MAX_PALETTE_QUERY_BYTES: usize = 4 * 1024;
 const PALETTE_SCROLLBAR_IDLE_OPACITY: f32 = 0.55;
@@ -231,6 +232,12 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
+/// The keys that give the keyboard to a waiting approval card.
+const SHORTCUT_APPROVAL: &str = if cfg!(target_os = "macos") {
+    "Cmd+Shift+Y"
+} else {
+    "Ctrl+Shift+Y"
+};
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
     ["Cmd+Shift+G", "Cmd+Shift+R"]
@@ -323,6 +330,7 @@ enum CommandIcon {
     SshConnect,
     GitBranch,
     Review,
+    Approval,
     Extension,
     Font,
     TabColor,
@@ -682,6 +690,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::Review,
             accent: UiAccent::Cyan,
         },
+        ReviewApproval => RowPresentation {
+            icon: CommandIcon::Approval,
+            accent: UiAccent::Warning,
+        },
         OpenConnections => RowPresentation {
             icon: CommandIcon::Connections,
             accent: UiAccent::Blue,
@@ -981,6 +993,11 @@ const COMMANDS: &[Command] = &[
         title: "Reviews",
         shortcut: SCREEN_SHORTCUTS[1],
         action: PaletteAction::OpenReviews,
+    },
+    Command {
+        title: "Answer a waiting approval",
+        shortcut: SHORTCUT_APPROVAL,
+        action: PaletteAction::ReviewApproval,
     },
     Command {
         title: "Connection Hub",
@@ -2311,6 +2328,17 @@ fn draw_command_icon(
             canvas.line(7.0, 9.5, 10.0, 12.5);
             canvas.line(10.0, 12.5, 15.0, 6.5);
         }
+        // A shield with a tick: something that waits to be allowed.
+        CommandIcon::Approval => {
+            canvas.line(11.0, 2.0, 18.5, 5.0);
+            canvas.line(18.5, 5.0, 18.5, 11.0);
+            canvas.line(18.5, 11.0, 11.0, 20.0);
+            canvas.line(11.0, 20.0, 3.5, 11.0);
+            canvas.line(3.5, 11.0, 3.5, 5.0);
+            canvas.line(3.5, 5.0, 11.0, 2.0);
+            canvas.line(7.5, 10.0, 10.0, 12.5);
+            canvas.line(10.0, 12.5, 14.5, 7.5);
+        }
         CommandIcon::Connections => {
             canvas.outline(2.0, 3.0, 18.0, 6.0, 2.5);
             canvas.dot(5.0, 5.0, 2.0);
@@ -2409,7 +2437,8 @@ pub(crate) struct MenuParent {
 
 pub struct CommandPalette {
     enabled: bool,
-    composing: bool,
+    /// Text the input method is still composing, shown after the query.
+    composing: String,
     menu_parent: Option<MenuParent>,
     pub query: String,
     query_selected: bool,
@@ -2446,7 +2475,7 @@ impl Default for CommandPalette {
     fn default() -> Self {
         Self {
             enabled: false,
-            composing: false,
+            composing: String::new(),
             menu_parent: None,
             query: String::new(),
             query_selected: false,
@@ -2507,6 +2536,12 @@ impl CommandPalette {
         }
     }
 
+    /// The keys that run `action` now, if any do.
+    pub(crate) fn effective_shortcut(&self, action: PaletteAction) -> Option<&str> {
+        let command = COMMANDS.iter().find(|command| command.action == action)?;
+        Some(self.command_shortcut(command)).filter(|shortcut| *shortcut != "Enter")
+    }
+
     fn command_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {
         let shortcut = self
             .registry_shortcuts
@@ -2521,6 +2556,18 @@ impl CommandPalette {
             "Unbound" | "Conditional binding" | "Custom binding" => "Enter",
             shortcut => shortcut,
         }
+    }
+
+    /// The keys that run `action`, as the palette shows them, or empty when no
+    /// single chord does.
+    pub(crate) fn shortcut_label(&self, action: PaletteAction) -> String {
+        COMMANDS
+            .iter()
+            .find(|command| command.action == action)
+            .map(|command| self.command_shortcut(command))
+            .filter(|&shortcut| shortcut != "Enter")
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// Follow `set_binding_registry` with all effective legacy mappings, so
@@ -2610,7 +2657,7 @@ impl CommandPalette {
             self.menu_parent = None;
         }
         self.enabled = enabled;
-        self.composing = false;
+        self.composing.clear();
         self.shortcut_editor = None;
         self.shortcut_change = None;
         self.shortcut_click = None;
@@ -2632,12 +2679,21 @@ impl CommandPalette {
         }
     }
 
-    pub(crate) fn set_composing(&mut self, composing: bool) {
-        self.composing = composing;
+    pub(crate) fn set_composing(&mut self, text: &str) {
+        self.composing = crate::ime::field_composition(text, MAX_PALETTE_QUERY_BYTES);
     }
 
     pub(crate) fn is_composing(&self) -> bool {
-        self.composing
+        !self.composing.is_empty()
+    }
+
+    /// What the input row shows: the typed text, then the text being composed.
+    fn input_line(&self) -> std::borrow::Cow<'_, str> {
+        if self.composing.is_empty() {
+            std::borrow::Cow::Borrowed(&self.query)
+        } else {
+            std::borrow::Cow::Owned(self.action_query_prefix() + self.composing.as_str())
+        }
     }
 
     /// Keep one command-menu origin, never a toggle between the last two pages.
@@ -3403,7 +3459,7 @@ impl CommandPalette {
                 && !self.is_action_text()
                 && !self.is_action_placeholder(),
         ) {
-            if self.composing {
+            if self.is_composing() {
                 return true;
             }
             if self.is_action_search()
@@ -4236,10 +4292,11 @@ impl CommandPalette {
             - ESC_BADGE_WIDTH
             - 18.0)
             .max(0.0);
-        let titled = self.is_titled_page() && self.query.is_empty();
-        let text_color = if self.action_query_selected() {
+        let input_line = self.input_line();
+        let titled = self.is_titled_page() && input_line.is_empty();
+        let text_color = if self.action_query_selected() && !self.is_composing() {
             theme.accent
-        } else if self.query.is_empty() && !titled {
+        } else if input_line.is_empty() && !titled {
             theme.muted_text
         } else {
             theme.text
@@ -4252,26 +4309,38 @@ impl CommandPalette {
             color: color_u8(text_color),
             ..DrawOpts::default()
         };
-        let display_text = if self.query.is_empty() {
+        let display_text = if input_line.is_empty() {
             elide_end(sugarloaf, placeholder, input_text_width, &input_opts)
         } else {
-            elide_start(
-                sugarloaf,
-                self.query.as_str(),
-                input_text_width,
-                &input_opts,
-            )
+            elide_start(sugarloaf, &input_line, input_text_width, &input_opts)
         };
         let input_rendered_width =
             sugarloaf
                 .text_mut()
                 .draw(text_x, text_y, &display_text, &input_opts);
+        if self.is_composing() {
+            // The underline marks text that is not yet typed.
+            let width = sugarloaf
+                .text_mut()
+                .measure(&self.composing, &input_opts)
+                .min(input_rendered_width);
+            sugarloaf.rect(
+                None,
+                text_x + input_rendered_width - width,
+                text_y + INPUT_FONT_SIZE + 2.0,
+                width,
+                1.0,
+                theme.accent,
+                DEPTH_ELEMENT,
+                ORDER,
+            );
+        }
 
         let elapsed_ms = self.caret_blink_start.elapsed().as_millis();
         let caret_visible = (elapsed_ms / CARET_BLINK_MS).is_multiple_of(2);
 
         if caret_visible && !titled {
-            let text_width = if self.query.is_empty() {
+            let text_width = if input_line.is_empty() {
                 0.0
             } else {
                 input_rendered_width

@@ -64,6 +64,7 @@ pub enum PaletteAction {
     OpenGitScreen,
     /// Open Reviews in a new tab.
     OpenReviews,
+    ReviewApproval,
     /// Search typed Quick Actions. Selection enters a separate review step;
     /// this action never writes to the PTY itself.
     OpenActions,

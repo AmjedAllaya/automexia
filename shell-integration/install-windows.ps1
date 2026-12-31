@@ -224,6 +224,7 @@ function Publish-AutomexiaStage($Stage, [string]$Destination, $Acl = $null) {
         [IO.File]::Replace(
             $Stage.Path, $Destination,
             [Management.Automation.Language.NullString]::Value)
+        Remove-AutomexiaCopiedAccessRules $Destination $Acl
     } else {
         [IO.File]::Move($Stage.Path, $Destination)
     }

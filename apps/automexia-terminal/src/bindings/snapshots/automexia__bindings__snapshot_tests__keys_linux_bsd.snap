@@ -120,6 +120,7 @@ ModifiersState(SHIFT | CONTROL) Keycode { key: Character("j"), location: Standar
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("h"), location: Standard } -> OpenConnectionHub [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("g"), location: Standard } -> OpenGitScreen [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("r"), location: Standard } -> OpenReviews [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+ModifiersState(SHIFT | CONTROL) Keycode { key: Character("y"), location: Standard } -> ReviewApproval [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("o"), location: Standard } -> OpenActionCenter [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("m"), location: Standard } -> OpenExtensionMarketplace [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("l"), location: Standard } -> OpenFontBrowser [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]

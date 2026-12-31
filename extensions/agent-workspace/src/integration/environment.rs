@@ -54,6 +54,15 @@ pub(super) struct InstanceEnvironment {
 }
 
 impl InstanceEnvironment {
+    pub(super) fn spool_dir(&self) -> &str {
+        &self.spool
+    }
+
+    /// The part of a pane identifier that names this instance.
+    pub(super) fn name(&self) -> &str {
+        &self.instance
+    }
+
     /// The agent that said it works in the pane `route_id` of this instance.
     pub(super) fn agent_in_pane(&self, route_id: usize) -> Option<AgentKind> {
         let pane = PaneId::new(format!("{}-{route_id}", self.instance)).ok()?;
@@ -181,6 +190,7 @@ mod tests {
                 enabled: true,
                 on_error: ErrorMode::Deny,
                 checkpoints: false,
+                cards: false,
             },
             7,
         )
