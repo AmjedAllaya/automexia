@@ -39,6 +39,7 @@ color-automation = [{ program = "vim", color = "#ff0000" }]
 current-working-directory = false
 use-terminal-title = true
 hide-if-single = true
+vertical-tabs = true
 use-split = false
 open-config-with-split = false
 unfocused-split-opacity = 0.5

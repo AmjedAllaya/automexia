@@ -114,6 +114,7 @@ general_preferences! {
         cpu_renderer => renderer.use_cpu;
         inherit_directory => navigation.current_working_directory;
         hide_single_tab => navigation.hide_if_single;
+        vertical_tabs => navigation.vertical_tabs;
         editor_split => navigation.open_config_with_split;
         recovery_enabled => session_recovery.enabled;
         recovery_history => session_recovery.save_history;

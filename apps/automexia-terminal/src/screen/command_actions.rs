@@ -213,7 +213,7 @@ impl Screen<'_> {
         self.mark_dirty();
     }
 
-    fn show_pane(&mut self, route_id: usize) {
+    pub(super) fn show_pane(&mut self, route_id: usize) {
         let old = self.context_manager.current_index();
         if !self
             .context_manager

@@ -131,6 +131,7 @@ opacity = 1.0
 [navigation]
 mode = "Tab"
 hide-if-single = false
+vertical-tabs = false
 max-tab-width = 184
 
 [fonts]
@@ -282,6 +283,7 @@ border-radius = 0
 | `current-working-directory` | bool / `true` | New sessions may inherit validated directory metadata. Alias: `cwd`. |
 | `use-terminal-title` | bool / `false` | Legacy parser compatibility only; the current tab title pipeline does not consume this field. |
 | `hide-if-single` | bool / `false` | Hide global tab chrome only when one tab exists. |
+| `vertical-tabs` | bool / `false` | List tabs, and the programs in them that report a status, down the left side. Windows narrower than 640 logical pixels keep tabs on top. |
 | `use-split` | bool / `true` | Enable split actions/default bindings. |
 | `open-config-with-split` | bool / `true` | Open configuration using the split-aware workflow. |
 | `unfocused-split-opacity` | float / `0.7` | Clamped to `0.15…1.0`; `1.0` disables dimming. |

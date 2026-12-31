@@ -44,6 +44,7 @@ configuration.option-as-alt [Input, Core, ConfigOnly] text { max_bytes: 2048, al
 general.confirm_before_quit [Window, Core, Immediate] boolean default=true (available)
 general.confirm_before_close [Window, Core, Immediate] boolean default=true (available)
 general.hide_single_tab [Window, Core, Immediate] boolean default=false (unavailable: Custom window chrome keeps its header visible for window controls. Enable native window decorations to hide a single tab.)
+general.vertical_tabs [Window, Core, Immediate] boolean default=false (available)
 general.window_width [Window, Core, NewWindow] number { min: 320.0, max: 16384.0, step: 1.0 } default=1280 (available)
 general.window_height [Window, Core, NewWindow] number { min: 200.0, max: 16384.0, step: 1.0 } default=760 (available)
 configuration.navigation [Window, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
