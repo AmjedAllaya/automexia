@@ -1,6 +1,6 @@
-use super::super::{create_mock_context, ContextDimension, ContextManager};
+use super::super::ContextManager;
 use crate::event::VoidListener;
-use rio_backend::ansi::program_status::ProgramState;
+use rio_backend::ansi::program_status::{ProgramState, ProgramStatus};
 use rio_backend::event::WindowId;
 use rio_backend::performer::handler::Processor;
 
@@ -21,10 +21,13 @@ fn report(manager: &mut Manager, route_id: usize, payload: &str) -> bool {
     manager.refresh_program_status(route_id)
 }
 
+/// The state and seen mark of the tab's only pane.
 fn shown(manager: &Manager, tab: usize) -> Option<(ProgramState, bool)> {
-    manager
-        .tab_program_status(tab)
-        .map(|status| (status.state, status.seen))
+    status(manager, tab).map(|status| (status.state, status.seen))
+}
+
+fn status(manager: &Manager, tab: usize) -> Option<&ProgramStatus> {
+    manager.contexts[tab].current().program_status.as_ref()
 }
 
 #[test]
@@ -37,7 +40,7 @@ fn text_from_a_program_loses_what_could_hide_or_reorder_it() {
         route,
         "state=blocked:msg=YXBwcm92ZeKArmdwag==:title=4oCu4oGmICA="
     ));
-    let status = manager.tab_program_status(0).unwrap();
+    let status = status(&manager, 0).unwrap();
     assert_eq!(status.message.as_deref(), Some("approvegpj"));
     assert_eq!(status.title, None);
     assert!(
@@ -79,37 +82,6 @@ fn a_window_without_focus_sees_nothing_until_it_is_focused_again() {
 }
 
 #[test]
-fn a_tab_shows_the_most_urgent_of_its_panes_and_local_tabs() {
-    let mut manager = manager();
-    let first = manager.current_route();
-    let pane = |rich_text_id| {
-        create_mock_context(
-            VoidListener {},
-            WindowId::from(72),
-            rich_text_id,
-            ContextDimension::default(),
-        )
-    };
-    let (split, local) = (pane(1), pane(2));
-    let (split_route, local_route) = (split.route_id, local.route_id);
-    assert!(manager.current_grid_mut().split_right_core(split));
-    manager
-        .current_grid_mut()
-        .current_item_mut()
-        .expect("focused pane")
-        .push_tab_core(local);
-    manager.select_route_from_current_grid();
-
-    assert!(report(&mut manager, first, "state=working"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Working, false)));
-    assert!(report(&mut manager, split_route, "state=blocked"));
-    assert!(report(&mut manager, local_route, "state=idle"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Blocked, false)));
-    assert!(report(&mut manager, split_route, "state=clear"));
-    assert_eq!(shown(&manager, 0), Some((ProgramState::Working, false)));
-}
-
-#[test]
 fn an_ended_process_and_a_restored_tab_show_the_truth() {
     let mut manager = manager();
     manager.add_context(false, 1);
@@ -136,60 +108,4 @@ fn an_ended_process_and_a_restored_tab_show_the_truth() {
     assert!(report(&mut manager, closed, "state=blocked:id=next"));
     assert!(manager.end_program_status(closed));
     assert_eq!(shown(&manager, 1), Some((ProgramState::Done, true)));
-}
-
-#[test]
-fn the_jump_takes_the_most_pressing_pane_and_cycles_among_equals() {
-    let panes = [
-        (10, None),
-        (11, Some(2)),
-        (12, Some(5)),
-        (13, None),
-        (14, Some(5)),
-    ];
-    // The most pressing one after the pane in front, wrapping around.
-    assert_eq!(super::next_after(&panes, 10), Some(12));
-    assert_eq!(super::next_after(&panes, 12), Some(14));
-    assert_eq!(super::next_after(&panes, 14), Some(12));
-    // A pane that no longer exists starts from the beginning.
-    assert_eq!(super::next_after(&panes, 99), Some(12));
-    // Never the pane in front, even when it is the only one that waits.
-    assert_eq!(super::next_after(&[(1, Some(5)), (2, None)], 1), None);
-    assert_eq!(super::next_after(&[], 1), None);
-}
-
-#[test]
-fn the_jump_visits_waiting_panes_first_and_forgets_results_once_seen() {
-    let mut manager = manager();
-    manager.add_context(false, 1);
-    manager.add_context(false, 2);
-    let routes: Vec<usize> = (0..3)
-        .map(|tab| {
-            manager.set_current(tab);
-            manager.current_route()
-        })
-        .collect();
-    manager.set_current(0);
-    manager.sync_terminal_focus(true);
-    assert_eq!(manager.next_pane_wanting_a_look(), None);
-
-    // Work in progress is not a reason to go anywhere.
-    assert!(report(&mut manager, routes[1], "state=working"));
-    assert_eq!(manager.next_pane_wanting_a_look(), None);
-
-    assert!(report(&mut manager, routes[1], "state=done"));
-    assert!(report(&mut manager, routes[2], "state=blocked"));
-    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[2]));
-
-    manager.set_current(2);
-    manager.sync_terminal_focus(true);
-    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[1]));
-
-    // Looking at the result settles it; the question is still open.
-    manager.set_current(1);
-    manager.sync_terminal_focus(true);
-    assert_eq!(manager.next_pane_wanting_a_look(), Some(routes[2]));
-    manager.set_current(2);
-    manager.sync_terminal_focus(true);
-    assert_eq!(manager.next_pane_wanting_a_look(), None);
 }

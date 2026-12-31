@@ -33,6 +33,7 @@ mod session_metadata_tests;
 mod suggestion_text;
 pub mod suggestions;
 pub(crate) mod tab_menu;
+pub(crate) mod tab_sidebar;
 pub(crate) mod table_style;
 pub(crate) mod text_fit;
 pub(crate) mod timestamps;
@@ -1272,6 +1273,7 @@ impl Renderer {
 
         if let Some(island) = island.as_mut() {
             island.update_appearance(config.presentation.interface.header);
+            island.vertical_tabs = config.navigation.vertical_tabs;
         }
         Renderer {
             unfocused_split_opacity: config.navigation.unfocused_split_opacity,
@@ -1381,6 +1383,7 @@ impl Renderer {
 
         if let Some(island) = self.island.as_mut() {
             island.update_appearance(config.presentation.interface.header);
+            island.vertical_tabs = config.navigation.vertical_tabs;
         }
         self.unfocused_split_opacity = config.navigation.unfocused_split_opacity;
         self.unfocused_split_fill = config.navigation.unfocused_split_fill;

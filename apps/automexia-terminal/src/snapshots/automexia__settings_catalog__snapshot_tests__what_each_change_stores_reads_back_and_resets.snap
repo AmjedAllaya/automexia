@@ -35,6 +35,10 @@ general.scrollbar <- false
   + general.scrollbar = false
 general.output_notifications <- false
   + general.output-notifications = false
+general.command_alerts <- false
+  + general.command-alerts = false
+general.command_alert_seconds <- 31
+  + general.command-alert-seconds = 31
 general.program_clipboard_write <- true
   + general.program-clipboard-write = true
 general.cursor_blink <- true
@@ -73,6 +77,8 @@ general.confirm_before_quit <- false
 general.confirm_before_close <- false
   + general.confirm-before-close = false
 general.hide_single_tab <- true: refused (Unavailable)
+general.vertical_tabs <- true
+  + general.vertical-tabs = true
 general.window_width <- 1281
   + general.window-width = 1281
 general.window_height <- 761

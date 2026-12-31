@@ -82,6 +82,8 @@ listed or summarized here.
 | [0127](adr/0127-program-status-osc-7501.md) | Programs report their status with OSC 7501, and the app only shows it |
 | [0128](adr/0128-windows-inline-composition.md) | Automexia draws composing text itself on Windows, so every typing field shows it |
 | [0129](adr/0129-approval-cards-in-the-window.md) | Approval cards inside the window through one generic decision hosting point |
+| [0130](adr/0130-alerts-for-panes-nobody-is-looking-at.md) | Panes nobody is looking at are marked, and the desktop is told only from the background |
+| [0131](adr/0131-vertical-tabs.md) | Vertical tabs with the panes that report |
 
 ## When an ADR is required
 
