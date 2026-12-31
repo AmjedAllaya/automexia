@@ -162,15 +162,18 @@ pub fn page(session: &Session, now_ms: u64, width: usize) -> String {
     }
     out.push_str(&format!("\nTokens   {}\n", spent(session.tokens())));
     let resume = match session.agent {
-        AgentKind::ClaudeCode => "claude --resume",
-        AgentKind::Codex => "codex resume",
+        AgentKind::ClaudeCode => Some("claude --resume"),
+        AgentKind::Codex => Some("codex resume"),
+        AgentKind::QwenCode | AgentKind::Copilot => None,
     };
     // An id is only offered for pasting when it cannot be anything else.
     let plain = session
         .id
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-    if plain && !session.id.is_empty() && !session.helper {
+    if let Some(resume) =
+        resume.filter(|_| plain && !session.id.is_empty() && !session.helper)
+    {
         out.push_str(&format!(
             "Continue it from that folder with: {resume} {}\n",
             session.id

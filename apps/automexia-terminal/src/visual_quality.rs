@@ -64,7 +64,64 @@ pub fn sha256(bytes: &[u8]) -> String {
     result
 }
 
-pub fn font_hashes(fonts: &FontLibrary) -> Vec<String> {
+/// Pixel indexes along one axis whose centres can fall inside
+/// `start..start + length`, both in logical units. Test rasterizers use it to
+/// visit one rectangle instead of the whole canvas. The span is a superset, so
+/// each caller keeps its own pixel-centre test.
+pub fn pixel_span(
+    start: f32,
+    length: f32,
+    scale: f32,
+    limit: u32,
+) -> std::ops::Range<u32> {
+    // One pixel of margin on each side absorbs rounding.
+    let first = ((start * scale).floor() - 1.0).max(0.0) as u32;
+    let end = (((start + length) * scale).ceil() + 1.0).max(0.0) as u32;
+    first.min(limit)..end.min(limit)
+}
+
+#[test]
+fn visual_quality_pixel_span_keeps_every_covered_pixel_centre() {
+    let edges = [
+        f32::NEG_INFINITY,
+        -70.0,
+        -1.5,
+        -0.5,
+        0.0,
+        0.2,
+        0.4,
+        0.5,
+        1.0,
+        7.3,
+        31.5,
+        63.9,
+        200.0,
+        1.0e7,
+        f32::INFINITY,
+        f32::NAN,
+    ];
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        for start in edges {
+            for length in edges {
+                let span = pixel_span(start, length, scale, 96);
+                assert!(span.end <= 96);
+                for index in 0..96 {
+                    let centre = (index as f32 + 0.5) / scale;
+                    if centre >= start && centre < start + length {
+                        assert!(
+                            span.contains(&index),
+                            "{start}+{length} at {scale} lost pixel {index}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(pixel_span(10.0, 5.0, 1.0, 100), 9..16);
+    assert_eq!(pixel_span(10.0, 5.0, 2.0, 100), 19..31);
+}
+
+fn font_hashes(fonts: &FontLibrary) -> Vec<String> {
     let library = fonts.inner.read();
     assert!(
         library.inner.len() <= 16,
@@ -102,14 +159,16 @@ pub fn export_variant(
     theme: &str,
     geometry: Vec<(&str, [f32; 4])>,
 ) {
-    let hashes = [
-        constants::FONT_CASCADIA_CODE_NF,
-        constants::FONT_CASCADIA_CODE_NF_ITALIC,
-        constants::FONT_CASCADIA_CODE_NF,
-        constants::FONT_CASCADIA_CODE_NF_ITALIC,
-    ]
-    .map(sha256);
-    export_with_fonts(name, variant, pixels, size, scale, theme, geometry, &hashes);
+    export_hashed(name, variant, pixels, size, scale, theme, geometry, || {
+        [
+            constants::FONT_CASCADIA_CODE_NF,
+            constants::FONT_CASCADIA_CODE_NF_ITALIC,
+            constants::FONT_CASCADIA_CODE_NF,
+            constants::FONT_CASCADIA_CODE_NF_ITALIC,
+        ]
+        .map(sha256)
+        .to_vec()
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -121,11 +180,30 @@ pub fn export_with_fonts(
     scale: f32,
     theme: &str,
     geometry: Vec<(&str, [f32; 4])>,
-    hashes: &[String],
+    fonts: &FontLibrary,
+) {
+    export_hashed(name, variant, pixels, size, scale, theme, geometry, || {
+        font_hashes(fonts)
+    });
+}
+
+/// Hashing the font files costs far more than the capture check, so the hashes
+/// are computed only when a capture is being written.
+#[allow(clippy::too_many_arguments)]
+fn export_hashed(
+    name: &str,
+    variant: &str,
+    pixels: &[u32],
+    size: [u32; 2],
+    scale: f32,
+    theme: &str,
+    geometry: Vec<(&str, [f32; 4])>,
+    hashes: impl FnOnce() -> Vec<String>,
 ) {
     let Some(directory) = std::env::var_os("AUTOMEXIA_VISUAL_CAPTURE_DIR") else {
         return;
     };
+    let hashes = hashes();
     assert!(
         name.len() <= 96
             && name

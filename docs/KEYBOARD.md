@@ -398,8 +398,10 @@ program that relies on it should ask for the enhanced protocol instead.
 - Drag primary/left mouse to select. Double/triple click expands by semantic
   unit/line according to terminal selection rules.
 - `Ctrl+C` copies that selection; otherwise it remains interrupt.
-- Right-click copies and clears an existing selection. With no selection it
-  pastes through the normal bracketed-paste and control filtering path.
+- Right-click opens the [terminal menu](user-guide/shortcuts.md#terminal-menu).
+  With `right-click-menu = false` it instead copies and clears an existing
+  selection, or with no selection pastes through the normal bracketed-paste and
+  control filtering path; `Shift`+right-click then opens the menu.
 - Middle-click pastes the primary selection on platforms that provide it.
 - Left-click in the terminal grid handles focus, selection, links, local image
   previews, and pane activation.
@@ -450,7 +452,7 @@ SelectPrevSplitOrTab, MoveDividerUp, MoveDividerDown, MoveDividerLeft,
 MoveDividerRight, ToggleViMode, ToggleAppearanceTheme, ToggleFullscreen,
 OpenCommandPalette, OpenConnectionHub, OpenActionCenter,
 OpenExtensionMarketplace, OpenFontBrowser, PreviewSelectedImage, ReceiveChar,
-None
+ReviewApproval, None
 ```
 
 Parameterized actions are `SelectTab(N)`, `Scroll(N)`, and `Run(PROGRAM
@@ -538,3 +540,15 @@ The classic profile adds `Ctrl+Shift+R` (Windows/Linux/BSD) or `Cmd+Shift+R`
 configurable action. It is inactive in alternate-screen, search and Vi modes. It
 starts the screen in a new tab and writes nothing to the current pane; see the
 [review guide](user-guide/review.md).
+
+## Approvals command
+
+The classic profile adds `Ctrl+Shift+Y` (Windows/Linux/BSD) or `Cmd+Shift+Y`
+(macOS) for **Answer a waiting approval**, also in the command palette.
+`ReviewApproval` is a configurable action. It is inactive in search and Vi modes
+and works in alternate-screen mode, where agents run. It gives the keyboard to
+the approval card and does nothing when no agent is waiting. On the card, `Tab`
+and the arrow keys choose a button, `Enter` presses it when released, `Escape`
+returns the keyboard to the terminal, and `Page Up`, `Page Down`, `Up` and `Down`
+scroll a long command. See
+[approvals in the window](user-guide/agent-workspace.md#approvals-in-the-window).

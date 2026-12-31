@@ -40,12 +40,15 @@ struct Table {
     #[serde(default)]
     on_error: ErrorMode,
     /// Save a copy of the project's files before each prompt.
-    #[serde(default = "saved")]
+    #[serde(default = "on")]
     checkpoints: bool,
+    /// Show waiting approvals as cards in the Automexia window.
+    #[serde(default = "on")]
+    cards: bool,
 }
 
-/// `checkpoints` is on when the file does not say.
-fn saved() -> bool {
+/// `checkpoints` and `cards` are on when the file does not say.
+fn on() -> bool {
     true
 }
 
@@ -64,6 +67,7 @@ pub fn settings_from_table(
         enabled: parsed.enabled,
         on_error: parsed.on_error,
         checkpoints: parsed.checkpoints,
+        cards: parsed.cards,
     })
 }
 
@@ -74,6 +78,7 @@ pub fn settings_to_table(settings: Settings) -> toml::Table {
         enabled: settings.enabled,
         on_error: settings.on_error,
         checkpoints: settings.checkpoints,
+        cards: settings.cards,
     };
     match toml::Value::try_from(table) {
         Ok(toml::Value::Table(table)) => table,
@@ -112,6 +117,8 @@ mod tests {
             ErrorMode::Defer
         );
         assert!(!parse("checkpoints = false").unwrap().checkpoints);
+        assert!(settings.cards, "cards are on once the workspace is on");
+        assert!(!parse("cards = false").unwrap().cards);
     }
 
     #[test]
@@ -148,6 +155,7 @@ mod tests {
                 enabled: true,
                 on_error: ErrorMode::Deny,
                 checkpoints: false,
+                cards: false,
             },
         ] {
             let table = settings_to_table(settings);

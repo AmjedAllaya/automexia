@@ -183,6 +183,51 @@ fn wsl_host_enter_receipt_matches_only_the_current_capable_prompt() {
     );
 }
 
+#[test]
+fn a_wsl_start_is_waited_for_until_the_distribution_prints() {
+    let mut t = terminal();
+    t.expect_wsl_start();
+    assert!(t.wsl_start().is_some());
+    // Windows names and clears its console before the distribution is up.
+    feed(&mut t, "\x1b]0;wsl.exe\x07\x1b[2J   \r\n");
+    assert!(t.wsl_start().is_some());
+    feed(&mut t, "fixture:~$ ");
+    assert!(t.wsl_start().is_none());
+
+    // A command that ended without printing is not still starting.
+    t.expect_wsl_start();
+    feed(&mut t, "\x1b]133;D;0\x07");
+    assert!(t.wsl_start().is_none());
+}
+
+#[test]
+fn a_wsl_typed_at_cmd_is_waited_for_from_enter() {
+    for (draft, waits) in [("wsl", true), ("wsl --list", false)] {
+        let mut t = terminal();
+        wsl_prompt(&mut t, "CMD", draft);
+        let _ = t.note_wsl_host_enter(std::time::Instant::now());
+        assert_eq!(t.wsl_start().is_some(), waits, "{draft}");
+    }
+}
+
+#[test]
+fn a_typed_wsl_is_waited_for_only_with_proof_that_it_was_typed() {
+    let mut t = terminal();
+    wsl_prompt(&mut t, "PowerShell", "");
+    feed(&mut t, "\x1b]133;B;amx-wsl=1\x07");
+    assert_eq!(t.note_wsl_host_enter(std::time::Instant::now()), None);
+    feed(&mut t, "\r\n\x1b]133;C;amx-wsl=1\x07");
+    assert!(t.wsl_start().is_some());
+    feed(&mut t, "fixture:~$ ");
+    assert!(t.wsl_start().is_none());
+
+    // A marker that output could have printed, with no Enter at the host.
+    let mut t = terminal();
+    wsl_prompt(&mut t, "PowerShell", "");
+    feed(&mut t, "\r\n\x1b]133;C;amx-wsl=1\x07");
+    assert!(t.wsl_start().is_none());
+}
+
 /// Counts the shutdown announcements a terminal sends.
 #[derive(Clone, Default)]
 struct RecordedEvents(std::sync::Arc<std::sync::atomic::AtomicUsize>);
@@ -742,4 +787,25 @@ fn command_actions_result_id_reuse_retires_old_generation() {
         t.command_output(t.last_command_handle().unwrap()).unwrap(),
         "second"
     );
+}
+
+#[test]
+fn a_command_runs_from_its_start_mark_until_the_next_prompt() {
+    let mut t = terminal();
+    assert!(!t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
+    feed(&mut t, "sleep 60\r\n\x1b]133;C\x07");
+    assert!(t.command_running() && !t.at_shell_prompt());
+    feed(&mut t, "\x1b]133;D;0\x07");
+    assert!(!t.command_running());
+
+    // A shell that replaced itself never ends the command; the next prompt does.
+    feed(
+        &mut t,
+        "\x1b]133;A;aid=2\x07> \x1b]133;B\x07exec sh\r\n\x1b]133;C\x07",
+    );
+    assert!(t.command_running());
+    feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt() && !t.command_running());
 }

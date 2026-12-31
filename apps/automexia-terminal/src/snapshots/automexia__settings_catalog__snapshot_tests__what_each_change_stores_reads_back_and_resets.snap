@@ -54,6 +54,10 @@ general.recovery_history <- false
 configuration.session-recovery: shown only
 general.copy_on_select <- true
   + general.copy-on-select = true
+general.paste_images <- false
+  + general.paste-images = false
+general.right_click_menu <- false
+  + general.right-click-menu = false
 general.hide_cursor_when_typing <- true
   + general.hide-cursor-when-typing = true
 general.alt_escape <- true
@@ -66,6 +70,8 @@ configuration.bindings: shown only
 configuration.option-as-alt: shown only
 general.confirm_before_quit <- false
   + general.confirm-before-quit = false
+general.confirm_before_close <- false
+  + general.confirm-before-close = false
 general.hide_single_tab <- true: refused (Unavailable)
 general.window_width <- 1281
   + general.window-width = 1281
@@ -556,7 +562,7 @@ tables.backgrounds.body <- #11223344
 tables.backgrounds.alternate <- #11223344
   + visual.tables.alternate-background = "#11223344"
 tables.opacity.border <- 66
-  + visual.tables.border-color = "#444243a8"
+  + visual.tables.border-color = "#353435a8"
 tables.opacity.header <- 8
   + visual.tables.header-background = "#ffffff14"
 tables.opacity.body <- 99
@@ -1833,7 +1839,7 @@ window-controls.soft.background-opacity <- 5
 window-controls.soft.border <- #11223344
   + visual.window-controls.soft.border = "#11223344"
 window-controls.soft.border-opacity <- 41
-  + visual.window-controls.soft.border = "#43424369"
+  + visual.window-controls.soft.border = "#35333469"
 window-controls.glass.size <- compact
   + visual.window-controls.glass.size = "compact"
 window-controls.glass.size <- large
@@ -1869,7 +1875,7 @@ window-controls.glass.background-opacity <- 7
 window-controls.glass.border <- #11223344
   + visual.window-controls.glass.border = "#11223344"
 window-controls.glass.border-opacity <- 41
-  + visual.window-controls.glass.border = "#43424369"
+  + visual.window-controls.glass.border = "#35333469"
 window-controls.outline.size <- compact
   + visual.window-controls.outline.size = "compact"
 window-controls.outline.size <- large
@@ -1905,7 +1911,7 @@ window-controls.outline.background-opacity <- 1
 window-controls.outline.border <- #11223344
   + visual.window-controls.outline.border = "#11223344"
 window-controls.outline.border-opacity <- 86
-  + visual.window-controls.outline.border = "#434243db"
+  + visual.window-controls.outline.border = "#353334db"
 window-controls.circles.size <- compact
   + visual.window-controls.circles.size = "compact"
 window-controls.circles.size <- large
@@ -1939,4 +1945,4 @@ window-controls.circles.background-opacity <- 9
 window-controls.circles.border <- #11223344
   + visual.window-controls.circles.border = "#11223344"
 window-controls.circles.border-opacity <- 41
-  + visual.window-controls.circles.border = "#43424369"
+  + visual.window-controls.circles.border = "#35333469"

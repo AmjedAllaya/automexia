@@ -2,6 +2,7 @@ import base64
 import argparse
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -102,6 +103,17 @@ class WslMatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(ValueError):
                 source_digest(Path(temporary))
+
+    def test_every_file_a_suite_reads_outside_the_staged_folders_is_staged(self):
+        here = Path(__file__).resolve().parent
+        read = set()
+        for name in ('test_shell_integration.sh', 'test_zsh_integration.zsh', 'test_fish_integration.fish'):
+            text = (here / name).read_text(encoding='utf-8')
+            read.update(re.findall(r"""['"](apps/[^'"]+)['"]""", text))
+        self.assertTrue(read)
+        self.assertEqual(read, set(matrix.SUITE_INPUTS))
+        for name in matrix.SUITE_INPUTS:
+            self.assertTrue((here.parents[1] / name).is_file(), name)
 
     def test_a_failed_or_missing_case_cannot_report_success(self):
         self.assertTrue(successful([{'status': 'passed'}, {'status': 'passed'}]))

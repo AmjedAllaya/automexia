@@ -40,6 +40,7 @@ pub fn registration() -> Registration {
             chats: chats::folder,
             chat_files: chats::FILES,
         })),
+        decisions: None,
     }
 }
 

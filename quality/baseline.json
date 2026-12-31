@@ -31,10 +31,10 @@
       "expect": 41,
       "long_files": 17,
       "long_functions": 204,
-      "os_cfg": 890,
+      "os_cfg": 912,
       "panic": 5,
       "print_calls": 135,
-      "unsafe_keywords": 205,
+      "unsafe_keywords": 206,
       "unwrap": 142
     },
     "automexia-command-productivity": {
@@ -471,10 +471,10 @@
       "expect": 5,
       "long_files": 0,
       "long_functions": 2,
-      "os_cfg": 67,
+      "os_cfg": 73,
       "panic": 0,
       "print_calls": 0,
-      "unsafe_keywords": 71,
+      "unsafe_keywords": 81,
       "unwrap": 9
     },
     "tools/xtask": {

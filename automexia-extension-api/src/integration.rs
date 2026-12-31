@@ -7,13 +7,16 @@
 //! particular extension, and nothing here grants authority; a manifest and the
 //! application's broker do that.
 //!
-//! Two points exist today:
+//! Three points exist today:
 //!
 //! * [`PaneEnvironmentProvider`] lets an extension add a few environment
 //!   variables to a new pane so a program started there can find the
 //!   extension. The names are declared up front with [`OwnedVariable`].
 //! * [`CommandProvider`] lets an extension serve one top-level command of the
 //!   `automexia` executable, such as `automexia <name> ...`.
+//! * [`DecisionProvider`](crate::decision::DecisionProvider) lets an extension
+//!   ask the person a question that the application shows as a card with an
+//!   Allow and a Deny button.
 //!
 //! Every value is bounded where it is constructed.
 

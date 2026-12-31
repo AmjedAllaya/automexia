@@ -25,6 +25,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }
         if let Some(route_id) = focused {
             self.report_focus(route_id, b"\x1b[I");
+            // The user now sees what this pane finished or failed.
+            self.refresh_program_status(route_id);
         }
     }
 

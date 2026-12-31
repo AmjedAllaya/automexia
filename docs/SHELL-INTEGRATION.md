@@ -127,6 +127,11 @@ checks this before every prompt, so changing `LC_ALL` inside a session needs no
 restart, and it changes no locale setting. A dumb Zsh terminal cannot take the
 hint. `tools/ci/test_prompt_width.py` covers both shells.
 
+Input typed before the shell's line editor starts is echoed below the context
+rows, so the editor can draw its prompt on a row that no prompt mark covers. The
+first `OSC 133;B` of a prompt claims that row as the input row. A later `B`, or
+one a command prints after it started, claims nothing.
+
 CMD publishes a short identity reference on every prompt to stay below its
 511-character prompt-format limit. Long user and executable names are registered
 once per identity in the terminal's bounded metadata map. Nested shells restore
@@ -152,6 +157,14 @@ column, the terminal also ends a soft wrap coming from the row above, so a later
 resize cannot join the new prompt onto output that did not end in a newline (for
 example after zsh's `PROMPT_SP` padding). `OSC 133;P` leaves wraps unchanged,
 because shells use it to repaint rows of a prompt that is already on screen.
+
+### Windows PowerShell profiles
+
+The Windows installer and uninstaller add and remove one marked block in the
+PowerShell profile files. They keep each file's encoding and permissions. A
+profile that only inherits permissions from its folder still only inherits them
+afterwards, and rules of its own stay. A profile with exactly one copy of every
+inherited rule, which earlier versions left behind, inherits them again.
 
 ### Native command completion
 
@@ -288,6 +301,11 @@ This is done with shell builtins, so the prompt hook still starts no process.
 Windows `cmd.exe` paths cannot contain control characters and are not changed.
 `tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
 with hostile names and inspects the exact bytes sent to the terminal.
+
+On Windows, a reported folder on a network share (`\\server\share`) is ignored,
+because looking at it would sign in to that server with your Windows account.
+The `\\wsl.localhost` and `\\wsl$` shares are used as usual. To have new panes
+follow you into a network share, map it to a drive letter.
 
 ## Testing
 

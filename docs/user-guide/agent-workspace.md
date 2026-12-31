@@ -1,15 +1,17 @@
 # Agent workspace
 
 Automexia can follow the AI coding agents that run in your panes. It supports
-Claude Code and Codex. For each agent pane it shows whether the agent is
-working, waiting for you, finished or failed. When an agent wants to run
+Claude Code, Codex, Qwen Code and GitHub Copilot CLI (see
+[which agents do what](#which-agents-do-what)). For each agent pane it shows
+whether the agent is working, waiting for you, finished or failed. When an agent wants to run
 something risky, you approve or deny it in one place instead of hunting for the
 right pane. A rule file can answer common cases for you, and an append-only
 audit log records what each agent ran.
 
-This is the first version. It runs in a terminal pane (`automexia agent board`)
-and does not draw cards inside the window yet. The agents' own approval prompts
-keep working exactly as before whenever Automexia is not involved.
+Approvals appear as [cards inside the window](#approvals-in-the-window), and a
+[board](#the-board) in a terminal pane (`automexia agent board`) lists every agent
+pane in one place. The agents' own approval prompts keep working exactly as
+before whenever Automexia is not involved.
 
 ## What it is and is not
 
@@ -46,7 +48,7 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent setup
    ```
 
-   It looks for Claude Code and Codex on your `PATH`, lists exactly what it
+   It looks for the supported agents on your `PATH`, lists exactly what it
    would change (the hooks it would add to each agent's settings file, and a
    starter rule file if you have none), and asks before it writes anything.
    `--dry-run` only shows the list. `--yes` applies without asking, which is what
@@ -63,11 +65,12 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent hooks preview --agent claude-code
    automexia agent hooks install --agent claude-code
    automexia agent hooks install --agent codex
+   automexia agent hooks install --agent qwen-code
+   automexia agent hooks install --agent copilot
    ```
 
-   Restart running Claude Code sessions to load the hooks. Codex asks you to
-   review new hooks before it runs them: start Codex and run `/hooks` to trust
-   them.
+   Restart running sessions to load the hooks. Codex asks you to review new
+   hooks before it runs them: start Codex and run `/hooks` to trust them.
 
 3. Optionally write a starter rule file, check it, and edit it:
 
@@ -76,13 +79,75 @@ keep working exactly as before whenever Automexia is not involved.
    automexia agent rules check
    ```
 
-4. Open the board in a pane of its own and leave it running:
+4. Start your agent in any pane that Automexia opened after step 1.
+   Approvals appear as cards in the window. To see every agent in one place, or
+   to work from the keyboard of a pane, also open the board and leave it running:
 
    ```text
    automexia agent board
    ```
 
-5. Start Claude Code or Codex in any pane that Automexia opened after step 1.
+## Approvals in the window
+
+While Automexia is open and the workspace is on, a request that needs your
+answer appears as a card at the top right of the window. Nothing else has to
+run. The card shows which agent asks, the folder it works in and what it wants:
+the whole command with its line breaks, the plan, or the files. A high-risk
+command and a plan carry a warning. Secrets are hidden as on the board.
+
+- **Allow** or **Deny** answers the request. A card that has just appeared
+  ignores clicks and `Enter` for a moment, so a press that was already on its
+  way cannot answer it, and a button acts when you release it.
+- **Show pane** takes you to the pane that asks, without answering.
+- **Later** shrinks the cards to a small "1 approval waiting" button and keeps
+  them waiting. A new request opens in full again.
+
+Typing keeps going to the terminal until you ask for the card: press
+`Ctrl+Shift+Y` (`Cmd+Shift+Y` on macOS) or choose **Answer a waiting approval**
+in the command palette. The keyboard starts on **Later**. `Tab` and the arrow
+keys choose a button, `Enter` presses it, `Page Up`, `Page Down`, `Up` and
+`Down` scroll a long command, and `Escape` returns to the terminal. A screen
+reader announces the card.
+
+The rule file, the timeout and the audit log work exactly as with the board. A
+request nobody answers in time goes back to the agent's own prompt. A command
+longer than 16 KiB is cut and the card says so; check it in the agent's pane
+before you answer. A window too small to show the command offers only the small
+button, so make the window larger or answer in the agent's pane.
+
+Only one place answers at a time. While `automexia agent board` runs, requests
+appear there and not in the window; quitting the board brings the cards back. A
+request that was already waiting in the window when the board started goes back
+to the agent's own prompt. With several Automexia windows, a card appears in the
+window that holds the asking pane.
+
+To answer only on the board or in the agent, turn the cards off:
+
+```toml
+[agents]
+cards = false
+```
+
+## Which agents do what
+
+| Agent | Command | Approve and deny on cards | Waiting for you | Finished and failed | Earlier sessions and tokens |
+|---|---|---|---|---|---|
+| Claude Code | `claude-code` | Yes, plans too | Yes | Both | Yes |
+| Codex | `codex` | Yes | For approvals only | Finished only | Yes |
+| Qwen Code | `qwen-code` | Yes, plans too | Yes | Both | Not yet |
+| GitHub Copilot CLI | `copilot` | Yes | Yes | Finished only | Not yet |
+
+Checkpoints and deny rules work for all four.
+
+- Your rule file uses Claude Code's tool names (`Bash`, `Edit`, `Write`,
+  `Read`) for every agent. Qwen Code's own names are read as those.
+- Copilot CLI asks Automexia before it looks at its own allow rules. A call you
+  already allowed in Copilot can therefore still raise a card. Add an `allow`
+  rule in Automexia for it, or set `default = "defer"` so that only your `ask`
+  rules raise cards and Copilot handles the rest.
+- Copilot keeps Automexia's hooks in a file of their own,
+  `hooks/automexia.json` in `~/.copilot` or in the folder `COPILOT_HOME` names.
+  Qwen Code's are added to `settings.json` in `~/.qwen` or in `QWEN_HOME`.
 
 ## The board
 
@@ -234,7 +299,9 @@ automexia agent audit export --out evidence.jsonl
 ```
 
 The log rotates at 32 MiB and keeps 16 files. A second board cannot write to
-the same log. `automexia agent audit path` prints where it lives: the XDG state
+the same log: a board holds a lock on the empty `audit.jsonl.lock` file beside it,
+so you can verify and export the log while a board runs.
+`automexia agent audit path` prints where it lives: the XDG state
 directory on Linux, the per-user application folder on Windows and macOS, or
 `agents/audit` inside `AUTOMEXIA_CONFIG_HOME` when that is set. Verification detects accidental damage
 and edits to part of the log. Someone who can rewrite every file consistently
@@ -327,7 +394,7 @@ automexia agent checkpoint restore 2 --yes  # do it
 saves what is there now, so `automexia agent checkpoint restore 1 --yes` undoes
 it. Use `--repo <DIR>` to work in another folder.
 
-It is on whenever the agent workspace is, for Claude Code and Codex in panes
+It is on whenever the agent workspace is, for every supported agent in panes
 opened by Automexia, and needs no board. To turn it off, add
 `checkpoints = false` under `[agents]` and open a new pane. An agent waits for
 the copy before it starts, usually well under a second; after ten seconds it
@@ -362,8 +429,8 @@ distribution, which therefore needs Git.
 
 ## Earlier sessions
 
-Claude Code and Codex each keep a file for every session. To read them, also for
-sessions that ran outside Automexia:
+Claude Code and Codex each keep a file for every session. Automexia reads these
+two, also for sessions that ran outside Automexia:
 
 ```
 automexia agent history
@@ -524,7 +591,7 @@ you to trust the changed hooks again.
 | Every call asks, even ones your rules allow | A managed policy is present but cannot be trusted. `automexia agent policy verify` says why; ask your administrator to sign it again. |
 | The board shows no panes | Is the agent workspace turned on (Extensions in the command palette, or `[agents] enabled = true`), and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
 | A pane stays `working` after you pressed Esc in the agent | The hooks were installed before interrupts were reported. Run `automexia agent doctor`, then `automexia agent hooks install` for that agent, and restart it. |
-| An agent asks in its own prompt as before | That is the safe default: the board is not running, the question timed out, or a rule said `defer`. |
+| An agent asks in its own prompt as before | That is the safe default: no window card or board was there to answer (Automexia closed, or `cards = false` with no board), the question timed out, or a rule said `defer`. |
 | `another board is already running` | One board serves one machine. Close the other, or wait ten seconds if it stopped. |
 | `the audit log ... cannot be opened` | The log failed verification or is in use. Move it aside, or start the board with `--no-audit`. |
 | Every call is blocked when no board runs | `[agents] on-error = "deny"` is set. Use `"defer"` unless you want that. |

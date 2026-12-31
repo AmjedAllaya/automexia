@@ -1181,6 +1181,16 @@
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"r\"), location: Standard }"
     },
     {
+      "action": "ReviewApproval",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"y\"), location: Standard }"
+    },
+    {
       "action": "OpenActionCenter",
       "effective": true,
       "mode": "BindingMode(0x0)",

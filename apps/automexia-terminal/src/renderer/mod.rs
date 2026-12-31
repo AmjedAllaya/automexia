@@ -1,3 +1,4 @@
+pub(crate) mod agent_status;
 pub mod assistant;
 mod command_info;
 pub(crate) mod command_input;
@@ -6,7 +7,9 @@ pub mod command_results;
 pub mod compatibility_inspector;
 pub mod confirm_quit;
 pub mod connection_hub;
+pub(crate) mod context_menu;
 pub mod custom_cursor;
+pub(crate) mod decision_card;
 pub mod devops_status;
 pub mod helpers;
 #[cfg(test)]
@@ -38,6 +41,7 @@ pub(crate) mod ui_theme;
 pub mod utils;
 #[cfg(windows)]
 pub(crate) mod wsl_setup;
+mod wsl_start;
 
 use rio_backend::crosswords::grid::row::{Row, SemanticPrompt};
 use rio_backend::crosswords::grid::Dimensions;
@@ -1114,8 +1118,13 @@ pub struct Renderer {
     pub(crate) ignore_selection_fg_color: bool,
     pub search: search::SearchOverlay,
     pub suggestions: suggestions::SuggestionOverlay,
+    /// Questions extensions ask, drawn above the terminal.
+    pub(crate) decision_cards: decision_card::DecisionCards,
+    /// Set for a frame in which another overlay covers the window.
+    pub(crate) decision_cards_covered: bool,
     pub assistant: assistant::AssistantOverlay,
     pub confirm_quit: confirm_quit::ConfirmQuit,
+    pub(crate) context_menu: context_menu::ContextMenu,
     pub scrollbar: scrollbar::Scrollbar,
     pub session_footer: session_footer::SessionFooter,
     pub option_as_alt: String,
@@ -1147,6 +1156,34 @@ impl Renderer {
             .is_some_and(|island| island.is_visible(num_tabs))
     }
 
+    /// Where the approval card goes in this window, if one waits. `margin_top`
+    /// is the physical height of the chrome above the terminal.
+    pub(crate) fn decision_layout(
+        &self,
+        sugarloaf: &mut Sugarloaf,
+        margin_top: f32,
+    ) -> Option<decision_card::Layout> {
+        if self.decision_cards.is_empty() {
+            return None;
+        }
+        let size = sugarloaf.window_size();
+        let scale = sugarloaf.scale_factor();
+        let theme = ui_theme::UiTheme::from_colors(&self.named_colors);
+        let advance = sugarloaf
+            .text_mut()
+            .measure("0", &decision_card::code_options(theme));
+        decision_card::Layout::new(
+            &self.decision_cards,
+            decision_card::Frame {
+                width: size.width,
+                height: size.height,
+                scale,
+                top: margin_top / scale.max(0.1),
+                advance,
+            },
+        )
+    }
+
     /// Final modal producer for both terminal and Welcome frames. A problem
     /// report owns the keyboard, so it is painted above every other overlay,
     /// including Settings; Quit goes above that. Covered UI keeps its state,
@@ -1154,6 +1191,12 @@ impl Renderer {
     pub(crate) fn render_topmost_dialogs(&mut self, sugarloaf: &mut Sugarloaf) {
         let size = sugarloaf.window_size();
         let dimensions = (size.width, size.height, sugarloaf.scale_factor());
+        if self.context_menu.is_open() {
+            self.context_menu.render(
+                sugarloaf,
+                ui_theme::UiTheme::from_colors(&self.named_colors),
+            );
+        }
         if self.assistant.is_active() {
             sugarloaf.replace_modal_layer();
             self.assistant
@@ -1250,8 +1293,11 @@ impl Renderer {
             window_bg_alpha: target_bg_alpha,
             search: search::SearchOverlay::default(),
             suggestions: suggestions::SuggestionOverlay::default(),
+            decision_cards: decision_card::DecisionCards::default(),
+            decision_cards_covered: false,
             assistant: assistant::AssistantOverlay::default(),
             confirm_quit: confirm_quit::ConfirmQuit::default(),
+            context_menu: context_menu::ContextMenu::default(),
             scrollbar: scrollbar::Scrollbar::new(config.enable_scroll_bar),
             session_footer: session_footer::SessionFooter::default(),
             is_game_mode_enabled: config.renderer.strategy.is_game(),
@@ -1825,6 +1871,7 @@ impl Renderer {
                 context.renderable_content.history_size = terminal.history_size();
                 context.renderable_content.lines_evicted = terminal.lines_evicted();
                 context.renderable_content.blinking_cursor = terminal.blinking_cursor;
+                context.renderable_content.wsl_start = terminal.wsl_start();
                 context.renderable_content.snapshot_vi_mode(terminal.mode());
                 context.renderable_content.cursor.state = terminal.viewport_cursor();
                 if terminal.graphics.kitty_graphics_dirty {
@@ -2432,6 +2479,13 @@ impl Renderer {
             &ui_theme,
             suppressed_footer_route,
         );
+        agent_status::draw_pane_badges(
+            sugarloaf,
+            context_manager,
+            self.presentation.interface.footer,
+            &ui_theme,
+        );
+        wsl_start::render(sugarloaf, context_manager, &ui_theme);
         let pane_footer = suppressed_footer_route.and_then(|route_id| {
             session_footer::surface_for_route(context_manager, route_id, scale_factor)
         });
@@ -2454,6 +2508,22 @@ impl Renderer {
             sugarloaf.begin_modal_layer();
             self.suggestions.render(sugarloaf, &self.named_colors);
             sugarloaf.end_modal_layer();
+        }
+
+        // Approval cards sit above the terminal and are hidden while anything
+        // else covers the window.
+        if !self.decision_cards_covered {
+            let top = context_manager.get_current_grid_scaled_margin().top;
+            if let Some(layout) = self.decision_layout(sugarloaf, top) {
+                layout.render(
+                    sugarloaf,
+                    ui_theme,
+                    &self.decision_cards,
+                    self.command_palette.effective_shortcut(
+                        command_palette::PaletteAction::ReviewApproval,
+                    ),
+                );
+            }
         }
 
         let modal_dimensions = (window_size.width, window_size.height, scale_factor);

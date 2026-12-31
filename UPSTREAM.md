@@ -116,7 +116,6 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `7baad0a` | Restrict Glyph Protocol registrations to U+100000..U+1003FF. It breaks clients that register at U+E000. | A compatibility decision. |
 | `260bf95`, `284f9a9`, `a3b0819`, `99143d6` | The input and wakeup latency series. Automexia already caps locked reads at 64 KiB. | Measure first with the `pty_latency` example from `7c2ee76`. |
 | `af4a330`, `d7b2d51`, `4ddaa22`, `1106bb8`, `761f5a5` | The style-table saturation redesign. Automexia saturates at 65,535 styles per grid and then uses the default style. | An ADR. |
-| `aaa6dc1` | OSC 7501 program status. | Evidence that agent CLIs emit it; adoption was not confirmed. |
 | `93983b7` | Notify when a command finishes. Automexia already receives OSC 133 C and D and can build this on its own events. | A product decision. |
 | `a04054b`, `0156493`, `04bea19`, `96698f8`, `51e234f`, `9aff5b8`, `64e441e`, `0f274e8` | The code has diverged, so each needs checking. | Port upstream's tests first and see what fails. |
 

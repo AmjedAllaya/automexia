@@ -8,15 +8,19 @@
 
 mod accessibility;
 pub(crate) mod action_surface;
+mod close;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod context_menu;
+mod decision_card;
 mod file_link;
 mod git_screen;
 mod grid_lifecycle;
 pub mod hint;
 mod ime;
 mod paste_preview;
+mod picture_paste;
 mod settings;
 pub(crate) mod suggestions;
 pub mod touch;
@@ -29,6 +33,7 @@ use crate::bindings::{
     ViAction,
 };
 use crate::context;
+use crate::context::activity::CloseRequest;
 use crate::context::renderable::Cursor;
 #[cfg(feature = "native-gui-test-hooks")]
 use crate::context::renderable::RenderableContent;
@@ -999,6 +1004,12 @@ pub struct Screen<'screen> {
     /// The cell a color pick waits to read from the next drawn frame.
     pub(crate) pending_cell_pick: Option<crate::layout::CellPick>,
     paste_preview: Option<paste_preview::PastePreview>,
+    /// The clipboard picture being saved, and the pane that asked for it.
+    picture_paste: Option<picture_paste::PendingPicturePaste>,
+    /// Set while a performable binding runs where only the worker can tell
+    /// whether the clipboard holds a picture. Its key is passed on when there
+    /// is no text, so no picture may arrive later as well.
+    paste_text_only: bool,
     #[cfg(windows)]
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
     profile_base_config: rio_backend::config::Config,
@@ -1015,6 +1026,9 @@ pub struct Screen<'screen> {
     connection_hub: crate::automexia::connections::ConnectionHubController,
     external_tool_runner: crate::context::external_tool_runner::ExternalToolRunner,
     connection_hub_review_request: Option<u64>,
+    /// A close that waits for the answer to "still running".
+    pending_close: Option<close::PendingClose>,
+    window_close_agreed: bool,
     export_manager: crate::automexia::export::ExportManager,
     pub renderer: Renderer,
     pub sugarloaf: Sugarloaf<'screen>,
@@ -1289,6 +1303,8 @@ impl Screen<'_> {
             color_preview: None,
             pending_cell_pick: None,
             paste_preview: None,
+            picture_paste: None,
+            paste_text_only: false,
             #[cfg(windows)]
             wsl_setup: None,
             profile_base_config: config.clone(),
@@ -1297,6 +1313,8 @@ impl Screen<'_> {
             reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
+            pending_close: None,
+            window_close_agreed: false,
             action_surface,
             suggestions: crate::automexia::suggestions::SuggestionUiController::new(
                 suggestions,
@@ -2192,6 +2210,9 @@ impl Screen<'_> {
         if self.handle_wsl_setup_key(key) {
             return;
         }
+        if self.handle_decision_card_key(key) {
+            return;
+        }
         if self.handle_paste_preview_key(key) {
             return;
         }
@@ -2905,7 +2926,7 @@ impl Screen<'_> {
                         self.context_manager.toggle_quake();
                     }
                     Act::CloseCurrentSplitOrTab => {
-                        self.close_split_or_tab(clipboard);
+                        self.request_close(CloseRequest::PaneOrTab, clipboard);
                     }
                     Act::TabCreateNew => {
                         self.create_tab(clipboard);
@@ -2914,20 +2935,15 @@ impl Screen<'_> {
                         self.create_local_tab(clipboard);
                     }
                     Act::TabCloseCurrent => {
-                        self.close_tab(clipboard);
+                        self.request_close(CloseRequest::Tab, clipboard);
                     }
                     Act::TabCloseUnfocused => {
-                        self.clear_selection();
-                        self.cancel_search(clipboard);
                         if self.ctx().len() <= 1 {
+                            self.clear_selection();
+                            self.cancel_search(clipboard);
                             return true;
                         }
-                        self.context_manager.close_unfocused_tabs();
-                        if let Some(ref mut island) = self.renderer.island {
-                            island.dismiss_color_picker();
-                        }
-                        self.resize_top_or_bottom_line();
-                        self.mark_dirty();
+                        self.request_close(CloseRequest::OtherTabs, clipboard);
                     }
                     Act::Quit => {
                         self.context_manager.quit();
@@ -3093,6 +3109,7 @@ impl Screen<'_> {
                     Act::OpenSshPicker => self.open_ssh_picker(),
                     Act::OpenGitScreen => self.open_git_screen(),
                     Act::OpenReviews => self.open_reviews(),
+                    Act::ReviewApproval => self.focus_decision_card(),
                     Act::ViewTableOutput => {
                         if !key.repeat {
                             self.open_table_view(true);
@@ -5089,13 +5106,16 @@ impl Screen<'_> {
                         .context_manager
                         .select_local_tab(index, &mut self.sugarloaf),
                     LocalTabAction::Close(index) => {
-                        let changed = self
+                        let route = self
                             .context_manager
-                            .close_local_tab(index, &mut self.sugarloaf);
-                        if changed {
-                            self.relayout_current_grid();
+                            .current_grid()
+                            .current_item()
+                            .and_then(|item| item.context_at(index))
+                            .map(|context| context.route_id);
+                        if let Some(route) = route {
+                            self.request_close(CloseRequest::LocalTab(route), clipboard);
                         }
-                        changed
+                        false
                     }
                     LocalTabAction::New => {
                         self.create_local_tab(clipboard);
@@ -5252,7 +5272,7 @@ impl Screen<'_> {
         {
             self.stop_hint_mode_if_active();
             self.last_close_press = Some((std::time::Instant::now(), mouse_x_unscaled));
-            self.close_window_tab(clipboard);
+            self.request_close(CloseRequest::WindowTab, clipboard);
             return true;
         }
 
@@ -6303,6 +6323,9 @@ impl Screen<'_> {
             self.paste(&content, true);
             return !content.is_empty();
         }
+        if content.is_empty() && source == ClipboardType::Clipboard {
+            return self.paste_clipboard_picture(target, destination);
+        }
         let Some(paste) = crate::event::PasteRequest::from_clipboard(content) else {
             self.report_paste_rejected();
             return false;
@@ -6395,14 +6418,10 @@ impl Screen<'_> {
         match action {
             PaletteAction::TabCreate => self.create_tab(clipboard),
             PaletteAction::LocalTabCreate => self.create_local_tab(clipboard),
-            PaletteAction::TabClose => self.close_tab(clipboard),
+            PaletteAction::TabClose => self.request_close(CloseRequest::Tab, clipboard),
             PaletteAction::TabCloseUnfocused => {
                 if self.ctx().len() > 1 {
-                    self.context_manager.close_unfocused_tabs();
-                    if let Some(ref mut island) = self.renderer.island {
-                        island.dismiss_color_picker();
-                    }
-                    self.resize_top_or_bottom_line();
+                    self.request_close(CloseRequest::OtherTabs, clipboard);
                 }
             }
             PaletteAction::SelectNextTab => {
@@ -6475,7 +6494,9 @@ impl Screen<'_> {
                     self.resize_top_or_bottom_line();
                 }
             }
-            PaletteAction::CloseCurrentSplitOrTab => self.close_split_or_tab(clipboard),
+            PaletteAction::CloseCurrentSplitOrTab => {
+                self.request_close(CloseRequest::PaneOrTab, clipboard)
+            }
             PaletteAction::OpenSettings => self.context_manager.open_settings(),
             PaletteAction::RestorePreviousSession => {
                 self.context_manager.restore_previous_session()
@@ -6561,6 +6582,7 @@ impl Screen<'_> {
             PaletteAction::OpenSshPicker => self.open_ssh_picker(),
             PaletteAction::OpenGitScreen => self.open_git_screen(),
             PaletteAction::OpenReviews => self.open_reviews(),
+            PaletteAction::ReviewApproval => self.focus_decision_card(),
             PaletteAction::OpenConnections => {
                 self.open_connection_hub();
             }
@@ -7037,6 +7059,7 @@ impl Screen<'_> {
                 .renderable_content
                 .command_rows
                 .pending_scroll();
+        self.renderer.decision_cards_covered = !self.decision_cards_usable();
         let (window_update, any_panel_dirty) = self
             .renderer
             .run(&mut self.sugarloaf, &mut self.context_manager);
