@@ -4,8 +4,13 @@ Each runner-named JSON file binds that runner's reviewed scenes to its actual
 platform and OS release, font digests, scale, configuration, source commit and
 physical geometry. Every file covers all 25 settings surfaces. Linux receipts
 name the distribution release (`ubuntu-24.04`), not the hosted runner's kernel
-build, which changes without changing pixels. The shared `images/<sha256>.png`
-store deduplicates identical reference images.
+build, which changes without changing pixels.
+
+The reference images are not in this repository. They live as
+`images/<sha256>.png` in a separate public store, which deduplicates identical
+images. `tools/ci/visual-baseline-store.json` pins one commit of it, and
+`python tools/ci/visual_store.py fetch` downloads that commit into the ignored
+`artifacts/visual-store` directory and verifies it against these receipts.
 These are production CPU raster fixtures, not native compositor, physical
 display, screen-reader or IME certification.
 

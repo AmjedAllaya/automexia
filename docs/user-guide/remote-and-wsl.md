@@ -44,6 +44,14 @@ Automexia's own hold on WSL, and nothing warms WSL again until you next use it
 in Automexia; the stop takes longer while a distro runs, which the same page
 explains.
 
+A distro that is not running has to boot before its shell can print anything.
+When a WSL session has printed nothing for a second and a half, its pane shows
+`Starting WSL` and the seconds waited in the bottom right corner, and after eight
+seconds it adds that a stopped distro takes a while to boot. The note goes away at
+the first character the session prints, and stops counting after two minutes.
+It appears for WSL profiles and for `wsl` entered at an integrated Windows
+PowerShell or CMD prompt.
+
 Enter `wsl` or `wsl.exe` at an integrated Windows PowerShell or CMD prompt to
 check the prerequisites of the distro it opens. With one registered distro,
 that is the distro. With several, such as when Docker Desktop adds its own
@@ -95,6 +103,14 @@ need the distro's `eza` package and an interactive listing.
 Cloning checks that the distro is available without blocking the window. Wait
 for that check before requesting another clone. Changing panes, shells or
 directories during the check cancels it; retry from the intended session.
+
+A shell reports its own path through terminal output, which any program can
+print. The clone therefore starts that path only when your profile names it, or
+when it is a known shell in a system folder, a Nix or Linuxbrew folder, or your
+own `~/.local/bin`, `~/.cargo/bin` or `~/.nix-profile/bin` under `/home` or
+`/root`. Otherwise it starts your profile's shell, or else the login shell of
+the distro. To clone a shell installed elsewhere, name it in a
+[profile](profiles.md).
 
 Compatibility depends on the WSL release, distro and shell together. Tests for
 one combination do not prove every distro or older WSL release. See the

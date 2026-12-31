@@ -13,6 +13,7 @@ use crate::ansi::CursorShape;
 use crate::config::colors::{ColorRgb, NamedColor};
 use crate::crosswords::square::Hyperlink;
 use crate::event::{ProgressReport, ProgressState};
+use crate::performer::network_path::names_another_machine;
 use crate::simd_utf8;
 
 /// Either a concrete color value or a query for the current value.
@@ -295,8 +296,14 @@ const FILE_SCHEME: &str = "file://";
 ///
 /// Anything on the other end of the PTY can send this, including a shell on the
 /// far side of an ssh session, so a directory that belongs to another machine is
-/// refused rather than reported as ours.
+/// refused rather than reported as ours. On Windows that includes a network
+/// share: the folder is later looked at, which would sign in to its server.
 pub(super) fn parse_current_directory(param: &[u8]) -> Option<String> {
+    parse_current_directory_on(param, cfg!(windows))
+}
+
+/// `windows` selects the path rules of the system that will open the folder.
+fn parse_current_directory_on(param: &[u8], windows: bool) -> Option<String> {
     let s = simd_utf8::from_utf8_fast(param).ok()?;
 
     // Schemes are case-insensitive.
@@ -323,8 +330,8 @@ pub(super) fn parse_current_directory(param: &[u8]) -> Option<String> {
     // for that drive-letter shape. WSL shells use ordinary `/home/...` paths
     // even though Automexia itself is a Windows process, and clones need that
     // leading slash for `wsl.exe --cd`.
-    #[cfg(windows)]
-    let path = if path.as_bytes().get(2) == Some(&b':')
+    let path = if windows
+        && path.as_bytes().get(2) == Some(&b':')
         && path.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic)
     {
         &path[1..]
@@ -332,7 +339,13 @@ pub(super) fn parse_current_directory(param: &[u8]) -> Option<String> {
         path
     };
 
-    percent_decode(path)
+    // Checked after decoding, so that no spelling of the separators passes.
+    let path = percent_decode(path)?;
+    if windows && names_another_machine(&path) {
+        tracing::warn!("ignoring OSC 7 for a network folder");
+        return None;
+    }
+    Some(path)
 }
 
 /// Whether an OSC 7 host names this machine.
@@ -659,6 +672,32 @@ mod tests {
 
         // Schemes are case-insensitive.
         assert_eq!(cwd("FILE:///home/user"), Some("/home/user".into()));
+    }
+
+    #[test]
+    fn current_directory_refuses_network_folders_on_windows() {
+        let windows =
+            |payload: &str| parse_current_directory_on(payload.as_bytes(), true);
+        for payload in [
+            "file:////server/share",
+            "file://localhost//server/share",
+            "file:///%5C%5Cserver%5Cshare",
+            "file:///%2F%2Fserver%2Fshare",
+            "file:///%3F%3F/UNC/server/share",
+            "file:////%3F/UNC/server/share",
+        ] {
+            assert_eq!(windows(payload), None, "{payload}");
+        }
+        assert_eq!(
+            windows("file:////wsl.localhost/Example/home"),
+            Some("//wsl.localhost/Example/home".into())
+        );
+        assert_eq!(windows("file:///C:/work"), Some("C:/work".into()));
+        // Elsewhere two slashes are an ordinary local path.
+        assert_eq!(
+            parse_current_directory_on(b"file:////srv/data", false),
+            Some("//srv/data".into())
+        );
     }
 
     #[cfg(windows)]

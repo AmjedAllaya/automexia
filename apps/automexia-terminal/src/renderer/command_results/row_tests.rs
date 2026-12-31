@@ -444,6 +444,7 @@ fn project(
         terminal.columns() as f32 * 10.0,
         cell,
         &prompts,
+        false,
     )
 }
 
