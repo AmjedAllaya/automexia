@@ -174,7 +174,12 @@ impl<U: EventListener> Crosswords<U> {
     ) -> Option<WslSetupReceipt> {
         let owner = self.wsl_setup_receipt()?;
         if self.workflow_input.wsl_prompt_capability != Some(owner) {
-            return self.is_bare_wsl_prompt_input().then_some(owner);
+            let typed = self.is_bare_wsl_prompt_input();
+            if typed {
+                // The CMD prompt reports no command start, so this Enter is it.
+                self.expect_wsl_start();
+            }
+            return typed.then_some(owner);
         }
 
         // A capable editor identifies the accepted line after processing Enter.
@@ -212,13 +217,17 @@ impl<U: EventListener> Crosswords<U> {
         let enter = self.workflow_input.wsl_host_enter.take();
         let capability = self.workflow_input.wsl_prompt_capability.take();
         let enter = enter?;
-        (accepted_bare_wsl
+        let typed = (accepted_bare_wsl
             && capability == Some(enter.owner)
             && self.windows_host_prompt_shell() == Some(PromptInputShell::Native)
             && self.wsl_setup_hint_still_current(enter.owner)
             && now().saturating_duration_since(enter.received_at)
                 < WSL_HOST_ENTER_LIFETIME)
-            .then_some(enter.owner)
+            .then_some(enter.owner);
+        if typed.is_some() {
+            self.expect_wsl_start();
+        }
+        typed
     }
 
     #[cfg(any(windows, test))]

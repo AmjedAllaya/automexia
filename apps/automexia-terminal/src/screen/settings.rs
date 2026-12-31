@@ -429,11 +429,17 @@ impl Screen<'_> {
             size.height,
             scale,
         );
+        let left = config.margin.left
+            + crate::renderer::tab_sidebar::width_for(
+                &config.navigation,
+                size.width,
+                scale,
+            );
         let margin = rio_backend::config::layout::Margin::new(
             top * scale,
             config.margin.right * scale,
             config.margin.bottom * scale,
-            config.margin.left * scale,
+            left * scale,
         );
         self.context_manager.config.panel = config.panel;
         self.context_manager.config.footer_appearance =

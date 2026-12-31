@@ -1,4 +1,4 @@
-//! Paste a clipboard picture into the pane that asked for it.
+//! Insert the path of a pasted picture or a dropped file into a pane.
 //!
 //! The pane is chosen when the person pastes. Reading, saving and naming the
 //! file happen on a worker, and the path is delivered only if that pane still
@@ -8,7 +8,7 @@ use super::*;
 use crate::automexia::paste_image::{self, path_text::Destination, Pane};
 use rio_backend::event::{EventListener, RioEvent};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::mpsc::{Receiver, TryRecvError},
 };
 
@@ -41,7 +41,7 @@ fn wsl_launcher() -> Option<PathBuf> {
 
 impl Screen<'_> {
     /// How the current pane's program reads a path on this computer.
-    fn picture_pane(&self) -> Pane {
+    fn path_pane(&self) -> Pane {
         let current = self.context_manager.current();
         if current.terminal.lock().integration_scope_active()
             || is_ssh(current.launch_descriptor.program())
@@ -69,6 +69,14 @@ impl Screen<'_> {
         Pane::Local(Destination::from_shell(windows, shell))
     }
 
+    /// Insert a dropped file's path, written for the shell in the current pane.
+    pub(crate) fn paste_dropped_file(&mut self, file: &Path) {
+        match paste_image::dropped_text(file, &self.path_pane()) {
+            Some(text) => self.paste(&text, true),
+            None => self.report_paste_rejected(),
+        }
+    }
+
     /// Decide, before a binding's actions run, whether they may paste a picture.
     pub(super) fn limit_paste_for_binding(&mut self, performable: bool) {
         self.paste_text_only = performable && !paste_image::read::PRESENCE_IS_KNOWN;
@@ -91,7 +99,7 @@ impl Screen<'_> {
             // One picture at a time; the key that asked is still answered.
             return paste_image::read::PRESENCE_IS_KNOWN;
         }
-        let pane = self.picture_pane();
+        let pane = self.path_pane();
         let (sender, result) = std::sync::mpsc::channel();
         let (events, window_id) = self.report_target.clone();
         let started = std::thread::Builder::new()

@@ -762,8 +762,9 @@ impl<C: TableCanvas> Pen<'_, C> {
         let (status, ink) = if view.editing.is_some() {
             (
                 format!(
-                    "/{}▏  {} of {} rows",
+                    "/{}{}▏  {} of {} rows",
                     explorer.filter(),
+                    view.composing,
                     explorer.shown().len(),
                     explorer.total()
                 ),

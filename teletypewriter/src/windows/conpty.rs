@@ -8,7 +8,9 @@ use crate::windows::pipes::{EventedAnonRead, EventedAnonWrite};
 
 use windows_sys::core::{HRESULT, PWSTR};
 use windows_sys::s;
-use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, S_OK};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, FreeLibrary, HANDLE, HMODULE, HWND, S_OK,
+};
 use windows_sys::Win32::Globalization::{
     CompareStringOrdinal, CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN,
 };
@@ -33,6 +35,7 @@ use windows_sys::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     STARTUPINFOW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use std::os::windows::ffi::OsStrExt;
 
@@ -57,6 +60,7 @@ type CreatePseudoConsoleFn =
     unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
 type ResizePseudoConsoleFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
 type ClosePseudoConsoleFn = unsafe extern "system" fn(HPCON);
+type ReparentPseudoConsoleFn = unsafe extern "system" fn(HPCON, HWND) -> HRESULT;
 
 // Own exactly the module reference acquired by one successful LoadLibraryExW.
 // Never construct this guard from a borrowed GetModuleHandleW result.
@@ -130,6 +134,8 @@ struct ConptyApi {
     create: CreatePseudoConsoleFn,
     resize: ResizePseudoConsoleFn,
     close: ClosePseudoConsoleFn,
+    /// Only the bundled DLL can do this; the in-box API has no such call.
+    reparent: Option<ReparentPseudoConsoleFn>,
     // Retained through every call, including Conpty::drop and early failures.
     _library: Option<ConptyLibrary>,
 }
@@ -148,6 +154,7 @@ impl ConptyApi {
                     create: CreatePseudoConsole,
                     resize: ResizePseudoConsole,
                     close: ClosePseudoConsole,
+                    reparent: None,
                     _library: None,
                 }
             }
@@ -181,10 +188,16 @@ impl ConptyApi {
             let create_fn = GetProcAddress(library.0, s!("CreatePseudoConsole"))?;
             let resize_fn = GetProcAddress(library.0, s!("ResizePseudoConsole"))?;
             let close_fn = GetProcAddress(library.0, s!("ClosePseudoConsole"))?;
+            // Optional: an older DLL still runs sessions without it.
+            let reparent_fn =
+                GetProcAddress(library.0, s!("ConptyReparentPseudoConsole"));
             Some(Self {
                 create: mem::transmute::<LoadedFn, CreatePseudoConsoleFn>(create_fn),
                 resize: mem::transmute::<LoadedFn, ResizePseudoConsoleFn>(resize_fn),
                 close: mem::transmute::<LoadedFn, ClosePseudoConsoleFn>(close_fn),
+                reparent: reparent_fn.map(|function| {
+                    mem::transmute::<LoadedFn, ReparentPseudoConsoleFn>(function)
+                }),
                 _library: Some(library),
             })
         }
@@ -674,6 +687,24 @@ fn attach_child(
 }
 
 impl Conpty {
+    /// Make `window` the owner of the hidden console window that programs see.
+    /// A dialog they parent to it, such as a sign-in prompt, then opens in
+    /// front of the terminal instead of behind it.
+    pub fn set_owner_window(&self, window: HWND) {
+        let Some(reparent) = self.api.reparent else {
+            return;
+        };
+        // SAFETY: IsWindow only looks the value up; any value is accepted.
+        if unsafe { IsWindow(window) } == 0 {
+            return;
+        }
+        // SAFETY: The handle is live and `_library` keeps the function loaded.
+        let result = unsafe { reparent(self.handle, window) };
+        if result < 0 {
+            warn!("ConPTY owner window was not set (HRESULT {result:#010x})");
+        }
+    }
+
     pub fn on_resize(&mut self, window_size: Winsize) -> Result<()> {
         let size = checked_coord(window_size)?;
         let result = unsafe { (self.api.resize)(self.handle, size) };
@@ -791,6 +822,7 @@ mod resize_tests {
                 create: create_stub,
                 resize: resize_stub,
                 close: close_stub,
+                reparent: None,
                 _library: None,
             },
             managed_job: None,
@@ -821,6 +853,7 @@ mod resize_tests {
                 create: create_stub,
                 resize: resize_stub,
                 close: close_stub,
+                reparent: None,
                 _library: None,
             },
             managed_job: None,
