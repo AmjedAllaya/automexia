@@ -62,6 +62,10 @@ impl Category {
             | SelectNextLocalTab
             | SelectPrevLocalTab
             | SetTabColor
+            | RenameTab
+            | MoveTabLeft
+            | MoveTabRight
+            | ReopenClosedTab
             | WindowCreateNew
             | RestorePreviousSession
             | OpenProfiles
@@ -77,6 +81,8 @@ impl Category {
             | SelectPaneUp
             | SelectPaneDown
             | JumpToWaitingPane
+            | ToggleSplitZoom
+            | EqualizeSplits
             | CloseCurrentSplitOrTab => Self::Panes,
             LastCommandActions
             | ScrollToPreviousCommand

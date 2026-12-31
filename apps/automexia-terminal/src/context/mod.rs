@@ -1578,6 +1578,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     }
 
     #[inline]
+    pub fn unzoom_if_focus_hidden(&mut self, sugarloaf: &mut Sugarloaf) -> bool {
+        self.contexts[self.current_index].unzoom_if_focus_hidden(sugarloaf)
+    }
+
+    #[inline]
     pub fn move_divider_up(&mut self, amount: f32, sugarloaf: &mut Sugarloaf) -> bool {
         self.contexts[self.current_index].move_divider_up(amount, sugarloaf)
     }
@@ -2169,6 +2174,12 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .min(self.contexts.len().saturating_sub(1));
         self.current_route = self.current().route_id;
         true
+    }
+
+    /// Whether closing the current window tab would keep it for reopening.
+    pub(crate) fn retains_current_tab_on_close(&self) -> bool {
+        self.contexts.len() > 1
+            && self.current_grid().retained_history_lines() <= MAX_PARKED_HISTORY_LINES
     }
 
     pub fn can_undo_topology(&self) -> bool {
@@ -3589,6 +3600,21 @@ pub mod test {
         assert!(manager.undo_topology_model());
         assert!(!manager.current_grid().footer_appearance.is_visible());
         assert_eq!(manager.route_ids(), routes);
+    }
+
+    #[test]
+    fn only_a_tab_with_another_beside_it_is_retained_on_close() {
+        let window_id = WindowId::from(75);
+        let mut manager =
+            ContextManager::start_with_capacity(4, VoidListener {}, window_id).unwrap();
+        assert!(!manager.retains_current_tab_on_close());
+
+        manager.add_context(true, 0);
+        assert!(manager.retains_current_tab_on_close());
+        assert!(manager.park_current_topology_model());
+        assert!(!manager.retains_current_tab_on_close());
+        assert!(manager.undo_topology_model());
+        assert!(manager.retains_current_tab_on_close());
     }
 
     #[test]

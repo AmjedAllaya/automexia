@@ -106,6 +106,22 @@ terminal applications and never write to or execute in the PTY.
 | Geometric pane focus | `Alt+Arrow` | `Cmd+Alt+Arrow` |
 | Cycle next / previous pane | `F6` / `Shift+F6` | `Cmd+]` / `Cmd+[` |
 
+The command palette also has these, without a default shortcut except where noted:
+
+- **Toggle Pane Zoom**: one pane fills the tab until you run the command again or
+  move to another pane, split or close.
+- **Equalize Panes**: give the panes of the tab equal sizes.
+- **Rename Tab**: open the tab's menu, edit the name and press `Enter`. An empty
+  name goes back to the automatic title. It needs the tab strip to be visible.
+- **Move Tab Left** / **Move Tab Right**: move the window tab, wrapping at either
+  end. Windows also has `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown`. With
+  vertical tabs, left moves the tab up the list and right moves it down.
+- [**Reopen Closed Tab**](workspace.md#reopen-a-closed-tab).
+
+Assign your own shortcut with `F2` in the palette, or in `config.toml` with
+`ToggleSplitZoom`, `EqualizeSplits`, `RenameTab`, `MoveCurrentTabToPrev`,
+`MoveCurrentTabToNext` and `ReopenClosedTab`.
+
 ### A key difference: fresh vs clone
 
 **Alt+J** clones right; **Alt+Shift+J** creates a fresh default-shell

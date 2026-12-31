@@ -72,7 +72,7 @@ pub struct ConfirmQuit {
     /// The release the offer names.
     offered: String,
     /// What a close would end, and the sentence that names it.
-    closing: Option<(ClosingScope, String, bool)>,
+    closing: Option<(ClosingScope, String, &'static str)>,
 }
 
 impl ConfirmQuit {
@@ -177,14 +177,27 @@ impl ConfirmQuit {
         self.ask(Question::Offer, false);
     }
     /// Ask before closing what still runs something, with keeping selected.
-    pub(crate) fn show_close_question(&mut self, scope: ClosingScope, work: &[Work]) {
+    /// `reopenable` says that the tab is kept running for Reopen Closed Tab.
+    pub(crate) fn show_close_question(
+        &mut self,
+        scope: ClosingScope,
+        work: &[Work],
+        reopenable: bool,
+    ) {
         let running = match work {
             [Work::Program(name)] => format!("{name} is still running."),
             [Work::RemoteSession] => "A remote session is still open.".to_owned(),
             [_] => "A command is still running.".to_owned(),
             many => format!("{} programs are still running.", many.len()),
         };
-        self.closing = Some((scope, running, work.len() > 1));
+        let outcome = if reopenable {
+            "You can reopen the tab for 5 minutes."
+        } else if work.len() > 1 {
+            "Closing ends them."
+        } else {
+            "Closing ends it."
+        };
+        self.closing = Some((scope, running, outcome));
         self.notice = None;
         self.ask(Question::Close, false);
     }
@@ -398,11 +411,11 @@ impl ConfirmQuit {
                 }
             }
             Some(Question::Close) => {
-                let (scope, running, several) = match &self.closing {
-                    Some((scope, running, several)) => {
-                        (*scope, running.clone(), *several)
+                let (scope, running, outcome) = match &self.closing {
+                    Some((scope, running, outcome)) => {
+                        (*scope, running.clone(), *outcome)
                     }
-                    None => (ClosingScope::Pane, String::new(), false),
+                    None => (ClosingScope::Pane, String::new(), ""),
                 };
                 let title = match scope {
                     ClosingScope::Pane => "Close this pane?",
@@ -412,14 +425,7 @@ impl ConfirmQuit {
                 Words {
                     accessible_title: title.into(),
                     title: title.into(),
-                    body: [
-                        running.into(),
-                        if several {
-                            "Closing ends them.".into()
-                        } else {
-                            "Closing ends it.".into()
-                        },
-                    ],
+                    body: [running.into(), outcome.into()],
                     first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
                     second: Choice::new("Close", "Close", "Y", "Y"),
                 }
@@ -870,7 +876,7 @@ mod tests {
             ),
         ] {
             let mut dialog = ConfirmQuit::default();
-            dialog.show_close_question(ClosingScope::Pane, &work);
+            dialog.show_close_question(ClosingScope::Pane, &work, false);
             assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
             for key in &keys {
                 assert!(dialog.question_key_event(key, ElementState::Pressed, false));
@@ -885,36 +891,45 @@ mod tests {
     #[test]
     fn the_close_question_says_what_runs_and_gives_way_to_quitting() {
         let mut dialog = ConfirmQuit::default();
-        for (scope, work, title, running) in [
+        for (scope, work, title, running, reopenable, outcome) in [
             (
                 ClosingScope::Pane,
                 vec![Work::Program("vim".to_owned())],
                 "Close this pane?",
                 "vim is still running.",
+                false,
+                "Closing ends it.",
             ),
             (
                 ClosingScope::LocalTab,
                 vec![Work::Command],
                 "Close this tab?",
                 "A command is still running.",
+                false,
+                "Closing ends it.",
             ),
             (
                 ClosingScope::WindowTab,
                 vec![Work::RemoteSession],
                 "Close this tab?",
                 "A remote session is still open.",
+                true,
+                "You can reopen the tab for 5 minutes.",
             ),
             (
                 ClosingScope::OtherTabs,
                 vec![Work::Command, Work::Program("top".to_owned())],
                 "Close the other tabs?",
                 "2 programs are still running.",
+                false,
+                "Closing ends them.",
             ),
         ] {
-            dialog.show_close_question(scope, &work);
+            dialog.show_close_question(scope, &work, reopenable);
             let summary = dialog.accessibility_summary();
             assert!(summary.starts_with(title), "{summary}");
             assert!(summary.contains(running), "{summary}");
+            assert!(summary.contains(outcome), "{summary}");
             assert!(summary.contains("Cancel selected"), "{summary}");
         }
         // Quitting does not count the open question as already confirmed.

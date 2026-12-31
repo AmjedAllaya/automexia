@@ -45,6 +45,7 @@ References: [Fish](https://fishshell.com/docs/current/interactive),
 |---|---|
 | Fresh / cloned panes | Use the Alt+J pair for right panes and retain down-pane/macOS bindings; keep independent PTY semantics. |
 | Windows, tabs, close and reorder | Retain conventional N/T/W, Tab, Page and digit controls; distinguish window tabs from local tabs. Use deliberate Ctrl+Shift+Q, never bare Escape, for Quit. |
+| Pane zoom and equalize, rename and reopen tab | Palette commands without a default chord, as are tab moves outside Windows. Users assign their own. |
 | Pane focus, cycling and resizing | Retain arrows and F6; Linux's extra resize modifier avoids changing desktop/window-manager policy. |
 | Copy, paste and selection | Retain platform conventions and selection-aware Ctrl+C; preserve shell interrupt and Windows paste. Prefer ordinary chords in labels. |
 | Find, global search and command history | Retain F, Shift for broader search, previous/next Enter controls and command-jump arrows. Do not advertise search-only Shift+Enter as a global launch. |

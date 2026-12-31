@@ -4,7 +4,7 @@
 use rio_backend::clipboard::Clipboard;
 
 use super::Screen;
-use crate::context::activity::{CloseRequest, Closing, Work};
+use crate::context::activity::{CloseRequest, Closing, ClosingScope, Work};
 
 /// A close that waits for an answer, and the session that was focused when it
 /// was asked.
@@ -46,9 +46,13 @@ impl Screen<'_> {
         });
         self.table_view.close();
         self.renderer.command_palette.set_enabled(false);
+        // Only a whole window tab is retained; see `close_current_context`.
+        let reopenable = closing.scope == ClosingScope::WindowTab
+            && !closing.closes_window
+            && self.context_manager.retains_current_tab_on_close();
         self.renderer
             .confirm_quit
-            .show_close_question(closing.scope, work);
+            .show_close_question(closing.scope, work, reopenable);
         self.mark_dirty();
     }
 

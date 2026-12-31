@@ -337,6 +337,10 @@ impl From<String> for Action {
             "previewselectedimage" => Some(Action::PreviewSelectedImage),
             "viewtableoutput" => Some(Action::ViewTableOutput),
             "settabcolor" => Some(Action::SetTabColor),
+            "renametab" => Some(Action::RenameTab),
+            "reopenclosedtab" => Some(Action::ReopenClosedTab),
+            "togglesplitzoom" => Some(Action::ToggleSplitZoom),
+            "equalizesplits" => Some(Action::EqualizeSplits),
             "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
             "none" => Some(Action::None),
@@ -686,6 +690,14 @@ pub enum Action {
 
     /// Open the current tab's color and title menu.
     SetTabColor,
+    /// Open the same menu to rename the current tab.
+    RenameTab,
+    /// Bring back the most recently closed window tab while it is retained.
+    ReopenClosedTab,
+    /// Fill the tab with the selected pane, or show every pane again.
+    ToggleSplitZoom,
+    /// Give the panes of the current tab equal sizes.
+    EqualizeSplits,
     /// Copy the selected or most recent table as its original plain text,
     /// without opening the viewer.
     CopyTableOutput,
@@ -2269,6 +2281,18 @@ mod tests {
         let new_bindings = config_key_bindings(config_bindings, bindings);
         assert_eq!(new_bindings.len(), 1);
         assert_eq!(new_bindings[0].action, Action::Quit);
+    }
+
+    #[test]
+    fn tab_and_pane_actions_parse_with_stable_configuration_names() {
+        for (name, action) in [
+            ("RenameTab", Action::RenameTab),
+            ("reopenclosedtab", Action::ReopenClosedTab),
+            ("ToggleSplitZoom", Action::ToggleSplitZoom),
+            ("equalizesplits", Action::EqualizeSplits),
+        ] {
+            assert_eq!(Action::from(name.to_string()), action, "{name}");
+        }
     }
 
     #[test]
