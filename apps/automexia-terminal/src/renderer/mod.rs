@@ -3022,7 +3022,10 @@ mod prompt_visual_anchor_tests {
         let update = format!("\x1b]0;{oversized}\x07\x1b]7;file:///{oversized}\x07");
         processor.advance(&mut terminal, update.as_bytes());
         sync_session_metadata(&mut content, &terminal);
-        assert!(content.terminal_title.is_empty());
+        // The engine keeps only the start of a long title. An oversized
+        // directory is dropped whole.
+        let kept = "x".repeat(rio_backend::crosswords::TITLE_MAX_CHARS);
+        assert_eq!(content.terminal_title, kept);
         assert!(content.current_directory.is_none());
         let pane = semantic_snapshot(
             &content,
@@ -3032,7 +3035,8 @@ mod prompt_visual_anchor_tests {
             true,
             (7, 9),
         );
-        assert!(pane.session.title.is_empty());
+        assert!(pane.session.title.len() <= kept.len());
+        assert!(!pane.session.title.contains("previous"));
         assert!(pane.session.cwd.is_none());
     }
 

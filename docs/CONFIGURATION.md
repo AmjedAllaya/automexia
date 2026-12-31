@@ -918,6 +918,9 @@ use-cpu = true
 | `developer.enable-log-file` | bool / `false` | Persist logs under the product root. Logs can contain paths; redact before sharing. |
 | `developer.enable-fps-counter` | bool / `false` | Diagnostic renderer counter. |
 
+A title that a program sets is kept up to 1000 characters, and so is the title
+built from `title.content`. The rest is dropped.
+
 ## Themes and colors
 
 A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
