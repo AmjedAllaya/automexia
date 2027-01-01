@@ -52,6 +52,33 @@ impl ConnectionHubRuntime {
             })
         })
     }
+
+    /// Read the saved connections again. `amx connect` and another Automexia
+    /// window write the same private files, so the copy in memory may be old.
+    /// The disk is read by the worker; `wake` runs only when something changed.
+    /// This owns no request: it never cancels a scan or a review, and while one
+    /// reload is waiting another adds nothing.
+    pub fn reload_saved(&self, wake: CompletionWake) {
+        let Some(sender) = lock(&self.inner.sender).as_ref().cloned() else {
+            return;
+        };
+        let request = {
+            let mut data = lock(&self.inner.data);
+            if data.shutdown || !data.initialized || data.reload_queued {
+                return;
+            }
+            data.reload_queued = true;
+            data.requested
+        };
+        let queued = sender.try_send(WorkRequest {
+            request,
+            work: Work::ReloadSaved,
+            wake: Some(wake),
+        });
+        if queued.is_err() {
+            lock(&self.inner.data).reload_queued = false;
+        }
+    }
 }
 
 pub(super) fn complete_edit(
@@ -98,6 +125,96 @@ pub(super) fn complete_edit(
     }
 }
 
+/// Publish the files when they changed on disk. Anything that cannot be read as
+/// a current document leaves the last good copy in place: recovery and migration
+/// belong to startup, where the person is told about them.
+pub(super) fn complete_reload(
+    inner: &RuntimeInner,
+    stores: Option<&WorkerStores>,
+) -> bool {
+    let changed = reload(inner, stores);
+    lock(&inner.data).reload_queued = false;
+    inner.settled.notify_all();
+    changed
+}
+
+fn reload(inner: &RuntimeInner, stores: Option<&WorkerStores>) -> bool {
+    let Some(stores) = stores else {
+        return false;
+    };
+    let library = stores
+        .library
+        .as_ref()
+        .and_then(|store| store.load().ok())
+        .filter(|loaded| {
+            !loaded.rejected_primary
+                && matches!(
+                    loaded.origin,
+                    LibraryLoadOrigin::Primary | LibraryLoadOrigin::Empty
+                )
+        })
+        .map(|loaded| loaded.document);
+    let metadata = stores
+        .metadata
+        .load_with_recovery()
+        .ok()
+        .filter(|loaded| {
+            !loaded.rejected_primary
+                && matches!(
+                    loaded.origin,
+                    MetadataLoadOrigin::Primary | MetadataLoadOrigin::Empty
+                )
+        })
+        .map(|loaded| loaded.document);
+    let (records, current_library, current_metadata, generation) = {
+        let data = lock(&inner.data);
+        (
+            Arc::clone(&data.records),
+            data.library.clone(),
+            data.metadata.clone(),
+            data.successful_generation,
+        )
+    };
+    let library = library
+        .filter(|document| document.revision != current_library.revision)
+        .map(|document| HubLibrarySnapshot::from_document(&document, false, false));
+    let metadata =
+        metadata.filter(|document| document.revision != current_metadata.revision);
+    if library.is_none() && metadata.is_none() {
+        return false;
+    }
+    let library = library.unwrap_or(current_library);
+    let metadata = metadata.unwrap_or(current_metadata);
+    let Ok(catalog) = compose_hub_catalog(&records, &metadata, &library, generation)
+    else {
+        return false;
+    };
+    // Only this worker writes these fields, so nothing changed since the copy.
+    let mut data = lock(&inner.data);
+    if data.shutdown {
+        return false;
+    }
+    data.library = library;
+    data.metadata = metadata;
+    data.catalog = Arc::new(catalog);
+    if !data.catalog.is_empty() {
+        mark_ready(&mut data);
+    }
+    true
+}
+
+fn mark_ready(data: &mut RuntimeData) {
+    if matches!(
+        data.state,
+        HubRuntimeState::InitialSetup | HubRuntimeState::Ready { .. }
+    ) {
+        data.successful_generation = data.successful_generation.max(1);
+        data.state = HubRuntimeState::Ready {
+            generation: data.successful_generation,
+        };
+    }
+}
+
 fn publish_document(
     inner: &RuntimeInner,
     request: u64,
@@ -132,15 +249,7 @@ fn publish_document(
             revision: document.revision,
         }
     };
-    if matches!(
-        data.state,
-        HubRuntimeState::InitialSetup | HubRuntimeState::Ready { .. }
-    ) {
-        data.successful_generation = data.successful_generation.max(1);
-        data.state = HubRuntimeState::Ready {
-            generation: data.successful_generation,
-        };
-    }
+    mark_ready(&mut data);
     data.completed = data.completed.max(request);
     inner.settled.notify_all();
     true

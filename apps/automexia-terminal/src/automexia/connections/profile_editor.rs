@@ -3,12 +3,12 @@ use super::direct_openssh::{
     prepare_literal_direct_openssh_typed, split_literal_destination,
 };
 use super::forward_spec::{format_forwards, parse_forwards, MAX_FORWARDS_TEXT_BYTES};
+use super::saved_servers::save_edit;
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
 use automexia_connectivity::connections::{
-    ConnectionProfileV1, IdentityKind, OpaqueReference, SourceKind, TransportDescriptor,
-    MAX_PROFILES,
+    ConnectionProfileV1, IdentityKind, OpaqueReference, TransportDescriptor, MAX_PROFILES,
 };
 use automexia_ui_model::connection_hub::{AccessibilityNode, AccessibilityRole, HubKey};
 use std::{collections::BTreeSet, sync::Arc};
@@ -37,7 +37,7 @@ pub enum ProfileFocus {
 const SAVED_NOTICE: &str = "Connection saved. Saving does not connect or run commands.";
 
 /// The longest connection name, in bytes.
-const NAME_LIMIT: usize = 256;
+const NAME_LIMIT: usize = super::saved_servers::MAX_SERVER_NAME_BYTES;
 
 /// Shown when a field refuses text, so a paste that does not fit is never
 /// dropped without a word.
@@ -234,7 +234,7 @@ impl ProfileEditor {
             self.notice = None;
         }
     }
-    fn editable(profile: &ConnectionProfileV1) -> bool {
+    pub(super) fn editable(profile: &ConnectionProfileV1) -> bool {
         matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { proxy_jump, .. } if proxy_jump.is_empty())
             && profile.jump_profile_references.is_empty()
             && profile.recipe_references.is_empty()
@@ -265,40 +265,6 @@ impl ProfileEditor {
                 return self.refuse_field(error.field(), error.diagnostic());
             }
         };
-        let mut profile = draft
-            .original
-            .clone()
-            .unwrap_or_else(|| prepared.profile().clone());
-        let expected = draft.original.as_ref().map(|p| p.revision);
-        if let Some(revision) = expected {
-            let Some(next) = revision.checked_add(1) else {
-                self.notice = Some("Connection revision limit reached.");
-                return ProfileEffect::None;
-            };
-            profile.revision = next;
-        } else {
-            if self.library.profiles.profiles.len() >= MAX_PROFILES {
-                self.notice = Some("Saved connection limit reached.");
-                return ProfileEffect::None;
-            }
-            profile.id = format!("saved-{}", self.base_revision);
-            // Revisions are monotonically increasing, but imported IDs may coincide.
-            let ids = self
-                .library
-                .profiles
-                .profiles
-                .iter()
-                .map(|p| p.id.as_str())
-                .collect::<BTreeSet<_>>();
-            let Some(id) = (0..=MAX_PROFILES)
-                .map(|n| format!("{}-{n}", profile.id))
-                .find(|id| !ids.contains(id.as_str()))
-            else {
-                return ProfileEffect::None;
-            };
-            profile.id = id;
-            profile.description.clear();
-        }
         // Untouched text keeps the stored definitions, ids included.
         let unchanged = draft.original.as_ref().is_some_and(|original| {
             format_forwards(&original.tunnels).as_deref() == Some(draft.forwards.as_str())
@@ -313,11 +279,19 @@ impl ProfileEditor {
                 return self.refuse_field(ProfileFocus::Forwards, error.diagnostic());
             }
         };
-        profile.display_name = draft.name.clone();
-        profile.tunnels = tunnels;
-        profile.transport = prepared.profile().transport.clone();
-        profile.public_target = prepared.profile().public_target.clone();
-        profile.identity = prepared.profile().identity.clone();
+        let (expected, mut profile) = match save_edit(
+            &self.library,
+            draft.original.as_ref(),
+            prepared.profile(),
+            &draft.name,
+            tunnels,
+        ) {
+            Ok(saved) => saved,
+            Err(error) => {
+                self.notice = Some(error.diagnostic());
+                return ProfileEffect::None;
+            }
+        };
         if let Some(id) = &draft.source_id {
             let Some(source) = self
                 .library
@@ -336,10 +310,6 @@ impl ProfileEditor {
                 super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER.into();
             profile.identity.public_label = source.display_name.clone();
         }
-        profile.source.kind = SourceKind::User;
-        profile.source.reference = OpaqueReference::new("user-library");
-        profile.source.revision = profile.revision.to_string();
-        profile.approval_fingerprint = None;
         ProfileEffect::Save {
             revision: self.base_revision,
             edit: LibraryEdit::put_profile(expected, profile),
