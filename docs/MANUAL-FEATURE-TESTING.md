@@ -140,10 +140,12 @@ earlier terminal again after the package is removed
 
 ### SESSION-08 — default terminal (macOS)
 
-With Automexia in Applications, choose **Set as default** from the question.
-Double-click a `.command` script and one downloaded with a browser. Choose
+With Automexia in Applications, choose **Set as default** from the question, then
+**Use “Automexia Terminal”** in both windows that macOS shows. Double-click a
+`.command` script and one downloaded with a browser. Choose
 **Cancel**, then run it again with **Run**. Then run
-`automexia default-terminal disable` and double-click the script once more.
+`automexia default-terminal disable`, confirm both windows, and double-click the
+script once more.
 
 Expected result: Automexia names the file and asks before running it, says when it
 was downloaded, and runs it only after **Run**. After restoring, Terminal opens

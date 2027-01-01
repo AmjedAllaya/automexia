@@ -276,6 +276,8 @@ Double-clicked `.command` and `.tool` scripts and Unix programs open in
 Automexia.
 
 - Put Automexia in your Applications folder first.
+- macOS asks you to confirm, once for scripts and once for programs. Choose
+  **Use “Automexia Terminal”** in each window. It asks again when you restore.
 - Automexia shows the file's name and asks before it runs it, and says when the
   file was downloaded.
 - Apps that open Terminal by name still open Terminal.

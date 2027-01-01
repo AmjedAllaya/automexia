@@ -103,31 +103,30 @@ pub fn perform(action: Action) -> io::Result<String> {
 }
 
 /// [`perform`] on a system whose choice is a plain setting.
+///
+/// `enable` and `disable` answer with what the person still has to do, if the
+/// system waits for them. `disable` answers `None` when nothing was Automexia's.
 #[cfg(any(unix, test))]
 fn report(
     action: Action,
     standing: impl FnOnce() -> io::Result<Standing>,
-    enable: impl FnOnce() -> io::Result<()>,
-    disable: impl FnOnce() -> io::Result<bool>,
+    enable: impl FnOnce() -> io::Result<Option<&'static str>>,
+    disable: impl FnOnce() -> io::Result<Option<Option<&'static str>>>,
 ) -> io::Result<String> {
     let message = match action {
         Action::Enable => match standing()? {
             Standing::Chosen => "Automexia is already your default terminal.",
             Standing::Other => {
-                enable()?;
-                "Automexia is now your default terminal."
+                enable()?.unwrap_or("Automexia is now your default terminal.")
             }
             Standing::Unavailable(reason) => {
                 return Err(io::Error::new(io::ErrorKind::Unsupported, reason))
             }
         },
-        Action::Disable => {
-            if disable()? {
-                "Your earlier default terminal is back."
-            } else {
-                "Automexia was not your default terminal, so nothing changed."
-            }
-        }
+        Action::Disable => match disable()? {
+            Some(waiting) => waiting.unwrap_or("Your earlier default terminal is back."),
+            None => "Automexia was not your default terminal, so nothing changed.",
+        },
         Action::Status => match standing()? {
             Standing::Chosen => "Automexia is your default terminal.",
             Standing::Other => "Automexia is not your default terminal.",
@@ -242,9 +241,9 @@ mod tests {
                 || Ok(standing),
                 || {
                     enabled.set(enabled.get() + 1);
-                    Ok(())
+                    Ok(None)
                 },
-                || Ok(standing == Standing::Chosen),
+                || Ok((standing == Standing::Chosen).then_some(None)),
             )
             .map_err(|error| (error.kind(), error.to_string()))
         };
@@ -273,5 +272,20 @@ mod tests {
             say(Action::Status, Standing::Unavailable("No.")).unwrap(),
             "No."
         );
+    }
+
+    #[test]
+    fn a_change_that_the_system_asks_about_is_not_called_done() {
+        let say = |action| {
+            report(
+                action,
+                || Ok(Standing::Other),
+                || Ok(Some("Answer the system.")),
+                || Ok(Some(Some("Confirm it."))),
+            )
+            .unwrap()
+        };
+        assert_eq!(say(Action::Enable), "Answer the system.");
+        assert_eq!(say(Action::Disable), "Confirm it.");
     }
 }
