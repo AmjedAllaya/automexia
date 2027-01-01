@@ -1,0 +1,21 @@
+# Runs the scenario as a signed-in person would: in the interactive session,
+# without administrator rights.
+$ErrorActionPreference = 'Stop'
+$out = Join-Path $env:RUNNER_TEMP 'handoff'
+New-Item -ItemType Directory -Force $out | Out-Null
+$app = Join-Path $env:GITHUB_WORKSPACE 'target\debug\automexia.exe'
+$scenario = Join-Path $env:GITHUB_WORKSPACE 'scratch-e2e\scenario.ps1'
+icacls $env:GITHUB_WORKSPACE /grant "$($env:USERNAME):(OI)(CI)RX" /Q | Out-Null
+icacls $out /grant "$($env:USERNAME):(OI)(CI)F" /Q | Out-Null
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$scenario`" -App `"$app`" -Out `"$out`""
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName handoff-e2e -Action $action -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName handoff-e2e
+$done = Join-Path $out 'done.txt'
+for ($i = 0; $i -lt 150 -and -not (Test-Path $done); $i++) { Start-Sleep 4 }
+"task state: $((Get-ScheduledTask -TaskName handoff-e2e).State)"
+Get-ScheduledTaskInfo -TaskName handoff-e2e | Format-List LastTaskResult
+Get-Content (Join-Path $out 'scenario.log') -ErrorAction SilentlyContinue
+Get-ChildItem $out | Format-Table Name, Length
+if (-not (Test-Path $done)) { throw 'the scenario did not finish' }
+if ((Get-Content $done) -ne 'passed') { throw "scenario: $(Get-Content $done)" }
