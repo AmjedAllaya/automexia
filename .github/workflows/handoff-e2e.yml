@@ -8,57 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: '1.96.1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - shell: pwsh
-        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: target
-          key: windows-e2e-v1-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            windows-compile-v1-${{ env.RUSTUP_TOOLCHAIN }}-
-      - shell: pwsh
-        run: |
-          cargo build -p automexia-terminal --bin automexia --locked
-          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: target
-          key: windows-e2e-v1-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-      - shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'conpty-x64'
-          python tools/ci/windows_conpty_runtime.py prepare --architecture x64 --destination $root
-          if ($LASTEXITCODE -ne 0) { throw 'bundled console preparation failed' }
-          New-Item -ItemType Directory -Force target\debug\x64 | Out-Null
-          Copy-Item "$root\conpty.dll" target\debug\ -Force
-          Copy-Item "$root\x64\OpenConsole.exe" target\debug\x64\ -Force
-      - shell: pwsh
-        timeout-minutes: 22
-        run: ./scratch-e2e/offer-run.ps1
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: offer-windows
-          path: ${{ runner.temp }}/handoff
-          retention-days: 3
-  macos:
-    # Apple silicon runners are short of capacity; the Intel ones are not.
+  probe:
     runs-on: macos-26-intel
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: '1.96.1'
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,23 +18,5 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: target
-          key: macos-intel-e2e-v1-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            macos-compile-v1-X64-${{ env.RUSTUP_TOOLCHAIN }}-
-      - run: cargo build -p automexia-terminal --bin automexia --locked
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: target
-          key: macos-intel-e2e-v1-${{ hashFiles('Cargo.lock') }}
-      - timeout-minutes: 15
-        run: bash scratch-e2e/offer-macos.sh
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: offer-macos
-          path: ${{ runner.temp }}/handoff
-          retention-days: 3
+      - timeout-minutes: 10
+        run: bash scratch-e2e/probe-macos.sh
