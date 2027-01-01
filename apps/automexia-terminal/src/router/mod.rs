@@ -168,6 +168,24 @@ impl Route<'_> {
         self.window.winit_window.request_redraw();
     }
 
+    /// Give assistive technology the current frame and carry out a window
+    /// control that it asked for.
+    pub fn publish_accessibility(&mut self) {
+        let welcome = matches!(self.path, RoutePath::Welcome);
+        let window = &mut self.window;
+        if let Some(adapter) = &mut window.accessibility {
+            let caption =
+                adapter.publish(&window.winit_window, window.is_focused, || {
+                    window.screen.accessibility_frame(welcome)
+                });
+            if let Some(action) = caption {
+                window
+                    .screen
+                    .activate_window_control(action, &window.winit_window);
+            }
+        }
+    }
+
     /// Mark the active context dirty (UI-only) and request a redraw
     /// at the next vsync. Used by overlay input paths (command palette,
     /// assistant, island rename) where the UI changed but terminal
@@ -1044,6 +1062,34 @@ impl<'a> RouteWindow<'a> {
         self.fullscreen_display_request
             .set_required(fullscreen.is_some());
         self.winit_window.set_fullscreen(fullscreen);
+    }
+
+    /// Whether a frame drawn now could never be seen.
+    ///
+    /// Windows keeps asking a minimized window to paint, so the application has
+    /// to decline; restoring the window resizes it, which draws whatever is
+    /// still marked as changed. The first frame is always drawn, because the
+    /// window stays cloaked until then. Elsewhere this is `false`: macOS and
+    /// X11 send no frames to a minimized window, and Wayland does not say that
+    /// a window is minimized.
+    pub fn is_out_of_sight(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            self.initial_frame_rendered && self.winit_window.is_minimized() == Some(true)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    }
+
+    /// Whether new output should wait for a later frame: the window is
+    /// minimized, or covered while the user asked not to draw covered windows.
+    pub fn defers_output(&self, disable_occluded_render: bool) -> bool {
+        self.is_out_of_sight()
+            || (disable_occluded_render
+                && self.is_occluded
+                && !self.needs_render_after_occlusion)
     }
 
     pub fn wait_until(&self) -> Option<Duration> {

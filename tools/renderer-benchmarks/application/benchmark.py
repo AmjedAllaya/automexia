@@ -17,7 +17,7 @@ def main(argv=None):
     run.add_argument("--work-dir", required=True, help="new private campaign directory")
     run.add_argument("--output", required=True)
     run.add_argument("--runs", type=int, choices=range(5, 31), default=5)
-    run.add_argument("--scenario", action="append", choices=("idle", "input", "resize", "search", "four-pane", "output", "kitty", "iterm2", "sixel"))
+    run.add_argument("--scenario", action="append", choices=("idle", "minimized", "input", "resize", "search", "four-pane", "output", "kitty", "iterm2", "sixel"))
     run.add_argument("--desktop", action="store_true", help="authorize owned-window keyboard/resize probes on an idle desktop")
     run.add_argument("--diagnostic", action="store_true", help="debug validation only; evidence cannot pass comparison")
     identity = commands.add_parser("fingerprints", help="print current configuration/workload/font hashes")

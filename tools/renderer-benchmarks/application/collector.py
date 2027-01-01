@@ -22,9 +22,10 @@ from source_map import SourceTree
 
 HERE = Path(__file__).resolve().parent
 ROOT = SourceTree.at(HERE.parents[2])
-SCENARIOS = ('idle', 'input', 'resize', 'search', 'four-pane', 'output', 'kitty', 'iterm2', 'sixel')
+SCENARIOS = ('idle', 'minimized', 'input', 'resize', 'search', 'four-pane', 'output', 'kitty', 'iterm2', 'sixel')
 SCENARIO_METRICS = {
     'idle': ('startup_window', 'startup_terminal_frame', 'idle_rss', 'idle_cpu', 'idle_frames', 'idle_gpu'),
+    'minimized': ('minimized_cpu', 'minimized_frames'),
     'input': ('input_present',), 'resize': ('resize_reflow',), 'search': ('search',),
     'four-pane': ('four_pane_rss', 'four_pane_input_present'), 'output': ('output_1m',),
     'kitty': ('image_kitty', 'image_rss_delta'), 'iterm2': ('image_iterm2', 'image_rss_delta'),
@@ -49,6 +50,8 @@ keys = [
 ]
 '''
 INTERACTIVE = {'input', 'resize', 'search', 'four-pane'}
+# These drive the owned window, so they need a desktop and the pinned driver.
+DESKTOP = INTERACTIVE | {'minimized'}
 
 
 def sha_file(path):
@@ -121,9 +124,11 @@ def environment(directory, mode):
 def run_worker(args):
     directory = Path(args.directory)
     mode = 'interactive' if args.scenario in INTERACTIVE else args.scenario
+    if args.scenario == 'minimized':
+        mode = 'stream'
     config = CONFIG.format(cwd=json.dumps(str(directory)), python=json.dumps(sys.executable),
                            workload=json.dumps(str(HERE / 'workload.py')), mode=json.dumps(mode),
-                           seconds=json.dumps('12' if mode == 'idle' else '45'))
+                           seconds=json.dumps({'idle': '12', 'stream': '15'}.get(mode, '45')))
     (directory / 'config.toml').write_text(config, encoding='utf-8')
     start_wall, start_mono = time.time_ns(), time.monotonic_ns()
     # This worker and all descendants are contained by the existing qa_process
@@ -166,6 +171,21 @@ def run_worker(args):
                 driver.key('Escape'); time.sleep(.2)
             for _ in range(4 if args.scenario == 'four-pane' else 1):
                 driver.key('q'); time.sleep(.5)
+        elif args.scenario == 'minimized':
+            driver = native.driver(process)
+            if not hasattr(driver, 'minimize'):
+                raise BenchmarkError('interactive measurement adapter unsupported')
+            time.sleep(4)
+            driver.minimize()
+            time.sleep(1)  # Let the frames already queued reach the window.
+            before = counter.sample()
+            window_start = time.time_ns()
+            time.sleep(5)
+            after = counter.sample()
+            window_end = time.time_ns()
+            metrics['minimized_cpu'] = [(after[1] - before[1]) / (after[2] - before[2]) * 100]
+            restored = time.time_ns()
+            driver.restore()
         elif args.scenario == 'idle':
             time.sleep(5)
             before = counter.sample()
@@ -214,6 +234,11 @@ def run_worker(args):
     if args.scenario == 'idle':
         metrics.update(startup(trace, start_wall))
         metrics['idle_frames'] = [frames_between(trace, window_start, window_end)]
+    elif args.scenario == 'minimized':
+        metrics['minimized_frames'] = [frames_between(trace, window_start, window_end)]
+        # Drawing nothing is only right if the restored window draws again.
+        if not frames_between(trace, restored, trace['wall_start_ns'] + trace['duration_ns']):
+            raise BenchmarkError('restored window never drew a frame')
     elif args.scenario in INTERACTIVE:
         trace['events'] = [e for e in trace['events'] if trace['wall_start_ns'] + e['at_ns'] >= phase]
         if args.scenario in ('input', 'four-pane'):
@@ -260,7 +285,7 @@ def collect(args):
     for scenario in SCENARIOS:
         if args.scenario and scenario not in args.scenario:
             continue
-        if scenario in INTERACTIVE and not args.desktop:
+        if scenario in DESKTOP and not args.desktop:
             failures.append({'scenario': scenario, 'reason': 'unsupported'})
             for name in SCENARIO_METRICS[scenario]:
                 metrics[name] = dict(status='unavailable', reason='unsupported')
