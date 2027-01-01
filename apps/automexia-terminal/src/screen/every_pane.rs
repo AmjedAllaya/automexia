@@ -8,9 +8,7 @@ use crate::bindings::kitty_keyboard::build_key_sequence;
 use crate::context::Context;
 use crate::crosswords::Mode;
 use rio_backend::event::EventListener;
-#[cfg(windows)]
-use rio_window::event::ElementState;
-use rio_window::event::KeyEvent;
+use rio_window::event::{ElementState, KeyEvent};
 use rio_window::keyboard::{Key, ModifiersState, NamedKey};
 use rio_window::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
@@ -36,10 +34,12 @@ impl PromptKey {
     }
 }
 
+/// Only Windows has one: `cmd`, whose line the console edits, not the shell.
 fn is_command_prompt<T: EventListener>(context: &Context<T>) -> bool {
-    context
-        .launch_descriptor
-        .is_native_command_prompt_active(context.renderable_content.shell_name.as_deref())
+    cfg!(windows)
+        && context.launch_descriptor.is_native_command_prompt_active(
+            context.renderable_content.shell_name.as_deref(),
+        )
 }
 
 fn clear_screen<T: EventListener>(
@@ -50,7 +50,7 @@ fn clear_screen<T: EventListener>(
     if !cmd_host_clear_allowed(mode, searching) {
         return false;
     }
-    let command_prompt = cfg!(windows) && is_command_prompt(context);
+    let command_prompt = is_command_prompt(context);
     let mut terminal = context.terminal.lock();
     if command_prompt && terminal.host_clear_input_prompt_active() {
         let first = terminal.clear_window_preserving_input();
@@ -80,7 +80,7 @@ fn delete_word<T: EventListener>(context: &Context<T>, forward: bool) -> bool {
         context.messenger.send_write(sequence.as_bytes());
         return true;
     }
-    if cfg!(windows) && forward && is_command_prompt(context) {
+    if forward && is_command_prompt(context) {
         if let Some(receipt) = terminal.cmd_word_delete_receipt() {
             let _ = context
                 .messenger
@@ -101,26 +101,25 @@ fn write_pressed_key<T: EventListener>(
     mods: ModifiersState,
     bytes: Vec<u8>,
 ) {
-    #[cfg(windows)]
-    if is_plain_enter(key, mods)
+    let from_console = cfg!(windows)
+        && is_plain_enter(key, mods)
         && !context.renderable_content.remote_session.active()
         && context
             .launch_descriptor
             .program()
-            .is_some_and(reads_host_enter)
-    {
-        let _ = context
-            .messenger
-            .channel
-            .send(crate::event::Msg::HostEnter(bytes.into()));
-        return;
+            .is_some_and(reads_host_enter);
+    match from_console {
+        #[cfg(windows)]
+        true => {
+            let _ = context
+                .messenger
+                .channel
+                .send(crate::event::Msg::HostEnter(bytes.into()));
+        }
+        _ => context.messenger.send_write(bytes),
     }
-    #[cfg(not(windows))]
-    let _ = (key, mods);
-    context.messenger.send_write(bytes);
 }
 
-#[cfg(windows)]
 fn is_plain_enter(key: &KeyEvent, mods: ModifiersState) -> bool {
     use rio_window::keyboard::{KeyCode, PhysicalKey};
     key.state == ElementState::Pressed
@@ -133,7 +132,7 @@ fn is_plain_enter(key: &KeyEvent, mods: ModifiersState) -> bool {
         && mods.is_empty()
 }
 
-#[cfg(windows)]
+/// The shells that read Enter from the Windows console itself.
 fn reads_host_enter(program: &str) -> bool {
     let executable = program.rsplit(['/', '\\']).next().unwrap_or(program);
     [
