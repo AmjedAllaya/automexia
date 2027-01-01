@@ -12,8 +12,8 @@ use super::direct_openssh::{
 use super::forward_spec::format_forwards;
 use super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER;
 use super::saved_servers::{
-    find, save_edit, saved_servers, NameMatch, SavedServer, MAX_SERVER_NAME_BYTES,
-    RESERVED_NAMES,
+    find, mark_used, save_edit, saved_servers, suggested_name, NameMatch, SavedServer,
+    MAX_SERVER_NAME_BYTES, RESERVED_NAMES,
 };
 use super::ssh_line::{names_ssh, parse_words, split_words, SshLine, SshLineError};
 use super::{
@@ -26,7 +26,7 @@ use automexia_connectivity::connections::{
     prepare_direct_openssh, validate_profile, ConnectionProfileV1,
     DirectOpenSshPreparation,
 };
-use automexia_devops_ssh::{ConnectionMetadata, MetadataDocument, MetadataStore};
+use automexia_devops_ssh::{MetadataDocument, MetadataStore};
 use std::{
     error::Error,
     ffi::OsString,
@@ -628,33 +628,17 @@ fn record_use(root: &Path, server: &SavedServer, now_ms: u64) {
         let Ok(mut document) = store.load() else {
             return;
         };
-        mark_used(&mut document, server, now_ms);
+        mark_used(
+            &mut document,
+            &server.id,
+            &server.tags,
+            server.favorite,
+            now_ms,
+        );
         if store.compare_and_swap(document.revision, &document).is_ok() {
             return;
         }
     }
-}
-
-fn mark_used(document: &mut MetadataDocument, server: &SavedServer, now_ms: u64) {
-    if let Some(item) = document
-        .connections
-        .iter_mut()
-        .find(|item| item.connection_id == server.id)
-    {
-        item.last_used_at_ms = Some(now_ms);
-        return;
-    }
-    // A record hides the profile's own marks, so it starts as a copy of them.
-    document.connections.push(ConnectionMetadata {
-        connection_id: server.id.clone(),
-        display_name: None,
-        tags: server.tags.clone(),
-        favorite: server.favorite,
-        last_used_at_ms: Some(now_ms),
-    });
-    document
-        .connections
-        .sort_by(|left, right| left.connection_id.cmp(&right.connection_id));
 }
 
 // Saving.
@@ -701,24 +685,12 @@ fn check_name(name: &str) -> Result<(), ConnectError> {
     Ok(())
 }
 
-/// A name for a server that was given none: the first part of its host name, or
-/// the whole host when that is an address or already in use.
+/// A name for a server that was given none.
 fn free_name(list: &[SavedServer], host: &str) -> Option<String> {
-    let first = host
-        .split('.')
-        .next()
-        .filter(|_| host.parse::<std::net::IpAddr>().is_err())
-        .unwrap_or(host);
-    [first, host]
-        .into_iter()
-        .find(|name| {
-            check_name(name).is_ok()
-                && !matches!(find(list, name), NameMatch::Exact(_))
-                && !list
-                    .iter()
-                    .any(|server| server.name.eq_ignore_ascii_case(name))
-        })
-        .map(str::to_owned)
+    suggested_name(host, |name| {
+        check_name(name).is_ok() && !matches!(find(list, name), NameMatch::Exact(_))
+    })
+    .map(str::to_owned)
 }
 
 #[derive(Debug, PartialEq, Eq)]

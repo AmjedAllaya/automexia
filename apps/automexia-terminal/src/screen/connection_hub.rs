@@ -330,6 +330,68 @@ fn list_row_action(
     }
 }
 
+/// Keys of the SSH picker that act on the highlighted row, whether or not text
+/// is being typed: Enter uses it and Right opens its details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PickerRowAction {
+    Use,
+    Details,
+}
+
+fn picker_row_action(
+    logical_key: &Key,
+    modifiers: ModifiersState,
+    focus: &HubFocus,
+) -> Option<PickerRowAction> {
+    if !modifiers.is_empty()
+        || !matches!(
+            focus,
+            HubFocus::Search | HubFocus::Results | HubFocus::Result(_)
+        )
+    {
+        return None;
+    }
+    match logical_key {
+        Key::Named(NamedKey::Enter) => Some(PickerRowAction::Use),
+        Key::Named(NamedKey::ArrowRight) => Some(PickerRowAction::Details),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerShortcut {
+    New,
+    Edit,
+}
+
+/// Ctrl/Cmd+N and Ctrl/Cmd+E open the form for a new connection or for the
+/// highlighted one, from the picker and from the Hub's list, also while typing.
+fn server_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+) -> Option<ServerShortcut> {
+    if modifiers.alt_key()
+        || modifiers.shift_key()
+        || !(modifiers.control_key() || modifiers.super_key())
+    {
+        return None;
+    }
+    match mnemonic_letter(logical_key, physical_key)? {
+        'n' => Some(ServerShortcut::New),
+        'e' => Some(ServerShortcut::Edit),
+        _ => None,
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or_default()
+}
+
 /// A full-screen program or terminal Vi mode reads keys itself, so text
 /// inserted as if at a shell prompt would go to the wrong place.
 fn terminal_owns_keyboard(mode: Mode) -> bool {
@@ -683,6 +745,10 @@ impl Screen<'_> {
         } else {
             match self.context_manager.deliver_action_insert(target, &command) {
                 Ok(_) => {
+                    let wake = self
+                        .context_manager
+                        .devops_refresh_completion(self.context_manager.current_route());
+                    self.connection_hub.record_selected_use(now_ms(), wake);
                     let _ = self.connection_hub.close();
                     self.renderer.command_palette.remember_menu_origin(None);
                     self.renderer.connection_hub.set_presentation(None);
@@ -1162,6 +1228,38 @@ impl Screen<'_> {
         }
 
         let catalog_controls_visible = self.connection_hub.catalog_controls_visible();
+        if self.connection_hub.can_open_server_form() {
+            if let Some(shortcut) =
+                server_shortcut(&key_event.logical_key, key_event.physical_key, modifiers)
+            {
+                let _ = match shortcut {
+                    ServerShortcut::New => self.connection_hub.begin_new_server(),
+                    ServerShortcut::Edit => {
+                        self.connection_hub.begin_selected_server_edit()
+                    }
+                };
+                self.sync_connection_hub();
+                self.mark_dirty();
+                return true;
+            }
+        }
+        if self.connection_hub.is_ssh_picker()
+            && self.connection_hub.route() == HubRoute::Review
+            && key_event.logical_key == Key::Named(NamedKey::Enter)
+            && modifiers.is_empty()
+            && matches!(
+                self.connection_hub.focus(),
+                HubFocus::Review | HubFocus::PrimaryAction
+            )
+        {
+            // In the picker Enter always means the same thing. It reached the
+            // details by a press of its own, which must not run on into this.
+            self.retain_overlay_key(key_event);
+            if !key_event.repeat {
+                self.insert_reviewed_openssh_command();
+            }
+            return true;
+        }
         if self.connection_hub.direct_openssh_preparation().is_some() {
             match managed_approval_action(
                 &key_event.logical_key,
@@ -1188,6 +1286,40 @@ impl Screen<'_> {
                     let route_id = self.context_manager.current().route_id;
                     let wake = self.context_manager.devops_refresh_completion(route_id);
                     let _ = self.connection_hub.handle_key(HubKey::Escape, wake);
+                    self.sync_connection_hub();
+                    self.mark_dirty();
+                    return true;
+                }
+                None => {}
+            }
+        }
+
+        if self.connection_hub.is_ssh_picker()
+            && self.connection_hub.row_actions_available()
+        {
+            match picker_row_action(
+                &key_event.logical_key,
+                modifiers,
+                &self.connection_hub.focus(),
+            ) {
+                Some(PickerRowAction::Use)
+                    if !self.connection_hub.enter_shows_details() =>
+                {
+                    // The picker closes, and a key still held must not repeat
+                    // into the terminal, where Enter would run the line.
+                    self.retain_overlay_key(key_event);
+                    if !key_event.repeat {
+                        self.insert_selected_openssh_command();
+                    }
+                    return true;
+                }
+                Some(PickerRowAction::Use | PickerRowAction::Details) => {
+                    if !key_event.repeat {
+                        let route_id = self.context_manager.current().route_id;
+                        let wake =
+                            self.context_manager.devops_refresh_completion(route_id);
+                        let _ = self.connection_hub.handle_key(HubKey::Enter, wake);
+                    }
                     self.sync_connection_hub();
                     self.mark_dirty();
                     return true;
@@ -1447,6 +1579,9 @@ impl Screen<'_> {
             ConnectionHubHit::BackToWorkspaces => {
                 let _ = self.connection_hub.back_to_workspaces();
             }
+            ConnectionHubHit::NewServer => {
+                let _ = self.connection_hub.begin_new_server();
+            }
             ConnectionHubHit::BeginLiteralDestination => {
                 let _ = self.connection_hub.begin_literal_destination_entry();
             }
@@ -1663,6 +1798,68 @@ mod tests {
             action(&letter("с"), code(KeyCode::KeyC), none, false),
             Some(ListRowAction::Copy)
         );
+    }
+
+    #[test]
+    fn enter_uses_a_picker_row_and_right_opens_it_without_taking_other_keys() {
+        let action = |key: NamedKey, modifiers, focus: &HubFocus| {
+            picker_row_action(&Key::Named(key), modifiers, focus)
+        };
+        for focus in [HubFocus::Search, HubFocus::Results] {
+            assert_eq!(
+                action(NamedKey::Enter, ModifiersState::empty(), &focus),
+                Some(PickerRowAction::Use)
+            );
+            assert_eq!(
+                action(NamedKey::ArrowRight, ModifiersState::empty(), &focus),
+                Some(PickerRowAction::Details)
+            );
+            // Ctrl+Enter and the word keys keep their own meaning.
+            for modifiers in [
+                ModifiersState::CONTROL,
+                ModifiersState::ALT,
+                ModifiersState::SHIFT,
+                ModifiersState::SUPER,
+            ] {
+                assert_eq!(action(NamedKey::Enter, modifiers, &focus), None);
+                assert_eq!(action(NamedKey::ArrowRight, modifiers, &focus), None);
+            }
+        }
+        // Enter on the close button closes.
+        assert_eq!(
+            action(NamedKey::Enter, ModifiersState::empty(), &HubFocus::Close),
+            None
+        );
+    }
+
+    #[test]
+    fn the_server_form_opens_by_chord_on_any_layout_and_never_by_a_letter() {
+        for (letter, physical, expected) in [
+            ("n", KeyCode::KeyN, ServerShortcut::New),
+            ("т", KeyCode::KeyN, ServerShortcut::New),
+            ("e", KeyCode::KeyE, ServerShortcut::Edit),
+            ("у", KeyCode::KeyE, ServerShortcut::Edit),
+        ] {
+            for modifiers in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+                assert_eq!(
+                    server_shortcut(&character(letter), code(physical), modifiers),
+                    Some(expected),
+                    "{letter}"
+                );
+            }
+            for modifiers in [
+                ModifiersState::empty(),
+                ModifiersState::SHIFT,
+                ModifiersState::CONTROL | ModifiersState::ALT,
+                ModifiersState::CONTROL | ModifiersState::SHIFT,
+            ] {
+                assert_eq!(
+                    server_shortcut(&character(letter), code(physical), modifiers),
+                    None,
+                    "{letter} with {modifiers:?}"
+                );
+            }
+        }
     }
 
     #[test]

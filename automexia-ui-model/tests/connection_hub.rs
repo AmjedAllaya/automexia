@@ -145,6 +145,7 @@ fn request<'a>(
         live_announcement: Some("14 cached connections"),
         literal_destination_entry: false,
         literal_destination_valid: false,
+        always_searchable: false,
     }
 }
 
