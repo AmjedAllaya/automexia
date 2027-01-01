@@ -46,7 +46,9 @@ failure; see [ADR 0070](adr/0070-validated-startup-configuration.md).
 
 The main file must be a regular UTF-8 file no larger than 4 MiB. Each theme
 must be a regular UTF-8 file no larger than 1 MiB. Parse/read/theme failure is
-reported and runtime reload keeps the last known-good configuration.
+reported and runtime reload keeps the last known-good configuration. The warning
+is drawn as soon as the file is saved, even in a window where nothing else is
+happening.
 
 At startup there is no earlier configuration to keep, so a theme that cannot be
 used costs only its colors: the shell, keys, fonts and every other setting still
