@@ -8,6 +8,10 @@ Terminal=false
 Categories=System;TerminalEmulator;
 StartupNotify=true
 StartupWMClass=AutomexiaTerminal
+X-TerminalArgExec=-e
+X-TerminalArgDir=--working-dir=
+X-TerminalArgTitle=--title-placeholder=
+X-TerminalArgAppId=--app-id=
 MimeType=x-scheme-handler/automexia;
 Actions=NewWindow;
 

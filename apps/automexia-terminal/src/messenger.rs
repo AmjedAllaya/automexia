@@ -14,9 +14,14 @@ impl Messenger {
         }
     }
 
+    /// For what the terminal sends by itself, such as the answer to a
+    /// program's query. Use `send_write` for anything the user did.
     #[inline]
-    pub fn send_bytes(&mut self, string: Vec<u8>) {
-        self.send_write(string);
+    pub fn send_reply<B: Into<Cow<'static, [u8]>>>(&self, bytes: B) {
+        let bytes = bytes.into();
+        if !bytes.is_empty() {
+            let _ = self.channel.send(Msg::Reply(bytes));
+        }
     }
 
     #[inline]

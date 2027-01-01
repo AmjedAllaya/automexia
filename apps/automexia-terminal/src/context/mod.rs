@@ -2069,7 +2069,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                         .mode()
                         .contains(rio_backend::crosswords::Mode::REPORT_COLOR_SCHEME);
                     if subscribed {
-                        context.messenger.send_write(scheme.report().as_bytes());
+                        context.messenger.send_reply(scheme.report().as_bytes());
                         notified += 1;
                     }
                 }
@@ -3792,7 +3792,7 @@ pub mod test {
         let mut out = Vec::new();
         while let Ok(message) = receiver.try_recv() {
             match message {
-                Msg::Input(bytes) => out.push(bytes.into_owned()),
+                Msg::Reply(bytes) => out.push(bytes.into_owned()),
                 other => panic!("unexpected message {other:?}"),
             }
         }

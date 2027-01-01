@@ -94,11 +94,11 @@ automexia default-terminal disable
 automexia default-terminal status
 ```
 
-Windows only. `enable` makes console programs that you start outside Automexia
-open in an Automexia window; `disable` puts the earlier default terminal back;
-`status` says which applies. `enable` exits with status 1 and says what is missing
-on a computer that cannot do this. See
-[Make Automexia the default terminal](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows).
+On Windows, Linux, BSD and macOS. `enable` makes Automexia your computer's
+default terminal; `disable` puts the earlier one back; `status` says which
+applies. `enable` exits with status 1 and says what is missing on a computer that
+cannot do this. See
+[Make Automexia your default terminal](user-guide/start-and-launch.md#10-make-automexia-your-default-terminal).
 
 ## Go to a place
 

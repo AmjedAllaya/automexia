@@ -133,6 +133,10 @@ pub enum Msg {
     /// Data that should be written to the PTY.
     Input(Cow<'static, [u8]>),
 
+    /// What the terminal answers a program's query with, or reports by itself.
+    /// Written like input, but nobody typed it.
+    Reply(Cow<'static, [u8]>),
+
     /// Physical Enter on a Windows host shell, eligible for an advisory WSL check.
     #[cfg(windows)]
     HostEnter(Cow<'static, [u8]>),
@@ -519,6 +523,10 @@ pub enum RioEvent {
     /// Make Automexia the system's default terminal, or put the earlier one back.
     SetDefaultTerminal(bool),
 
+    /// Whether to ask the person to make Automexia their default terminal,
+    /// once a worker has looked.
+    DefaultTerminalQuestion(bool),
+
     /// Say one short line to the person in this window.
     Notice(String),
 
@@ -630,6 +638,9 @@ impl Debug for RioEvent {
             RioEvent::CheckForUpdates => write!(f, "CheckForUpdates"),
             RioEvent::OpenAsAdministrator => write!(f, "OpenAsAdministrator"),
             RioEvent::SetDefaultTerminal(set) => write!(f, "SetDefaultTerminal({set})"),
+            RioEvent::DefaultTerminalQuestion(ask) => {
+                write!(f, "DefaultTerminalQuestion({ask})")
+            }
             RioEvent::Notice(_) => write!(f, "Notice"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),

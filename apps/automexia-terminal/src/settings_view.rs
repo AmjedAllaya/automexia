@@ -6616,6 +6616,16 @@ fn display_value(entry: &SettingDescriptor) -> String {
         {
             crate::settings_wsl::caption(entry.id.as_str()).into()
         }
+        SettingValue::Action
+            if entry.id.as_str() == crate::settings_catalog::SET_DEFAULT_TERMINAL =>
+        {
+            "Set".into()
+        }
+        SettingValue::Action
+            if entry.id.as_str() == crate::settings_catalog::RESTORE_DEFAULT_TERMINAL =>
+        {
+            "Restore".into()
+        }
         SettingValue::Action => "Open".into(),
     }
 }

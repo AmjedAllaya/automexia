@@ -15,8 +15,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_F4, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN,
     VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2,
     VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9,
-    VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
-    VK_SHIFT, VK_SUBTRACT, VK_UP,
+    VK_PACKET, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
+    VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     PeekMessageW, MSG, PM_NOREMOVE, WM_CHAR, WM_DEADCHAR, WM_KEYDOWN, WM_KEYFIRST,
@@ -603,12 +603,12 @@ impl PartialKeyEventInfo {
 
         let preliminary_logical_key =
             layout.get_key(mods_without_ctrl, num_lock_on, vkey, &physical_key);
-        let key_is_char = matches!(preliminary_logical_key, Key::Character(_));
+        let key_is_text = logical_key_follows_text(vkey, &preliminary_logical_key);
         let is_pressed = state == ElementState::Pressed;
 
         let logical_key = if let Some(key) = code_as_key.clone() {
             PartialLogicalKey::This(key)
-        } else if is_pressed && key_is_char && !mods.contains(WindowsModifiers::CONTROL) {
+        } else if is_pressed && key_is_text && !mods.contains(WindowsModifiers::CONTROL) {
             // In some cases we want to use the UNICHAR text for logical_key in order to allow
             // dead keys to have an effect on the character reported by `logical_key`.
             PartialLogicalKey::TextOr(preliminary_logical_key)
@@ -681,7 +681,9 @@ impl PartialKeyEventInfo {
         let logical_key = match self.logical_key {
             PartialLogicalKey::TextOr(fallback) => match text.as_ref() {
                 Some(s) => {
-                    if s.grapheme_indices(true).count() > 1 {
+                    if s.grapheme_indices(true).count() > 1
+                        || s.chars().any(|c| c.is_control())
+                    {
                         fallback
                     } else {
                         Key::Character(s.clone())
@@ -708,6 +710,13 @@ impl PartialKeyEventInfo {
             },
         }
     }
+}
+
+/// Whether a key press takes its logical key from the text it produced, which
+/// applies dead keys. Text injected as Unicode (on-screen keyboards, password
+/// managers, dictation) arrives as `VK_PACKET`, whose only meaning is that text.
+fn logical_key_follows_text(vkey: VIRTUAL_KEY, preliminary: &Key) -> bool {
+    vkey == VK_PACKET || matches!(preliminary, Key::Character(_))
 }
 
 /// Translate the live keyboard state into `KEY_EVENT_RECORD::dwControlKeyState`.
@@ -1436,4 +1445,46 @@ pub(crate) fn scancode_to_physicalkey(scancode: u32) -> PhysicalKey {
 
         _ => return PhysicalKey::Unidentified(NativeKeyCode::Windows(scancode as u16)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed_logical_key(vkey: VIRTUAL_KEY, text: &str) -> Key {
+        let preliminary = Key::Unidentified(NativeKey::Windows(vkey));
+        assert!(logical_key_follows_text(vkey, &preliminary));
+        PartialKeyEventInfo {
+            vkey,
+            scancode: 0,
+            control_key_state: 0,
+            key_state: ElementState::Pressed,
+            is_repeat: false,
+            physical_key: PhysicalKey::Unidentified(NativeKeyCode::Windows(0)),
+            location: KeyLocation::Standard,
+            logical_key: PartialLogicalKey::TextOr(preliminary),
+            key_without_modifiers: Key::Unidentified(NativeKey::Unidentified),
+            utf16parts: Vec::new(),
+            text: PartialText::System(text.encode_utf16().collect()),
+        }
+        .finalize()
+        .logical_key
+    }
+
+    #[test]
+    fn injected_unicode_text_names_the_key() {
+        assert_eq!(
+            pressed_logical_key(VK_PACKET, "p"),
+            Key::Character("p".into())
+        );
+        // A control character is not a typed letter.
+        assert_eq!(
+            pressed_logical_key(VK_PACKET, "\r"),
+            Key::Unidentified(NativeKey::Windows(VK_PACKET))
+        );
+        assert!(!logical_key_follows_text(
+            VK_RETURN,
+            &Key::Named(NamedKey::Enter)
+        ));
+    }
 }

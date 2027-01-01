@@ -33,19 +33,50 @@ impl Rect {
 struct Layout {
     card: Rect,
     cancel: Rect,
+    /// The middle button, of a question with three answers.
+    later: Option<Rect>,
     quit: Rect,
     compact: bool,
     tiny: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The buttons of the card, from left to right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConfirmQuitAction {
+    #[default]
     Cancel,
+    /// Only a question with three answers has this one.
+    Later,
     Quit,
 }
 
+/// What was said to the default terminal question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TerminalAnswer {
+    Set,
+    Later,
+    Never,
+}
+
+/// A file that macOS asked Automexia to run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RunFile {
+    pub path: std::path::PathBuf,
+    /// It still carries the mark of a download.
+    pub downloaded: bool,
+}
+
+impl RunFile {
+    pub(crate) fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
 /// A question other than closing, shown on the same card. `Cancel` is its first
-/// answer and `Quit` its second.
+/// answer and `Quit` its last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Question {
     /// Restore the previous workspace?
@@ -56,6 +87,24 @@ enum Question {
     Offer,
     /// Close something that is still running?
     Close,
+    /// Make Automexia the default terminal?
+    DefaultTerminal,
+    /// Run the file that was opened?
+    RunFile,
+}
+
+impl Question {
+    /// A question that a request to quit replaces.
+    fn gives_way(self) -> bool {
+        matches!(
+            self,
+            Self::Updates
+                | Self::Offer
+                | Self::Close
+                | Self::DefaultTerminal
+                | Self::RunFile
+        )
+    }
 }
 
 #[derive(Default)]
@@ -64,15 +113,17 @@ pub struct ConfirmQuit {
     hovered: Option<ConfirmQuitAction>,
     question: Option<Question>,
     loading: bool,
-    choice: Option<bool>,
-    /// Whether the second button of a question is selected.
-    selected_second: bool,
+    choice: Option<ConfirmQuitAction>,
+    /// The button of a question that Enter would press.
+    selected: ConfirmQuitAction,
     held: Option<rio_window::keyboard::Key>,
     notice: Option<(Cow<'static, str>, std::time::Instant)>,
     /// The release the offer names.
     offered: String,
     /// What a close would end, and the sentence that names it.
     closing: Option<(ClosingScope, String, &'static str)>,
+    /// The file the run question names.
+    file: Option<RunFile>,
 }
 
 impl ConfirmQuit {
@@ -84,7 +135,7 @@ impl ConfirmQuit {
         use automexia_ui_model::accessibility::{physical_bounds, Surface};
         let viewport =
             accesskit::Rect::new(0.0, 0.0, dimensions.0 as f64, dimensions.1 as f64);
-        let layout = Self::layout(dimensions);
+        let layout = self.layout_for(dimensions);
         let rect = |r: Rect| {
             physical_bounds([r.x, r.y, r.width, r.height], dimensions.2, viewport)
         };
@@ -97,20 +148,30 @@ impl ConfirmQuit {
         let mut explanation = Node::new(Role::Label);
         explanation.set_label(self.accessibility_summary());
         surface.push(1, explanation, self.loading);
-        for (id, label, bounds, focused) in [
-            (
-                2,
-                words.first.accessible,
-                layout.cancel,
-                self.question.is_some() && !self.selected_second,
-            ),
-            (
-                3,
-                words.second.accessible,
-                layout.quit,
-                self.question.is_none() || self.selected_second,
-            ),
-        ] {
+        let plain = self.question.is_none();
+        let later = words.middle.zip(layout.later).map(|(choice, bounds)| {
+            (4, choice.accessible, bounds, ConfirmQuitAction::Later)
+        });
+        let first = (
+            2,
+            words.first.accessible,
+            layout.cancel,
+            ConfirmQuitAction::Cancel,
+        );
+        let last = (
+            3,
+            words.second.accessible,
+            layout.quit,
+            ConfirmQuitAction::Quit,
+        );
+        for (id, label, bounds, action) in
+            std::iter::once(first).chain(later).chain([last])
+        {
+            let focused = if plain {
+                action == ConfirmQuitAction::Quit
+            } else {
+                action == self.selected
+            };
             let mut node = Node::new(Role::Button);
             node.set_label(label);
             if let Some(bounds) = rect(bounds) {
@@ -127,16 +188,34 @@ impl ConfirmQuit {
     pub(crate) fn accessibility_summary(&self) -> String {
         match self.question {
             Some(Question::Recovery) => format!("Restore previous session. {}. Tab chooses; Enter confirms; Escape starts clean.",
-                if self.loading { "Loading recovery" } else if self.selected_second { "Restore selected" } else { "Start clean selected" }),
+                if self.loading { "Loading recovery" } else if self.selects_last() { "Restore selected" } else { "Start clean selected" }),
             Some(Question::Updates) => format!("Check for updates automatically? Automexia can ask GitHub once a day for a newer release. Nothing is installed without your click. {}. Tab chooses; Enter confirms; Escape does not check.",
-                if self.selected_second { "Check daily selected" } else { "Do not check selected" }),
+                if self.selects_last() { "Check daily selected" } else { "Do not check selected" }),
             Some(Question::Offer) => format!("Automexia {} is available. Update now? Open windows keep running until restarted. {}. Tab chooses; Enter confirms; Escape waits.",
-                self.offered, if self.selected_second { "Update now selected" } else { "Later selected" }),
+                self.offered, if self.selects_last() { "Update now selected" } else { "Later selected" }),
             Some(Question::Close) => {
                 let words = self.words();
                 format!("{} {} {} {}. Tab chooses; Enter confirms; Escape cancels.",
                     words.title, words.body[0], words.body[1],
-                    if self.selected_second { "Close selected" } else { "Cancel selected" })
+                    if self.selects_last() { "Close selected" } else { "Cancel selected" })
+            }
+            Some(Question::DefaultTerminal) => {
+                let words = self.words();
+                let selected = match (self.selected, &words.middle) {
+                    (ConfirmQuitAction::Later, Some(middle)) => middle.accessible,
+                    (ConfirmQuitAction::Quit, _) => words.second.accessible,
+                    _ => words.first.accessible,
+                };
+                format!("{} {} {} {selected} selected. Tab chooses; Enter confirms; Escape asks later; typing closes this question.",
+                    words.title, words.body[0], words.body[1])
+            }
+            Some(Question::RunFile) => {
+                let words = self.words();
+                let folder = self.file.as_ref().and_then(|file| file.path.parent())
+                    .map(|folder| folder.display().to_string()).unwrap_or_default();
+                format!("{} {} in {folder}. {} {}. Tab chooses; Enter confirms; Escape cancels.",
+                    words.title, words.body[0], words.body[1],
+                    if self.selects_last() { "Run selected" } else { "Cancel selected" })
             }
             None => "Quit Automexia? This closes the terminal window. Escape cancels; Enter confirms.".into(),
         }
@@ -149,10 +228,7 @@ impl ConfirmQuit {
     /// Show or dismiss the closing confirmation. It takes the place of a
     /// question about updates or about closing a tab or pane.
     pub fn set_active(&mut self, active: bool) {
-        if matches!(
-            self.question,
-            Some(Question::Updates | Question::Offer | Question::Close)
-        ) {
+        if self.question.is_some_and(Question::gives_way) {
             self.question = None;
             self.hovered = None;
         }
@@ -204,6 +280,43 @@ impl ConfirmQuit {
     /// Whether to close, once that has been answered.
     pub(crate) fn take_close_answer(&mut self) -> Option<bool> {
         self.take_answer(Question::Close)
+            .map(|answer| answer == ConfirmQuitAction::Quit)
+    }
+    /// Ask whether to become the default terminal, with asking later selected.
+    pub(crate) fn show_default_terminal_question(&mut self) {
+        self.ask(Question::DefaultTerminal, false);
+    }
+    /// The answer to that question, once there is one.
+    pub(crate) fn take_default_terminal_answer(&mut self) -> Option<TerminalAnswer> {
+        Some(match self.take_answer(Question::DefaultTerminal)? {
+            ConfirmQuitAction::Cancel => TerminalAnswer::Never,
+            ConfirmQuitAction::Later => TerminalAnswer::Later,
+            ConfirmQuitAction::Quit => TerminalAnswer::Set,
+        })
+    }
+    /// Close the default terminal question without answering it. It does not
+    /// hold back what the person types or clicks. Says whether it was shown.
+    pub(crate) fn set_aside(&mut self) -> bool {
+        if !self.active || self.question != Some(Question::DefaultTerminal) {
+            return false;
+        }
+        self.active = false;
+        self.question = None;
+        self.hovered = None;
+        self.held = None;
+        true
+    }
+    /// Ask whether to run an opened file, with not running it selected.
+    pub(crate) fn show_run_question(&mut self, file: RunFile) {
+        self.file = Some(file);
+        self.notice = None;
+        self.ask(Question::RunFile, false);
+    }
+    /// The file to run, once running it was chosen.
+    pub(crate) fn take_run_answer(&mut self) -> Option<RunFile> {
+        let answer = self.take_answer(Question::RunFile)?;
+        let file = self.file.take();
+        file.filter(|_| answer == ConfirmQuitAction::Quit)
     }
     fn ask(&mut self, question: Question, loading: bool) {
         self.active = true;
@@ -211,14 +324,15 @@ impl ConfirmQuit {
         self.loading = loading;
         self.choice = None;
         self.held = None;
-        self.selected_second = question == Question::Updates;
-        self.hovered = if loading {
-            None
-        } else if self.selected_second {
-            Some(ConfirmQuitAction::Quit)
-        } else {
-            Some(ConfirmQuitAction::Cancel)
+        self.selected = match question {
+            Question::Updates => ConfirmQuitAction::Quit,
+            Question::DefaultTerminal => ConfirmQuitAction::Later,
+            _ => ConfirmQuitAction::Cancel,
         };
+        self.hovered = (!loading).then_some(self.selected);
+    }
+    fn selects_last(&self) -> bool {
+        self.selected == ConfirmQuitAction::Quit
     }
     pub(crate) fn is_recovery(&self) -> bool {
         self.active && self.question == Some(Question::Recovery)
@@ -231,22 +345,23 @@ impl ConfirmQuit {
     /// about updates or about a tab is not one: it gives way to the
     /// confirmation.
     pub(crate) fn is_confirming(&self) -> bool {
-        self.active
-            && !matches!(
-                self.question,
-                Some(Question::Updates | Question::Offer | Question::Close)
-            )
+        self.active && !self.question.is_some_and(Question::gives_way)
     }
     #[cfg(feature = "native-gui-test-hooks")]
     pub(crate) fn recovery_ready(&self) -> bool {
         self.is_recovery() && !self.loading
     }
-    /// Answer the question: `second` is the answer of the second button.
-    pub(crate) fn choose(&mut self, second: bool) {
+    /// Answer the question with one of its buttons.
+    pub(crate) fn choose(&mut self, action: ConfirmQuitAction) {
         if !self.is_question() || self.loading {
             return;
         }
-        self.choice = Some(second);
+        if action == ConfirmQuitAction::Later
+            && self.question != Some(Question::DefaultTerminal)
+        {
+            return;
+        }
+        self.choice = Some(action);
         // Recovery stays up while it works; a question about updates is done.
         if self.question == Some(Question::Recovery) {
             self.loading = true;
@@ -259,17 +374,21 @@ impl ConfirmQuit {
         if self.question != Some(Question::Recovery) {
             return None;
         }
-        self.choice.take()
+        self.choice
+            .take()
+            .map(|answer| answer == ConfirmQuitAction::Quit)
     }
     /// Whether to check for updates, once the question has been answered.
     pub(crate) fn take_update_answer(&mut self) -> Option<bool> {
         self.take_answer(Question::Updates)
+            .map(|answer| answer == ConfirmQuitAction::Quit)
     }
     /// Whether to install the offered release, once that has been answered.
     pub(crate) fn take_offer_answer(&mut self) -> Option<bool> {
         self.take_answer(Question::Offer)
+            .map(|answer| answer == ConfirmQuitAction::Quit)
     }
-    fn take_answer(&mut self, question: Question) -> Option<bool> {
+    fn take_answer(&mut self, question: Question) -> Option<ConfirmQuitAction> {
         if self.question != Some(question) {
             return None;
         }
@@ -318,22 +437,28 @@ impl ConfirmQuit {
             event::ElementState,
             keyboard::{Key, NamedKey},
         };
+        if self.is_question() && self.question == Some(Question::DefaultTerminal) {
+            return self.default_terminal_key(key, state, repeat);
+        }
         if state == ElementState::Released && self.held.as_ref() == Some(key) {
             self.held = None;
             if self.is_question() && !self.loading {
                 let (first, second) = match self.question {
                     Some(Question::Updates | Question::Close) => ("n", "y"),
                     Some(Question::Offer) => ("l", "u"),
+                    Some(Question::RunFile) => ("c", ""),
                     _ => ("s", "r"),
                 };
                 match key {
-                    Key::Named(NamedKey::Escape) => self.choose(false),
-                    Key::Named(NamedKey::Enter) => self.choose(self.selected_second),
+                    Key::Named(NamedKey::Escape) => {
+                        self.choose(ConfirmQuitAction::Cancel)
+                    }
+                    Key::Named(NamedKey::Enter) => self.choose(self.selected),
                     Key::Character(c) if c.eq_ignore_ascii_case(second) => {
-                        self.choose(true)
+                        self.choose(ConfirmQuitAction::Quit)
                     }
                     Key::Character(c) if c.eq_ignore_ascii_case(first) => {
-                        self.choose(false)
+                        self.choose(ConfirmQuitAction::Cancel)
                     }
                     _ => {}
                 }
@@ -348,17 +473,93 @@ impl ConfirmQuit {
                 Key::Named(
                     NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight,
                 ) => {
-                    self.selected_second = !self.selected_second;
-                    self.hovered = Some(if self.selected_second {
-                        ConfirmQuitAction::Quit
-                    } else {
+                    self.selected = if self.selects_last() {
                         ConfirmQuitAction::Cancel
-                    });
+                    } else {
+                        ConfirmQuitAction::Quit
+                    };
+                    self.hovered = Some(self.selected);
                 }
                 _ => self.held = Some(key.clone()),
             }
         }
         true
+    }
+
+    /// The default terminal question takes only the keys that work its buttons.
+    /// Any other key closes it and goes where it was typed.
+    fn default_terminal_key(
+        &mut self,
+        key: &rio_window::keyboard::Key,
+        state: rio_window::event::ElementState,
+        repeat: bool,
+    ) -> bool {
+        use rio_window::{
+            event::ElementState,
+            keyboard::{Key, NamedKey},
+        };
+        const ORDER_OF_BUTTONS: [ConfirmQuitAction; 3] = [
+            ConfirmQuitAction::Cancel,
+            ConfirmQuitAction::Later,
+            ConfirmQuitAction::Quit,
+        ];
+        let step = match key {
+            Key::Named(NamedKey::Tab | NamedKey::ArrowRight) => Some(1),
+            Key::Named(NamedKey::ArrowLeft) => Some(2),
+            _ => None,
+        };
+        let presses = matches!(
+            key,
+            Key::Named(NamedKey::Enter | NamedKey::Space | NamedKey::Escape)
+        ) || matches!(key, Key::Character(c) if c.as_str() == " ");
+        let modifier = matches!(
+            key,
+            Key::Named(
+                NamedKey::Shift
+                    | NamedKey::Control
+                    | NamedKey::Alt
+                    | NamedKey::AltGraph
+                    | NamedKey::Super
+                    | NamedKey::Meta
+                    | NamedKey::Hyper
+                    | NamedKey::CapsLock
+                    | NamedKey::NumLock
+            )
+        );
+        match state {
+            ElementState::Released if self.held.as_ref() == Some(key) => {
+                self.held = None;
+                self.choose(match key {
+                    Key::Named(NamedKey::Escape) => ConfirmQuitAction::Later,
+                    _ => self.selected,
+                });
+                true
+            }
+            // The release of a key that was pressed before the question showed.
+            ElementState::Released => presses || step.is_some(),
+            ElementState::Pressed => {
+                if let Some(step) = step {
+                    let at = ORDER_OF_BUTTONS
+                        .iter()
+                        .position(|button| *button == self.selected)
+                        .unwrap_or(0);
+                    self.selected = ORDER_OF_BUTTONS[(at + step) % 3];
+                    self.hovered = Some(self.selected);
+                    true
+                } else if presses {
+                    if !repeat {
+                        self.held = Some(key.clone());
+                    }
+                    true
+                } else if modifier {
+                    // Neither typing nor an answer.
+                    false
+                } else {
+                    self.set_aside();
+                    false
+                }
+            }
+        }
     }
 
     fn words(&self) -> Words {
@@ -371,6 +572,7 @@ impl ConfirmQuit {
                     "This action cannot be undone.".into(),
                 ],
                 first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
+                middle: None,
                 second: Choice::new("Quit", "Close", "Y", "Y"),
             },
             Some(Question::Recovery) => Words {
@@ -385,6 +587,7 @@ impl ConfirmQuit {
                     "Commands and SSH connections will not resume.".into(),
                 ],
                 first: Choice::new("Start clean", "Start clean", "S", "Esc / S"),
+                middle: None,
                 second: Choice::new("Restore", "Restore", "R", "R"),
             },
             Some(Question::Updates) => Words {
@@ -395,6 +598,7 @@ impl ConfirmQuit {
                     "Nothing is installed without your click.".into(),
                 ],
                 first: Choice::new("Do not check", "Don't check", "N", "Esc / N"),
+                middle: None,
                 second: Choice::new("Check daily", "Check daily", "Y", "Y"),
             },
             Some(Question::Offer) => {
@@ -407,6 +611,7 @@ impl ConfirmQuit {
                         "The download is verified before installing.".into(),
                     ],
                     first: Choice::new("Later", "Later", "L", "Esc / L"),
+                    middle: None,
                     second: Choice::new("Update now", "Update now", "U", "U"),
                 }
             }
@@ -427,13 +632,43 @@ impl ConfirmQuit {
                     title: title.into(),
                     body: [running.into(), outcome.into()],
                     first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
+                    middle: None,
                     second: Choice::new("Close", "Close", "Y", "Y"),
                 }
             }
+            Some(Question::DefaultTerminal) => default_terminal_words(),
+            Some(Question::RunFile) => self.run_file_words(),
         }
     }
 
-    fn layout(dimensions: (f32, f32, f32)) -> Layout {
+    fn run_file_words(&self) -> Words {
+        let (name, downloaded) = self
+            .file
+            .as_ref()
+            .map(|file| (file.name(), file.downloaded))
+            .unwrap_or_default();
+        Words {
+            accessible_title: "Run this file?".into(),
+            title: "Run this file?".into(),
+            body: [
+                name.into(),
+                if downloaded {
+                    "It was downloaded. Run only files you trust.".into()
+                } else {
+                    "Only run files that you trust.".into()
+                },
+            ],
+            first: Choice::new("Cancel", "Cancel", "No", "Esc"),
+            middle: None,
+            second: Choice::new("Run", "Run", "Run", ""),
+        }
+    }
+
+    fn layout_for(&self, dimensions: (f32, f32, f32)) -> Layout {
+        Self::layout(dimensions, self.question == Some(Question::DefaultTerminal))
+    }
+
+    fn layout(dimensions: (f32, f32, f32), three: bool) -> Layout {
         let viewport = Viewport::from_physical(dimensions.0, dimensions.1, dimensions.2);
         let win_w = viewport.width.max(1.0);
         let win_h = viewport.height.max(1.0);
@@ -474,7 +709,9 @@ impl ConfirmQuit {
             38.0
         })
         .min((height - inner * 2.0).max(1.0));
-        let button_width = ((width - inner * 2.0 - gap) * 0.5).max(1.0);
+        let buttons = if three { 3.0 } else { 2.0 };
+        let button_width =
+            ((width - inner * 2.0 - gap * (buttons - 1.0)) / buttons).max(1.0);
         let button_y = if tiny {
             card.y + ((height - button_height) * 0.5).max(0.0)
         } else {
@@ -486,13 +723,16 @@ impl ConfirmQuit {
             width: button_width,
             height: button_height,
         };
-        let quit = Rect {
-            x: cancel.x + button_width + gap,
-            ..cancel
+        let next = |rect: Rect| Rect {
+            x: rect.x + button_width + gap,
+            ..rect
         };
+        let later = three.then(|| next(cancel));
+        let quit = next(later.unwrap_or(cancel));
         Layout {
             card,
             cancel,
+            later,
             quit,
             compact,
             tiny,
@@ -508,14 +748,29 @@ impl ConfirmQuit {
         if !self.active || self.loading {
             return None;
         }
-        let layout = Self::layout(dimensions);
+        let layout = self.layout_for(dimensions);
         if layout.cancel.contains(mouse_x, mouse_y) {
             Some(ConfirmQuitAction::Cancel)
+        } else if layout
+            .later
+            .is_some_and(|later| later.contains(mouse_x, mouse_y))
+        {
+            Some(ConfirmQuitAction::Later)
         } else if layout.quit.contains(mouse_x, mouse_y) {
             Some(ConfirmQuitAction::Quit)
         } else {
             None
         }
+    }
+
+    /// Whether a point is on the card rather than around it.
+    pub(crate) fn covers(
+        &self,
+        mouse_x: f32,
+        mouse_y: f32,
+        dimensions: (f32, f32, f32),
+    ) -> bool {
+        self.active && self.layout_for(dimensions).card.contains(mouse_x, mouse_y)
     }
 
     pub fn hover(
@@ -577,7 +832,7 @@ impl ConfirmQuit {
             }
             return;
         }
-        let layout = Self::layout(dimensions);
+        let layout = self.layout_for(dimensions);
         let card = layout.card;
         sugarloaf.replace_modal_layer();
 
@@ -645,9 +900,9 @@ impl ConfirmQuit {
         let title_y = card.y + if layout.compact { 17.0 } else { 31.0 };
         let words = self.words();
         if !layout.tiny {
-            sugarloaf
-                .text_mut()
-                .draw(text_x, title_y, &words.title, &title);
+            let room = (card.x + card.width - 12.0 - text_x).max(0.0);
+            let heading = elide_end(sugarloaf, &words.title, room, &title);
+            sugarloaf.text_mut().draw(text_x, title_y, &heading, &title);
         }
         if !layout.compact {
             let room = (card.x + card.width - 12.0 - text_x).max(0.0);
@@ -664,28 +919,25 @@ impl ConfirmQuit {
             sugarloaf.end_modal_layer();
             return;
         }
-        for (action, rect, choice, outline) in [
-            (
-                ConfirmQuitAction::Cancel,
-                layout.cancel,
-                words.first,
-                theme.accent,
-            ),
-            (
-                ConfirmQuitAction::Quit,
-                layout.quit,
-                words.second,
-                // Only closing throws work away.
-                if self
-                    .question
-                    .is_some_and(|question| question != Question::Close)
-                {
-                    theme.accent
-                } else {
-                    theme.danger
-                },
-            ),
-        ] {
+        // Closing throws work away, and an opened file runs a program.
+        let caution = match self.question {
+            None | Some(Question::Close | Question::RunFile) => theme.danger,
+            Some(_) => theme.accent,
+        };
+        let later = words
+            .middle
+            .zip(layout.later)
+            .map(|(choice, rect)| (ConfirmQuitAction::Later, rect, choice, theme.accent));
+        for (action, rect, choice, outline) in [(
+            ConfirmQuitAction::Cancel,
+            layout.cancel,
+            words.first,
+            theme.accent,
+        )]
+        .into_iter()
+        .chain(later)
+        .chain([(ConfirmQuitAction::Quit, layout.quit, words.second, caution)])
+        {
             button(
                 sugarloaf,
                 rect,
@@ -739,7 +991,22 @@ struct Words {
     title: Cow<'static, str>,
     body: [Cow<'static, str>; 2],
     first: Choice,
+    middle: Option<Choice>,
     second: Choice,
+}
+
+fn default_terminal_words() -> Words {
+    Words {
+        accessible_title: "Make Automexia your default terminal?".into(),
+        title: "Make Automexia your default terminal?".into(),
+        body: [
+            "Your computer will use it to open terminals.".into(),
+            "You can change this back at any time.".into(),
+        ],
+        first: Choice::new("No thanks", "No thanks", "No", ""),
+        middle: Some(Choice::new("Ask later", "Ask later", "Later", "Esc")),
+        second: Choice::new("Set as default", "Set as default", "Yes", ""),
+    }
 }
 
 fn rounded(
@@ -816,11 +1083,11 @@ mod tests {
     fn recovery_completion_restores_normal_quit_buttons() {
         let mut dialog = ConfirmQuit::default();
         dialog.show_recovery(false);
-        dialog.choose(true);
+        dialog.choose(ConfirmQuitAction::Quit);
         dialog.finish_recovery();
         dialog.set_active(true);
         let dimensions = (1280.0, 720.0, 1.0);
-        let layout = ConfirmQuit::layout(dimensions);
+        let layout = ConfirmQuit::layout(dimensions, false);
         assert_eq!(
             dialog.hit_test(layout.quit.x + 1.0, layout.quit.y + 1.0, dimensions),
             Some(ConfirmQuitAction::Quit)
@@ -1007,7 +1274,7 @@ mod tests {
         dialog.set_active(true);
         assert!(dialog.is_active() && dialog.is_confirming());
         assert!(!dialog.is_question());
-        dialog.choose(true);
+        dialog.choose(ConfirmQuitAction::Quit);
         assert_eq!(dialog.take_update_answer(), None);
         // A key held while the question was up does not answer the closing one.
         assert!(!dialog.question_key_event(
@@ -1026,13 +1293,18 @@ mod tests {
             (7680.0, 4320.0, 2.0),
         ] {
             let viewport = Viewport::from_physical(d.0, d.1, d.2);
-            let l = ConfirmQuit::layout(d);
-            assert!(l.card.x >= 0.0 && l.card.y >= 0.0);
-            assert!(l.card.x + l.card.width <= viewport.width + f32::EPSILON);
-            assert!(l.card.y + l.card.height <= viewport.height + f32::EPSILON);
-            assert!(l.cancel.x + l.cancel.width <= l.quit.x);
-            assert!(l.quit.x + l.quit.width <= l.card.x + l.card.width);
-            assert!(l.quit.y + l.quit.height <= l.card.y + l.card.height);
+            for three in [false, true] {
+                let l = ConfirmQuit::layout(d, three);
+                assert!(l.card.x >= 0.0 && l.card.y >= 0.0);
+                assert!(l.card.x + l.card.width <= viewport.width + f32::EPSILON);
+                assert!(l.card.y + l.card.height <= viewport.height + f32::EPSILON);
+                let left = l.later.unwrap_or(l.cancel);
+                assert_eq!(l.later.is_some(), three);
+                assert!(l.cancel.x + l.cancel.width <= left.x + left.width);
+                assert!(left.x + left.width <= l.quit.x);
+                assert!(l.quit.x + l.quit.width <= l.card.x + l.card.width + 0.5);
+                assert!(l.quit.y + l.quit.height <= l.card.y + l.card.height);
+            }
         }
     }
 
@@ -1040,14 +1312,19 @@ mod tests {
     fn every_fixed_body_line_fits_a_full_width_card() {
         // The room `render` gives a body line, in 13 px characters of a wide
         // fallback monospace font.
-        let card = ConfirmQuit::layout((1280.0, 720.0, 1.0)).card;
+        let card = ConfirmQuit::layout((1280.0, 720.0, 1.0), false).card;
         let widest = ((card.width - 36.0) / (13.0 * 0.65)) as usize;
-        let mut dialogs: [ConfirmQuit; 5] = Default::default();
-        let [_, recovery, updates, offer, close] = &mut dialogs;
+        let mut dialogs: [ConfirmQuit; 7] = Default::default();
+        let [_, recovery, updates, offer, close, default_terminal, run] = &mut dialogs;
         recovery.show_recovery(false);
         updates.show_update_question();
         offer.show_update_offer("0.0.7-alpha".to_owned());
         close.show_close_question(ClosingScope::WindowTab, &[Work::Command], true);
+        default_terminal.show_default_terminal_question();
+        run.show_run_question(RunFile {
+            path: "/tmp/install.command".into(),
+            downloaded: true,
+        });
         for line in dialogs.iter().flat_map(|dialog| dialog.words().body) {
             assert!(line.chars().count() <= widest, "cut off: {line}");
         }
@@ -1059,7 +1336,7 @@ mod tests {
         let mut dialog = ConfirmQuit::default();
         assert_eq!(dialog.hit_test(0.0, 0.0, d), None);
         dialog.set_active(true);
-        let l = ConfirmQuit::layout(d);
+        let l = ConfirmQuit::layout(d, false);
         assert_eq!(
             dialog.hit_test(l.cancel.x + 1.0, l.cancel.y + 1.0, d),
             Some(ConfirmQuitAction::Cancel)
@@ -1076,13 +1353,157 @@ mod tests {
         let dimensions = (1_280.0, 720.0, 1.0);
         let mut dialog = ConfirmQuit::default();
         dialog.set_active(true);
-        let layout = ConfirmQuit::layout(dimensions);
+        let layout = ConfirmQuit::layout(dimensions, false);
         assert!(dialog.hover(layout.cancel.x + 1.0, layout.cancel.y + 1.0, dimensions));
         assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
         assert!(dialog.hover(layout.quit.x + 1.0, layout.quit.y + 1.0, dimensions));
         assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Quit));
         dialog.set_active(false);
         assert_eq!(dialog.hovered_action(), None);
+    }
+
+    fn tap(dialog: &mut ConfirmQuit, key: &Key) -> (bool, bool) {
+        (
+            dialog.question_key_event(key, ElementState::Pressed, false),
+            dialog.question_key_event(key, ElementState::Released, false),
+        )
+    }
+
+    #[test]
+    fn the_default_terminal_question_takes_each_answer() {
+        let enter = Key::Named(NamedKey::Enter);
+        let right = Key::Named(NamedKey::ArrowRight);
+        let left = Key::Named(NamedKey::ArrowLeft);
+        let tab = Key::Named(NamedKey::Tab);
+        for (keys, expected) in [
+            (vec![enter.clone()], TerminalAnswer::Later),
+            (vec![Key::Named(NamedKey::Escape)], TerminalAnswer::Later),
+            (vec![Key::Named(NamedKey::Space)], TerminalAnswer::Later),
+            (vec![right.clone(), enter.clone()], TerminalAnswer::Set),
+            (vec![tab.clone(), enter.clone()], TerminalAnswer::Set),
+            (vec![left.clone(), enter.clone()], TerminalAnswer::Never),
+            (
+                vec![tab.clone(), tab.clone(), enter.clone()],
+                TerminalAnswer::Never,
+            ),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_default_terminal_question();
+            assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Later));
+            assert!(dialog.is_question() && !dialog.is_confirming());
+            for key in &keys {
+                assert!(tap(&mut dialog, key).0, "{keys:?}");
+            }
+            assert!(!dialog.is_active(), "{keys:?}");
+            assert_eq!(
+                dialog.take_default_terminal_answer(),
+                Some(expected),
+                "{keys:?}"
+            );
+            assert_eq!(dialog.take_default_terminal_answer(), None);
+        }
+    }
+
+    #[test]
+    fn typing_goes_to_the_terminal_and_closes_the_default_terminal_question() {
+        for key in [
+            Key::Character("y".into()),
+            Key::Character("n".into()),
+            Key::Named(NamedKey::Backspace),
+            Key::Named(NamedKey::ArrowUp),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_default_terminal_question();
+            assert_eq!(tap(&mut dialog, &key), (false, false), "{key:?}");
+            assert!(!dialog.is_active());
+            assert_eq!(dialog.take_default_terminal_answer(), None);
+        }
+        // A held key that repeats is typing too.
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        let key = Key::Character("j".into());
+        assert!(!dialog.question_key_event(&key, ElementState::Pressed, true));
+        assert!(!dialog.is_active());
+        // Holding a modifier is not typing yet.
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        let control = Key::Named(NamedKey::Control);
+        assert_eq!(tap(&mut dialog, &control), (false, false));
+        assert!(dialog.is_active());
+    }
+
+    #[test]
+    fn an_enter_held_from_before_answers_nothing() {
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        let enter = Key::Named(NamedKey::Enter);
+        dialog.question_key_event(&enter, ElementState::Pressed, true);
+        dialog.question_key_event(&enter, ElementState::Released, false);
+        assert!(dialog.is_active());
+        assert_eq!(dialog.take_default_terminal_answer(), None);
+    }
+
+    #[test]
+    fn the_default_terminal_question_has_three_buttons_for_the_pointer() {
+        let d = (1280.0, 720.0, 1.0);
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        let l = ConfirmQuit::layout(d, true);
+        let later = l.later.unwrap();
+        for (rect, action) in [
+            (l.cancel, ConfirmQuitAction::Cancel),
+            (later, ConfirmQuitAction::Later),
+            (l.quit, ConfirmQuitAction::Quit),
+        ] {
+            assert_eq!(dialog.hit_test(rect.x + 1.0, rect.y + 1.0, d), Some(action));
+            assert!(dialog.covers(rect.x + 1.0, rect.y + 1.0, d));
+        }
+        assert!(!dialog.covers(1.0, 1.0, d));
+        dialog.choose(ConfirmQuitAction::Later);
+        assert_eq!(
+            dialog.take_default_terminal_answer(),
+            Some(TerminalAnswer::Later)
+        );
+        // A question with two answers has no middle one.
+        dialog.show_update_question();
+        dialog.choose(ConfirmQuitAction::Later);
+        assert!(dialog.is_question());
+    }
+
+    #[test]
+    fn a_file_runs_only_when_run_is_chosen() {
+        let file = RunFile {
+            path: "/tmp/dir/install.command".into(),
+            downloaded: false,
+        };
+        let run = Key::Named(NamedKey::Tab);
+        let enter = Key::Named(NamedKey::Enter);
+        for (keys, expected) in [
+            (vec![enter.clone()], None),
+            (vec![Key::Named(NamedKey::Escape)], None),
+            // No letter runs it, so that typing cannot.
+            (vec![Key::Character("r".into()), enter.clone()], None),
+            (vec![run.clone(), enter.clone()], Some(file.clone())),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_run_question(file.clone());
+            assert!(dialog.accessibility_summary().contains("install.command"));
+            assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
+            for key in &keys {
+                tap(&mut dialog, key);
+            }
+            assert_eq!(dialog.take_run_answer(), expected, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn closing_takes_the_place_of_the_default_terminal_question() {
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        dialog.set_active(true);
+        assert!(dialog.is_confirming() && !dialog.is_question());
+        assert_eq!(dialog.take_default_terminal_answer(), None);
+        assert!(!dialog.set_aside());
     }
 
     #[test]

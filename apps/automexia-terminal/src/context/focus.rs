@@ -44,7 +44,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .find_map(|grid| grid.get_by_route_id(route_id));
         if let Some(context) = context {
             if context.terminal.lock().mode().contains(Mode::FOCUS_IN_OUT) {
-                context.messenger.send_write(report);
+                context.messenger.send_reply(report);
             }
         }
     }
@@ -90,7 +90,7 @@ mod tests {
     fn received(input: &Input) -> Vec<u8> {
         let mut bytes = Vec::new();
         while let Ok(message) = input.try_recv() {
-            if let Msg::Input(chunk) = message {
+            if let Msg::Reply(chunk) = message {
                 bytes.extend_from_slice(&chunk);
             }
         }

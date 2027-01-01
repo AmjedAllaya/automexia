@@ -313,7 +313,8 @@ Destructive and privileged workflows require a second Run confirmation.
 The first step needs an empty integrated prompt. After each command, Automexia
 waits for the matching command's successful exit status and the next empty
 prompt. A failed command, missing status, timeout, terminal reset, unexpected
-shell change, keyboard input or pasted input pauses further steps. No command
+shell change, keyboard input or pasted input pauses further steps. The
+terminal's own replies to a program are not input. No command
 is retried automatically. Stock CMD does not supply the verified command
 identity/status required by automatic workflows; use ordinary insert-only
 Quick Actions there. Missing or disabled integration also prevents automatic

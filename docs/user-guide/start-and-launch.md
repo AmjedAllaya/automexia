@@ -209,25 +209,37 @@ windows keep doing that ([ADR 0132](../adr/0132-administrator-windows.md)).
 To give it a key, bind the `OpenAsAdministrator` action
 ([custom bindings](../KEYBOARD.md#custom-bindings)).
 
-## 10. Make Automexia the default terminal on Windows
+## 10. Make Automexia your default terminal
 
-When Automexia is the default terminal, console programs that you start outside
-it, such as a script you double-click or a shortcut to PowerShell, open in an
-Automexia window instead of the Windows console window.
+Your default terminal is the one your computer opens when something needs a
+terminal. Automexia asks whether it should be that terminal. Choose:
 
-Open the command palette (`Ctrl+Shift+P`) and choose **Set as Default Terminal**,
-or run:
+- **Set as default** to do it now.
+- **Ask later** to be asked again in a week.
+- **No thanks** to not be asked again.
+
+Typing or clicking outside the question closes it, and it may come back on
+another day.
+
+You can change your mind at any time. In **Settings**, choose **Set as default
+terminal** or **Restore previous default terminal**. The command palette has
+**Set as Default Terminal** and **Restore Previous Default Terminal**, and so
+does the command line:
 
 ```text
 automexia default-terminal enable
 automexia default-terminal status
+automexia default-terminal disable
 ```
 
-To undo it, choose **Restore Previous Default Terminal** or run
-`automexia default-terminal disable`. The terminal you used before comes back.
-Do this before removing Automexia.
+Only your own settings change, never another account's. Restoring brings back the
+terminal you used before. If you have chosen a different one since, it stays.
 
-What you need and what to expect:
+### On Windows
+
+Console programs that you start outside Automexia, such as a script you
+double-click or a shortcut to PowerShell, open in an Automexia window instead of
+the Windows console window.
 
 - Windows 11, or Windows 10 22H2 with its May 2023 update or later.
 - Windows Terminal 1.22 or later must be installed, because Windows passes
@@ -242,6 +254,35 @@ What you need and what to expect:
 - A window opened this way neither restores nor saves your session, does not
   check for updates and does not register your system-wide hotkey. Its new tabs
   start in your home folder ([ADR 0133](../adr/0133-default-terminal.md)).
+- Restore the previous terminal before removing Automexia.
+
+### On Linux and BSD
+
+Your desktop's shortcut for a terminal, and apps that ask the desktop for one,
+open Automexia.
+
+- Works with GNOME (including Ubuntu), Cinnamon, MATE, KDE Plasma and Xfce, and
+  with any desktop that uses `xdg-terminal-exec`. Other window managers, such as
+  i3 or Sway without it, keep the terminal in their own settings.
+- Automexia must be installed by a package or the install script. It is not
+  offered inside a Flatpak or to the root account.
+- Your desktop is pointed at a small script,
+  `~/.local/share/automexia/default-terminal`. It starts Automexia, or your
+  earlier terminal if Automexia has been removed.
+
+### On macOS
+
+Double-clicked `.command` and `.tool` scripts and Unix programs open in
+Automexia.
+
+- Put Automexia in your Applications folder first.
+- Automexia shows the file's name and asks before it runs it, and says when the
+  file was downloaded.
+- Apps that open Terminal by name still open Terminal.
+- If you remove Automexia, macOS goes back to Terminal on its own.
+
+Automexia keeps your answer and your earlier choice in the `default-terminal`
+folder of its configuration folder ([ADR 0134](../adr/0134-offer-default-terminal.md)).
 
 ## 11. What to learn next
 
