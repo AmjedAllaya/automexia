@@ -73,7 +73,7 @@ fn enabling_registers_the_class_and_makes_the_choice() {
     assert_eq!(state(&memory, PROGRAM).unwrap(), State::Active);
     assert_eq!(
         run(&mut memory, Action::Status),
-        "Automexia is the default terminal."
+        "Automexia is your default terminal."
     );
 }
 
