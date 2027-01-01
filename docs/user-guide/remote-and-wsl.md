@@ -52,6 +52,10 @@ the first character the session prints, and stops counting after two minutes.
 It appears for WSL profiles and for `wsl` entered at an integrated Windows
 PowerShell or CMD prompt.
 
+If the distro cannot start, for example because the drive that holds it is not
+connected, the pane stays open with WSL's own error message. See
+[when a program fails to start](workspace.md#when-a-program-fails-to-start).
+
 Enter `wsl` or `wsl.exe` at an integrated Windows PowerShell or CMD prompt to
 check the prerequisites of the distro it opens. With one registered distro,
 that is the distro. With several, such as when Docker Desktop adds its own

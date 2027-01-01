@@ -84,7 +84,7 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
             .get_by_route_id(target.route_id)
             .filter(|context| target.matches(context))
             .ok_or(PasteError::StaleTarget)?;
-        if context.shutdown_requested.load(Ordering::Acquire) {
+        if context.shutdown_requested.load(Ordering::Acquire) || context.held {
             return Err(PasteError::Closed);
         }
         if paste.text().is_empty() {
@@ -103,6 +103,7 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
             .channel
             .send(Msg::Paste(paste))
             .map_err(|_| PasteError::Closed)?;
+        context.received_input = true;
         // Keep selection and scroll mutation under the same lock as publication.
         // Mode-dependent encoding occurs only in the receiving PTY worker.
         terminal.scroll_display(Scroll::Bottom);

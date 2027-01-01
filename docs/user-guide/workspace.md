@@ -36,6 +36,10 @@ source dismisses confirmed closing windows before waiting for shell cleanup.
 Cancellation keeps the window and its sessions open. Other windows remain
 usable when only one is closed.
 
+Closing the last window, or quitting, first asks **Close Automexia?** and says
+that all sessions in the window will be closed. Press `Y` to close, or `N` or
+`Escape` to keep it. Set `confirm-before-quit = false` to skip the question.
+
 Shells and their owned child processes are still cleaned up after dismissal;
 the process may remain briefly while that finishes. Save work before confirming
 close. This correction is in current source, not the earlier 0.4.0 download.
@@ -170,6 +174,19 @@ The standard close-session action is scope-aware:
 It closes the selected local tab, split, or window-level tab, depending on focus
 and layout. Quit closes the whole application. Use a pane's or tab's visible
 close control or the command palette if the scope is unclear.
+
+### When a program fails to start
+
+A pane normally closes when its program ends. If the program fails before you
+have typed or pasted anything into the pane, the pane stays open instead, so
+that you can read why: a shell or profile with a wrong path or option, a WSL
+distribution that cannot start, or a command given with `-e` that fails. Below
+the program's own message it says how the program ended, for example
+`[The program ended with exit code 1. Press Enter to close this pane.]`.
+**Enter** closes it, and so do the usual close controls.
+
+A program that ends with exit code 0, or ends after you have typed into it,
+closes its pane as before.
 
 ### Closing something that is still running
 
