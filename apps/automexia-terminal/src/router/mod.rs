@@ -1069,18 +1069,14 @@ impl<'a> RouteWindow<'a> {
     /// Windows keeps asking a minimized window to paint, so the application has
     /// to decline; restoring the window resizes it, which draws whatever is
     /// still marked as changed. The first frame is always drawn, because the
-    /// window stays cloaked until then. Elsewhere this is `false`: macOS and
-    /// X11 send no frames to a minimized window, and Wayland does not say that
-    /// a window is minimized.
+    /// window stays cloaked until then. Elsewhere this is `false` without
+    /// asking the window: macOS and X11 send no frames to a minimized window,
+    /// X11 answers the question only with a round trip to the server, and
+    /// Wayland does not say that a window is minimized.
     pub fn is_out_of_sight(&self) -> bool {
-        #[cfg(target_os = "windows")]
-        {
-            self.initial_frame_rendered && self.winit_window.is_minimized() == Some(true)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            false
-        }
+        cfg!(target_os = "windows")
+            && self.initial_frame_rendered
+            && self.winit_window.is_minimized() == Some(true)
     }
 
     /// Whether new output should wait for a later frame: the window is
