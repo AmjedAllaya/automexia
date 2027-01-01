@@ -1,8 +1,9 @@
 use automexia_command_productivity::actions::{
-    build_trusted_task_bridge, preview_native_alias_import, trusted_workspace_layer,
-    ActionProvenance, ActionScope, ActionTemplate, ArgumentToken,
-    NativeAliasRejectionCode, NativeAliasSource, RiskClass, ShellKind, TaskBridgeRequest,
-    TaskRunner, WorkingDirectoryPolicy, WorkspaceTrustError, WorkspaceTrustReceipt,
+    build_trusted_task_bridge, looks_like_secret, preview_native_alias_import,
+    trusted_workspace_layer, ActionProvenance, ActionScope, ActionTemplate,
+    ArgumentToken, NativeAliasRejectionCode, NativeAliasSource, RiskClass, ShellKind,
+    TaskBridgeRequest, TaskRunner, WorkingDirectoryPolicy, WorkspaceTrustError,
+    WorkspaceTrustReceipt,
 };
 
 fn imported_action(
@@ -162,6 +163,37 @@ fn powershell_fish_cmd_and_git_use_their_native_inventory_contracts() {
         git.entries[2].rejection,
         Some(NativeAliasRejectionCode::UnsafeShellConstruct)
     );
+}
+
+#[test]
+fn a_password_in_an_address_is_seen_but_an_ordinary_address_is_not() {
+    for secret in [
+        "psql postgres://app:hunter2@db.example/shop",
+        "git clone https://user:TOKEN@git.example/repo.git",
+        "curl -H 'Authorization: Bearer abc' https://api.example",
+    ] {
+        assert!(looks_like_secret(secret), "{secret}");
+    }
+    for plain in [
+        "git clone ssh://git@git.example/repo.git",
+        "curl http://localhost:8080/path@v2",
+        "curl https://api.example/?at=10:30@noon",
+        "ssh user@db.example",
+        "git status --short",
+        "",
+    ] {
+        assert!(!looks_like_secret(plain), "{plain}");
+    }
+    let import = preview_native_alias_import(
+        NativeAliasSource::Bash,
+        b"alias shop='psql postgres://app:hunter2@db.example/shop'\n",
+    )
+    .unwrap();
+    assert_eq!(
+        import.entries[0].rejection,
+        Some(NativeAliasRejectionCode::PossibleSecret)
+    );
+    assert!(!format!("{import:?}").contains("hunter2"));
 }
 
 #[test]

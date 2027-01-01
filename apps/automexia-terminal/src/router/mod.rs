@@ -107,6 +107,13 @@ fn palette_enter_key_intent(repeat: bool, enter_held: &mut bool) -> bool {
     }
 }
 
+/// Whether the text that comes with a key belongs in the palette's field. With
+/// Ctrl or Cmd held the key is a command, known here or not. AltGr arrives as
+/// Ctrl+Alt on some systems, and that does type.
+fn palette_key_types_text(modifiers: rio_window::keyboard::ModifiersState) -> bool {
+    !modifiers.super_key() && (!modifiers.control_key() || modifiers.alt_key())
+}
+
 fn retained_enter_window_event(
     event: &rio_window::event::WindowEvent,
     enter_held: &mut bool,
@@ -378,6 +385,7 @@ impl Route<'_> {
                     &key_event.logical_key,
                     self.window.screen.modifiers.state(),
                     key_event.repeat,
+                    clipboard,
                 ) {
                     self.request_overlay_redraw();
                     return RouteKeyIntent::Consumed;
@@ -499,7 +507,7 @@ impl Route<'_> {
                             key_event.repeat,
                             &mut self.overlay_enter_held,
                         ) {
-                            self.window.screen.activate_palette_selection(clipboard);
+                            self.window.screen.choose_palette_row(clipboard);
                             self.request_overlay_redraw();
                         }
                     }
@@ -537,6 +545,9 @@ impl Route<'_> {
                             // Filter out control characters
                             let text_str = text.as_str();
                             if !text_str.is_empty()
+                                && palette_key_types_text(
+                                    self.window.screen.modifiers.state(),
+                                )
                                 && text_str.chars().all(|c| !c.is_control())
                             {
                                 let current_query = self
@@ -1576,6 +1587,27 @@ mod welcome_input_tests {
             welcome_key_intent(true, &enter, ElementState::Pressed, true, &mut held),
             RouteKeyIntent::Consumed
         );
+    }
+
+    #[test]
+    fn a_key_held_with_ctrl_or_cmd_is_never_typed_into_the_palette() {
+        use rio_window::keyboard::ModifiersState as Mods;
+        for (modifiers, types) in [
+            (Mods::empty(), true),
+            (Mods::SHIFT, true),
+            (Mods::ALT, true),
+            (Mods::CONTROL | Mods::ALT, true),
+            (Mods::CONTROL, false),
+            (Mods::CONTROL | Mods::SHIFT, false),
+            (Mods::SUPER, false),
+            (Mods::SUPER | Mods::ALT, false),
+        ] {
+            assert_eq!(
+                super::palette_key_types_text(modifiers),
+                types,
+                "{modifiers:?}"
+            );
+        }
     }
 
     #[test]

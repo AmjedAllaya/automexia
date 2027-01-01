@@ -123,6 +123,7 @@ ModifiersState(SHIFT | CONTROL) Keycode { key: Character("g"), location: Standar
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("r"), location: Standard } -> OpenReviews [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("y"), location: Standard } -> ReviewApproval [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("o"), location: Standard } -> OpenActionCenter [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+ModifiersState(SHIFT | CONTROL) Keycode { key: Character("e"), location: Standard } -> SaveLastCommand [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("m"), location: Standard } -> OpenExtensionMarketplace [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("l"), location: Standard } -> OpenFontBrowser [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(CONTROL | ALT) Keycode { key: Character("i"), location: Standard } -> PreviewSelectedImage [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]

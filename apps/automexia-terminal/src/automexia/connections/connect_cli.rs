@@ -12,8 +12,8 @@ use super::direct_openssh::{
 use super::forward_spec::format_forwards;
 use super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER;
 use super::saved_servers::{
-    find, save_edit, saved_servers, NameMatch, SavedServer, MAX_SERVER_NAME_BYTES,
-    RESERVED_NAMES,
+    find, mark_used, save_edit, saved_servers, suggested_name, NameMatch, SavedServer,
+    MAX_SERVER_NAME_BYTES, RESERVED_NAMES,
 };
 use super::ssh_line::{names_ssh, parse_words, split_words, SshLine, SshLineError};
 use super::{
@@ -26,8 +26,9 @@ use automexia_connectivity::connections::{
     prepare_direct_openssh, validate_profile, ConnectionProfileV1,
     DirectOpenSshPreparation,
 };
-use automexia_devops_ssh::{ConnectionMetadata, MetadataDocument, MetadataStore};
+use automexia_devops_ssh::{MetadataDocument, MetadataStore};
 use std::{
+    collections::BTreeSet,
     error::Error,
     ffi::OsString,
     fmt, fs,
@@ -38,6 +39,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use unicode_width::UnicodeWidthStr;
+
+mod many;
+mod targets;
 
 /// The longest destination handed to OpenSSH as typed.
 const MAX_TYPED_DESTINATION_BYTES: usize = 512;
@@ -69,6 +73,7 @@ enum ConnectError {
     ConfirmationNeeded(String),
     Saving(&'static str),
     Library(LibraryErrorCode),
+    List(targets::ListError),
 }
 
 impl fmt::Display for ConnectError {
@@ -85,7 +90,7 @@ impl fmt::Display for ConnectError {
             ),
             Self::ProductionShortName(name) => write!(
                 formatter,
-                "that is short for {name}, which is marked production; type its full name"
+                "{name} is marked production; type its full name, or add --yes to open it from a short one"
             ),
             Self::CommandIsAnOption => formatter.write_str(
                 "the command for the server starts with a dash, so ssh would read it as one of its own options",
@@ -146,11 +151,18 @@ impl fmt::Display for ConnectError {
                 }
                 _ => "the saved servers could not be read or written",
             }),
+            Self::List(error) => error.fmt(formatter),
         }
     }
 }
 
 impl Error for ConnectError {}
+
+impl From<targets::ListError> for ConnectError {
+    fn from(error: targets::ListError) -> Self {
+        Self::List(error)
+    }
+}
 
 impl From<LibraryError> for ConnectError {
     fn from(error: LibraryError) -> Self {
@@ -207,6 +219,8 @@ impl Console<'_> {
 enum Next {
     Done,
     Connect(Vec<OsString>),
+    /// One command on several servers.
+    Run(many::Job),
 }
 
 /// The saved servers of one configuration folder.
@@ -298,7 +312,7 @@ pub fn execute_connect_command(
     );
     // OpenSSH reads the terminal itself.
     drop(answers);
-    match next {
+    let ended = match next {
         Ok(Next::Done) => Ok(None),
         Ok(Next::Connect(arguments)) => ssh_wrapper::execute(
             &ssh_wrapper::Command {
@@ -314,6 +328,10 @@ pub fn execute_connect_command(
         )
         .map(Some)
         .map_err(Into::into),
+        Ok(Next::Run(job)) => many::execute(&job, session).map(|()| None),
+        Err(error) => Err(error),
+    };
+    match ended {
         // A reader that closed the pipe early, such as `head`, is not a failure.
         Err(error)
             if error
@@ -322,7 +340,7 @@ pub fn execute_connect_command(
         {
             Ok(None)
         }
-        Err(error) => Err(error),
+        ended => ended,
     }
 }
 
@@ -350,8 +368,16 @@ fn run(
             }
             Ok(Next::Done)
         }
-        Some(ConnectAction::List { json, names }) => {
-            let servers = Servers::load(root)?;
+        Some(ConnectAction::List { json, names, tags }) => {
+            let mut servers = Servers::load(root)?;
+            if !tags.is_empty() {
+                let kept = targets::tagged(&servers.list, tags)
+                    .map_err(ConnectError::from)?
+                    .into_iter()
+                    .map(|server| server.id.clone())
+                    .collect::<BTreeSet<_>>();
+                servers.list.retain(|server| kept.contains(&server.id));
+            }
             write_list(&servers, *json, *names, now_ms, console)?;
             Ok(Next::Done)
         }
@@ -399,23 +425,22 @@ fn open(
                 console,
             )?)
         }
-        Some(typed) => {
-            let found = match &servers {
-                Ok(servers) => find(&servers.list, typed),
-                // A full address needs no saved server.
-                Err(_) if typed.contains(['@', '.', ':']) => NameMatch::Unknown,
-                Err(error) => return Err(clone_error(error).into()),
-            };
-            match found {
-                NameMatch::Exact(server) => Some(server),
-                NameMatch::Partial(server) => Some(confirm_short(server, console)?),
-                NameMatch::Several(matches) if console.answers.is_some() => {
-                    Some(choose(&matches, now_ms, console)?)
+        Some(list) if targets::reads_as_list(list) => {
+            let servers = servers.as_ref().map_err(clone_error)?;
+            match targets::several(&servers.list, list)? {
+                Some(picks) if how.print || !how.command.is_empty() => {
+                    return many::plan(servers, &picks, how, console);
                 }
-                NameMatch::Several(matches) => return Err(ambiguous(&matches).into()),
-                NameMatch::Unknown => None,
+                Some(picks) => Some(one_of(&picks, list, how.yes, now_ms, console)?),
+                None => one_named(&servers.list, list, how.yes, now_ms, console)?,
             }
         }
+        Some(typed) => match &servers {
+            Ok(servers) => one_named(&servers.list, typed, how.yes, now_ms, console)?,
+            // A full address needs no saved server.
+            Err(_) if typed.contains(['@', '.', ':']) => None,
+            Err(error) => return Err(clone_error(error).into()),
+        },
     };
     let mut arguments = Vec::new();
     if how.tty {
@@ -448,6 +473,50 @@ fn open(
     }
     arguments.extend(how.command.iter().cloned());
     Ok(Next::Connect(arguments))
+}
+
+/// The saved server a name or the start of one stands for.
+fn one_named<'a>(
+    servers: &'a [SavedServer],
+    typed: &str,
+    yes: bool,
+    now_ms: u64,
+    console: &mut Console<'_>,
+) -> Result<Option<&'a SavedServer>, Box<dyn Error>> {
+    Ok(match find(servers, typed) {
+        NameMatch::Exact(server) => Some(server),
+        NameMatch::Partial(server) => Some(confirm_short(server, yes, console)?),
+        NameMatch::Several(matches) if console.answers.is_some() => {
+            Some(choose(&matches, now_ms, console)?)
+        }
+        NameMatch::Several(matches) => return Err(ambiguous(&matches).into()),
+        NameMatch::Unknown => None,
+    })
+}
+
+/// A list without a command: open the only server in it, or let the person pick
+/// one of those a tag stands for. Several shells at one prompt do not work.
+fn one_of<'a>(
+    picks: &[targets::Pick<'a>],
+    typed: &str,
+    yes: bool,
+    now_ms: u64,
+    console: &mut Console<'_>,
+) -> Result<&'a SavedServer, Box<dyn Error>> {
+    let saved = picks
+        .iter()
+        .map(|pick| match pick {
+            targets::Pick::Saved(server) => Some(*server),
+            targets::Pick::Typed(_) => None,
+        })
+        .collect::<Option<Vec<_>>>();
+    match saved.as_deref() {
+        Some([server]) => confirm_short(server, yes, console),
+        Some(servers) if !typed.contains(',') && console.answers.is_some() => {
+            choose(servers, now_ms, console)
+        }
+        _ => Err(ConnectError::from(targets::ListError::CommandMissing).into()),
+    }
 }
 
 /// Open a server that was saved a moment ago.
@@ -501,9 +570,10 @@ fn ambiguous(servers: &[&SavedServer]) -> ConnectError {
 /// production server without a yes.
 fn confirm_short<'a>(
     server: &'a SavedServer,
+    yes: bool,
     console: &mut Console<'_>,
 ) -> Result<&'a SavedServer, Box<dyn Error>> {
-    if !server.production {
+    if yes || !server.production {
         console.note(format_args!("Opening {} ({})", server.name, server.address))?;
         return Ok(server);
     }
@@ -551,7 +621,7 @@ fn choose<'a>(
                     .ok_or_else(|| ConnectError::NothingChosen.into());
             }
             NameMatch::Partial(server) => {
-                return confirm_short(same(&offered, server)?, console);
+                return confirm_short(same(&offered, server)?, false, console);
             }
             NameMatch::Several(matches) => {
                 let ids = matches
@@ -628,33 +698,17 @@ fn record_use(root: &Path, server: &SavedServer, now_ms: u64) {
         let Ok(mut document) = store.load() else {
             return;
         };
-        mark_used(&mut document, server, now_ms);
+        mark_used(
+            &mut document,
+            &server.id,
+            &server.tags,
+            server.favorite,
+            now_ms,
+        );
         if store.compare_and_swap(document.revision, &document).is_ok() {
             return;
         }
     }
-}
-
-fn mark_used(document: &mut MetadataDocument, server: &SavedServer, now_ms: u64) {
-    if let Some(item) = document
-        .connections
-        .iter_mut()
-        .find(|item| item.connection_id == server.id)
-    {
-        item.last_used_at_ms = Some(now_ms);
-        return;
-    }
-    // A record hides the profile's own marks, so it starts as a copy of them.
-    document.connections.push(ConnectionMetadata {
-        connection_id: server.id.clone(),
-        display_name: None,
-        tags: server.tags.clone(),
-        favorite: server.favorite,
-        last_used_at_ms: Some(now_ms),
-    });
-    document
-        .connections
-        .sort_by(|left, right| left.connection_id.cmp(&right.connection_id));
 }
 
 // Saving.
@@ -701,24 +755,12 @@ fn check_name(name: &str) -> Result<(), ConnectError> {
     Ok(())
 }
 
-/// A name for a server that was given none: the first part of its host name, or
-/// the whole host when that is an address or already in use.
+/// A name for a server that was given none.
 fn free_name(list: &[SavedServer], host: &str) -> Option<String> {
-    let first = host
-        .split('.')
-        .next()
-        .filter(|_| host.parse::<std::net::IpAddr>().is_err())
-        .unwrap_or(host);
-    [first, host]
-        .into_iter()
-        .find(|name| {
-            check_name(name).is_ok()
-                && !matches!(find(list, name), NameMatch::Exact(_))
-                && !list
-                    .iter()
-                    .any(|server| server.name.eq_ignore_ascii_case(name))
-        })
-        .map(str::to_owned)
+    suggested_name(host, |name| {
+        check_name(name).is_ok() && !matches!(find(list, name), NameMatch::Exact(_))
+    })
+    .map(str::to_owned)
 }
 
 #[derive(Debug, PartialEq, Eq)]

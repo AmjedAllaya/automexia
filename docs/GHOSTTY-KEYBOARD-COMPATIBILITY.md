@@ -229,5 +229,5 @@ The classic profile adds `Ctrl+Shift+J` (Windows/Linux/BSD) or `Cmd+Shift+J`
 `Ctrl/Cmd+Shift+P` command palette. `OpenSshPicker` is a configurable action;
 custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
-its existing shell behavior. Selection opens a review, not a network connection;
+its existing shell behavior. Enter puts a command at the prompt and never runs it;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).

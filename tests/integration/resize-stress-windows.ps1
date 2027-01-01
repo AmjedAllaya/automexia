@@ -2872,8 +2872,9 @@ $wallpaperConfig
             [void][AutomexiaResizeDriver]::CaptureClientFrame($window, (Join-Path $modalCaptureRoot "ssh-picker-$rendererName.png"))
         }
         # The earlier isolated saved-profile fixture supplies one SSH row.
-        # Preview must remain non-executing even when Enter repeats.
-        [void][AutomexiaResizeDriver]::PostKeyTap($window, 0x0D, $false)
+        # Right previews it. The preview must remain non-executing even when
+        # Enter follows: this fixture's agent source cannot be prepared.
+        [void][AutomexiaResizeDriver]::PostKeyTap($window, 0x27, $true)
         $picker = Wait-SshPicker { param($s) $s.connection_hub_route -eq 'review' }
         [void][AutomexiaResizeDriver]::PostKeyTap($window, 0x28, $false)
         [void][AutomexiaResizeDriver]::PostKeyTap($window, 0x0D, $false)

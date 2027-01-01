@@ -722,23 +722,34 @@ fn tokenize_cmd(input: &str) -> Result<Vec<String>, ()> {
     Ok(tokens)
 }
 
-fn looks_like_secret(value: &str) -> bool {
+/// Whether a command seems to hold a password or token, so it can be left out of
+/// a file that is plain text. It is a hint: it can miss one, or flag a command
+/// that holds none.
+pub fn looks_like_secret(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    [
-        "--password",
-        "--passwd",
-        "--token",
-        "api_key",
-        "apikey",
-        "password=",
-        "passwd=",
-        "token=",
-        "secret=",
-        "authorization:",
-        "bearer ",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker))
+    let in_an_address = lower.split_whitespace().any(|word| {
+        // scheme://user:password@host
+        word.split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+            .and_then(|authority| authority.rsplit_once('@'))
+            .is_some_and(|(user, _)| user.contains(':'))
+    });
+    in_an_address
+        || [
+            "--password",
+            "--passwd",
+            "--token",
+            "api_key",
+            "apikey",
+            "password=",
+            "passwd=",
+            "token=",
+            "secret=",
+            "authorization:",
+            "bearer ",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker))
 }
 
 fn is_machine_path(value: &str) -> bool {

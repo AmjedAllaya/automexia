@@ -519,7 +519,8 @@ fn run_in_scope(
     result
 }
 
-fn propagate_cancellation(cancellation: cli_process::Cancellation) {
+/// End the way the signal would have ended this process without a handler.
+pub(crate) fn propagate_cancellation(cancellation: cli_process::Cancellation) {
     #[cfg(unix)]
     {
         let signal = cancellation.signal();

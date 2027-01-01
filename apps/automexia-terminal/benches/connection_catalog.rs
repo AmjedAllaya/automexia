@@ -84,6 +84,29 @@ fn ssh_picker_10_000_recent_first(criterion: &mut Criterion) {
     });
 }
 
+/// One keystroke in the picker's search field: every word is looked for in every
+/// connection, and the matches are ranked by name.
+fn ssh_picker_10_000_typed_search(criterion: &mut Criterion) {
+    let entries = (0..10_000).map(catalog_entry).collect::<Vec<_>>();
+    for (name, text) in [
+        ("ssh_picker_10000_one_word", "1"),
+        ("ssh_picker_10000_two_words", "1 2"),
+    ] {
+        let query = ConnectionCatalogQuery {
+            text: text.into(),
+            ..ConnectionCatalogQuery::default()
+        };
+        criterion.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                black_box(
+                    project_ssh_connection_picker(black_box(&entries), black_box(&query))
+                        .unwrap(),
+                )
+            });
+        });
+    }
+}
+
 fn provider_catalog_cached_projection(criterion: &mut Criterion) {
     let snapshot = ProviderProductSnapshot::default();
     criterion.bench_function("provider_catalog_6_cached_projection", |bencher| {
@@ -125,6 +148,7 @@ criterion_group!(
     saved_server_by_short_name_10_000,
     connection_catalog_10_000_rapid_filters,
     provider_catalog_cached_projection,
-    ssh_picker_10_000_recent_first
+    ssh_picker_10_000_recent_first,
+    ssh_picker_10_000_typed_search
 );
 criterion_main!(benches);

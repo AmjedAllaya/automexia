@@ -115,6 +115,7 @@ impl Category {
             | OpenReviews
             | ReviewApproval
             | OpenActions
+            | SaveLastCommand
             | CheckForUpdates
             | ReportProblem
             | SetDefaultTerminal
