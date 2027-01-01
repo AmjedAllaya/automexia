@@ -760,6 +760,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    // A start that only runs a program, as when a desktop opens one in a
+    // terminal, is no moment to ask about the default terminal.
+    let mut run_one_program = false;
     let (mut config, config_error) = automexia::theme::load_config_or_default();
     let config_error =
         automexia::default_terminal::startup_error(handed_over, config_error);
@@ -789,6 +792,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(command) = args.window_options.terminal_options.command() {
             config.shell = command;
             config.use_fork = false;
+            run_one_program = true;
         }
 
         if let Some(working_dir_cli) = args.window_options.terminal_options.working_dir {
@@ -865,6 +869,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &window_event_loop,
         app_id,
     );
+    if run_one_program {
+        application.do_not_ask_about_default_terminal();
+    }
     let _ = application.run(window_event_loop);
 
     #[cfg(not(target_arch = "wasm32"))]

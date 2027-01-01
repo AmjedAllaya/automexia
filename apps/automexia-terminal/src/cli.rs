@@ -185,7 +185,7 @@ pub enum CliCommand {
     Config(ConfigCommand),
     /// See whether a newer Automexia release is published.
     Update(UpdateCommand),
-    /// Windows: open new console programs in Automexia, or undo that.
+    /// Make Automexia your computer's default terminal, or undo that.
     DefaultTerminal(DefaultTerminalCommand),
 }
 

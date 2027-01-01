@@ -523,6 +523,10 @@ pub enum RioEvent {
     /// Make Automexia the system's default terminal, or put the earlier one back.
     SetDefaultTerminal(bool),
 
+    /// Whether to ask the person to make Automexia their default terminal,
+    /// once a worker has looked.
+    DefaultTerminalQuestion(bool),
+
     /// Say one short line to the person in this window.
     Notice(String),
 
@@ -634,6 +638,9 @@ impl Debug for RioEvent {
             RioEvent::CheckForUpdates => write!(f, "CheckForUpdates"),
             RioEvent::OpenAsAdministrator => write!(f, "OpenAsAdministrator"),
             RioEvent::SetDefaultTerminal(set) => write!(f, "SetDefaultTerminal({set})"),
+            RioEvent::DefaultTerminalQuestion(ask) => {
+                write!(f, "DefaultTerminalQuestion({ask})")
+            }
             RioEvent::Notice(_) => write!(f, "Notice"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),
