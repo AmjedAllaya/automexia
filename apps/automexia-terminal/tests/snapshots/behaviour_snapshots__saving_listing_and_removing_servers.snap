@@ -1,0 +1,459 @@
+---
+source: apps/automexia-terminal/tests/behaviour_snapshots.rs
+expression: session.transcript
+---
+$ automexia connect
+exit Some(0)
+No saved servers yet. Save one with its address:
+  amx connect add web-01 deploy@web.example.com
+or with a whole ssh command:
+  amx connect add ssh -p 2222 deploy@web.example.com
+
+$ automexia connect add web-01 deploy@web.example.com:2222
+exit Some(0)
+Saved web-01 (deploy@web.example.com:2222). Open it with: amx connect web-01
+
+$ automexia connect add ssh -A -i key -p 22 ops@db.example.com
+exit Some(0)
+Saved db (ops@db.example.com:22). Open it with: amx connect db
+stderr:
+Not kept: -A.
+The key file was not kept. To use it here, add it to your OpenSSH configuration:
+  Host db.example.com
+    IdentityFile PATH_TO_THE_KEY
+
+
+$ automexia connect add --tag production shop shop.example.com
+exit Some(0)
+Saved shop (shop.example.com). Open it with: amx connect shop
+
+$ automexia connect add web-01 other.example.com
+exit Some(1)
+stderr:
+Error: web-01 is already saved as deploy@web.example.com:2222; pick another name, or add --replace to change it
+
+
+$ automexia connect add --replace web-01 other.example.com
+exit Some(0)
+Saved web-01 (other.example.com). Open it with: amx connect web-01
+
+$ automexia connect add ssh -J bastion app
+exit Some(1)
+stderr:
+Error: That line goes through a jump host or proxy, which a saved server cannot hold yet. Give it a Host block in your OpenSSH configuration and open it by that name.
+
+
+$ automexia connect list
+exit Some(0)
+db      ops@db.example.com:22
+shop    shop.example.com       production
+web-01  other.example.com
+
+$ automexia connect list --json
+exit Some(0)
+{
+  "library_revision": 4,
+  "schema_version": 1,
+  "servers": [
+    {
+      "address": "ops@db.example.com:22",
+      "favorite": false,
+      "id": "saved-profile-01e0e1e3d1ce1b50302c56352ea09f4c5b935ad29866e52312d97832099a8aae",
+      "last_used_at_ms": null,
+      "name": "db",
+      "production": false,
+      "tags": []
+    },
+    {
+      "address": "shop.example.com",
+      "favorite": false,
+      "id": "saved-profile-671a1c8aa4965cac3219b6e0427c7771e177c56006a19f203bb3b2a8665a0045",
+      "last_used_at_ms": null,
+      "name": "shop",
+      "production": true,
+      "tags": [
+        "production"
+      ]
+    },
+    {
+      "address": "other.example.com",
+      "favorite": false,
+      "id": "saved-profile-a245cf4e764ba66be260c734027c40a026d7196d4e0f3e4324a34dca2eabb41d",
+      "last_used_at_ms": null,
+      "name": "web-01",
+      "production": false,
+      "tags": []
+    }
+  ]
+}
+
+$ automexia connect list --names
+exit Some(0)
+db
+shop
+web-01
+
+$ automexia connect db --print
+exit Some(0)
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no -l ops -p 22 db.example.com
+
+$ automexia connect sh
+exit Some(1)
+stderr:
+Error: shop is marked production; type its full name, or add --yes to open it from a short one
+
+
+$ automexia connect list --tag production
+exit Some(0)
+shop  shop.example.com  production
+
+$ automexia connect --print web-01,tag:production
+exit Some(0)
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no other.example.com
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no shop.example.com
+
+$ automexia connect web-01,db
+exit Some(1)
+stderr:
+Error: several servers need a command to run, such as: amx connect web-01,web-02 uptime
+
+
+$ automexia connect web,db uptime
+exit Some(1)
+stderr:
+Error: in a list each name is written in full; web fits web-01
+
+
+$ automexia connect tag:web uptime
+exit Some(1)
+stderr:
+Error: no saved server has the tag web; tags in use: production
+
+
+$ automexia connect db,shop uptime
+exit Some(1)
+stderr:
+Error: nothing was run, because shop is marked production; add --yes to run it without being asked
+
+
+$ automexia connect remove db
+exit Some(1)
+stderr:
+Error: nothing was removed; add --yes to remove db without being asked
+
+
+$ automexia connect remove db --yes
+exit Some(0)
+Removed db (ops@db.example.com:22).
+
+files in the profile:
+--- connections/.library.lock
+
+--- connections/library.previous.v1.json
+{
+  "schema_version": 3,
+  "revision": 4,
+  "profiles": {
+    "schema_version": 1,
+    "revision": 4,
+    "profiles": [
+      {
+        "schema_version": 1,
+        "id": "saved-0-0",
+        "revision": 2,
+        "display_name": "web-01",
+        "description": "",
+        "tags": [],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "other.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": []
+        },
+        "public_target": "other.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-8f72963da2b4bde2643d0adc47d0b7a386d33249035eb4e90116190ebb60bcfd-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "2"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
+      },
+      {
+        "schema_version": 1,
+        "id": "saved-1-0",
+        "revision": 1,
+        "display_name": "db",
+        "description": "",
+        "tags": [],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "db.example.com",
+          "port": 22,
+          "user": "ops",
+          "proxy_jump": []
+        },
+        "public_target": "ops@db.example.com:22",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-8c67c21091876788e13594ffd3638971482c32c54e8a0bbe1cd7a39e19d19c03-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "1"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
+      },
+      {
+        "schema_version": 1,
+        "id": "saved-2-0",
+        "revision": 1,
+        "display_name": "shop",
+        "description": "",
+        "tags": [
+          "production"
+        ],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "shop.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": []
+        },
+        "public_target": "shop.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-7c8560b1ea7791bd416b5da62e6e839792adff65516d529b59801d870bf7989e-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "1"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
+      }
+    ]
+  },
+  "recipes": {
+    "schema_version": 1,
+    "revision": 4,
+    "recipes": []
+  },
+  "workspaces": {
+    "schema_version": 1,
+    "revision": 4,
+    "workspaces": []
+  },
+  "preferences": {
+    "grouping": "none",
+    "favorites_only": false,
+    "recent_only": false,
+    "tag": null,
+    "source": null
+  },
+  "credential_sources": {
+    "schema_version": 1,
+    "sources": []
+  }
+}
+--- connections/library.v1.json
+{
+  "schema_version": 3,
+  "revision": 5,
+  "profiles": {
+    "schema_version": 1,
+    "revision": 5,
+    "profiles": [
+      {
+        "schema_version": 1,
+        "id": "saved-0-0",
+        "revision": 2,
+        "display_name": "web-01",
+        "description": "",
+        "tags": [],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "other.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": []
+        },
+        "public_target": "other.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-8f72963da2b4bde2643d0adc47d0b7a386d33249035eb4e90116190ebb60bcfd-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "2"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
+      },
+      {
+        "schema_version": 1,
+        "id": "saved-2-0",
+        "revision": 1,
+        "display_name": "shop",
+        "description": "",
+        "tags": [
+          "production"
+        ],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "shop.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": []
+        },
+        "public_target": "shop.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-7c8560b1ea7791bd416b5da62e6e839792adff65516d529b59801d870bf7989e-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "1"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
+      }
+    ]
+  },
+  "recipes": {
+    "schema_version": 1,
+    "revision": 5,
+    "recipes": []
+  },
+  "workspaces": {
+    "schema_version": 1,
+    "revision": 5,
+    "workspaces": []
+  },
+  "preferences": {
+    "grouping": "none",
+    "favorites_only": false,
+    "recent_only": false,
+    "tag": null,
+    "source": null
+  },
+  "credential_sources": {
+    "schema_version": 1,
+    "sources": []
+  }
+}

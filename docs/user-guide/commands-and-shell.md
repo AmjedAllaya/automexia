@@ -131,6 +131,7 @@ or Alt+Left returns to Search & History. No permanent cards or gutter are added.
 | Reinsert command | Pastes a single logical command into an empty integrated prompt; review it, then press Enter separately to run it. |
 | Jump to start | Scrolls to the command's prompt without changing shell input. |
 | Send to agent | Pastes the command, its exit status, folder and the end of its output into the one agent pane of this window and switches to it, without pressing Enter. |
+| Save as Quick Action | Suggests a name for the command and saves it when you press Enter, so you can use it again. `Ctrl+Shift+E` (`Cmd+Shift+E` on macOS) does this without the menu. See [Save a command in two keys](quick-actions.md#save-a-command-in-two-keys). |
 
 These actions target the latest completed command in the selected pane, captured
 when the submenu opens. They read the live terminal history when activated;
@@ -145,7 +146,8 @@ input markers cannot be copied or reinserted. Soft-wrapped single-line commands
 and output are read as logical lines after resize, including Unicode. Ambiguous
 multiline commands and secondary prompts are refused instead of guessed.
 Fish's current native prompt boundary does not identify the exact typed text,
-so command copying/reinsertion is unavailable there; complete output ranges
+so command copying/reinsertion is unavailable there, and saving asks you to type
+or paste the command; complete output ranges
 remain usable. Shells without integration retain ordinary selection and copy.
 
 **Send to agent** finds the pane through the

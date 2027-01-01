@@ -100,6 +100,41 @@ applies. `enable` exits with status 1 and says what is missing on a computer tha
 cannot do this. See
 [Make Automexia your default terminal](user-guide/start-and-launch.md#10-make-automexia-your-default-terminal).
 
+## Servers
+
+`automexia connect` (`amx connect`) opens and saves servers. They are the saved
+connections of the [Connection Hub](user-guide/connection-hub-and-ssh.md#save-and-open-servers-from-the-prompt).
+
+| Command | Meaning |
+|---|---|
+| `connect` | Choose from the saved servers by number or name. Without a terminal to ask in, print the list. |
+| `connect NAME [-t] [COMMAND...]` | Open a saved server, or run one command there, as `ssh` does. The start of the name is enough. A name that is not saved, and any address, goes to `ssh` as typed. `-t` gives the command a terminal. |
+| `connect LIST COMMAND...` | Run one command on several servers at once. `LIST` is names, addresses and tags separated by commas: `web-01,web-02`, `tag:web`, `@web`. Names are written in full. |
+| `connect NAME --print` | Print the `ssh` command and start nothing. |
+| `connect open NAME` | The same for a server called `add`, `help`, `list`, `open` or `remove`. |
+| `connect add [NAME] ADDRESS` | Save `host`, `user@host` or `user@host:port`. |
+| `connect add [NAME] ssh ...` | Save the server of a whole `ssh` command. |
+| `connect list [--json \| --names] [--tag TAG]` | List them, the last used first. `--tag` keeps those with that tag. |
+| `connect remove NAME [--yes]` | Remove one by its full name. |
+
+`add` takes `--tag TAG` (repeat for more), `--open` to open the server at once, and
+`--replace` to change the address of a saved one. `connect` ends with the status
+of `ssh` when it started it, and with 1 when it could not decide or save.
+
+Options go before the server; everything after it is the command. For a list or a
+tag there are also:
+
+| Option | Meaning |
+|---|---|
+| `--group` | Show each output as a whole at the end, and equal outputs once, under the names of their servers. |
+| `--parallel COUNT` | Work on this many servers at once, from 1 to 64. The default is 16. |
+| `--stop-on-failure` | Start no further server once the command failed on one. |
+| `-y`, `--yes` | Do not ask before using a server tagged `production`. |
+
+A command for a list gets no input and no terminal, and cannot ask for a password
+or a new host key. It ends with 0 when it succeeded on every server, otherwise
+with 1. One command runs on at most 256 servers.
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,

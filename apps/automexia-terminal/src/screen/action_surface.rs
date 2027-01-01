@@ -1,7 +1,7 @@
-//! Narrow screen-side adapter for reviewed Quick Action interaction.
+//! Narrow screen-side adapter for Quick Action interaction.
 //!
-//! Ordinary actions use the existing clipboard or paste paths after explicit
-//! review, without Enter. The workflow adapter separately submits approved
+//! Ordinary actions use the existing clipboard or paste paths, without Enter. One
+//! with something to check is shown first (ADR 0136). The workflow adapter separately submits approved
 //! steps through the same route-owned input writer. Neither path launches a
 //! process or accesses the network; terminal readiness belongs to the VT owner.
 
@@ -19,10 +19,12 @@ use automexia_ui_model::quick_actions::{
     EmptyListReason, QuickActionListItem, QuickActionMode, QuickActionReviewView,
     QuickActionRisk,
 };
+use automexia_ui_model::quick_use::{copied_notice, review_reason, ActionUse, UseFacts};
 use rio_backend::clipboard::{Clipboard, ClipboardType};
+use rio_backend::crosswords::Mode;
 
 use super::Screen;
-use crate::renderer::command_palette::HomeState;
+use crate::renderer::command_palette::{HomeState, PaletteAction};
 mod editor;
 mod table_rows;
 mod workflow;
@@ -34,6 +36,8 @@ pub(crate) struct Controller {
     editor: editor::Editor,
     manager: editor::manager::Manager,
     workflow: Option<workflow::ActiveWorkflow>,
+    /// Where to go back to in the list from an action's own page or editor.
+    place: Option<ListPlace>,
 }
 
 impl Controller {
@@ -50,6 +54,7 @@ impl Controller {
             editor: editor::Editor::default(),
             manager: editor::manager::Manager::default(),
             workflow: None,
+            place: None,
         }
     }
 }
@@ -73,6 +78,8 @@ struct SshReviewed {
 #[derive(Default)]
 struct State {
     last_request: u64,
+    /// Whether the list shows the answer to the latest search, not to an older one.
+    answered: bool,
     search_scope: Option<(usize, u64)>,
     review_scope: Option<(usize, u64)>,
     search_query: String,
@@ -95,6 +102,19 @@ struct State {
     /// The SSH host as it was reviewed, so a change made in the SSH manager before
     /// inserting is noticed and the second confirmation names the same host.
     ssh_reviewed: Option<SshReviewed>,
+    /// The action to highlight once the list shows it, after it was saved.
+    focus_action: Option<String>,
+    /// What the person asked to do with the selected action.
+    wanted: ActionUse,
+    /// Whether the command is ready to be copied. Whoever holds the clipboard
+    /// then copies it, before anything is drawn.
+    copy_ready: bool,
+}
+
+/// Where the person was in the list when they opened an action's own page.
+struct ListPlace {
+    query: String,
+    id: String,
 }
 
 impl Screen<'_> {
@@ -132,6 +152,7 @@ impl Screen<'_> {
         // The action center is not the manager, so what the manager remembers
         // (its page and what can be undone) is forgotten here.
         self.action_surface.manager.reset();
+        self.action_surface.place = None;
         if let Some(workflow) = self.action_surface.workflow.as_mut() {
             workflow.panel_open = false;
         }
@@ -169,7 +190,7 @@ impl Screen<'_> {
         {
             return false;
         }
-        self.action_surface.state.selected = None;
+        let used = self.action_surface.state.selected.take();
         self.action_surface.state.selected_provider = None;
         self.action_surface.state.provider_review = None;
         self.action_surface.state.expanded = None;
@@ -187,6 +208,9 @@ impl Screen<'_> {
             ),
             self.action_surface.state.search_query.clone(),
         );
+        if let Some(action) = used {
+            self.renderer.command_palette.focus_action_item(&action.id);
+        }
         self.sync_action_home();
         true
     }
@@ -230,13 +254,19 @@ impl Screen<'_> {
                 !service.snapshot().actions().document().actions.is_empty()
             });
         let has_run = self.action_surface.workflow.is_some();
-        self.renderer
-            .command_palette
-            .set_home_state(HomeState { has_saved, has_run });
+        let has_last_command = self.context_manager.current().command_target().is_some();
+        self.renderer.command_palette.set_home_state(HomeState {
+            has_saved,
+            has_run,
+            has_last_command,
+        });
     }
 
-    pub fn begin_action_review(&mut self, action_id: &str) {
-        let Some((action, provider)) = self
+    /// Does what the person asked with an action: puts its command on the prompt
+    /// or copies it, asking for its values first. A command with something to
+    /// check is shown before that.
+    pub fn use_action(&mut self, action_id: &str, wanted: ActionUse) {
+        let listed = self
             .action_surface
             .state
             .hits
@@ -247,10 +277,15 @@ impl Screen<'_> {
                     Arc::clone(&hit.action),
                     hit.provider.as_ref().map(Arc::clone),
                 )
-            })
+            });
+        // An action's own page can be open without the list having shown it.
+        let Some((action, provider)) =
+            listed.or_else(|| Some((Arc::new(self.saved_action(action_id)?), None)))
         else {
             return;
         };
+        self.action_surface.state.wanted = wanted;
+        self.action_surface.state.copy_ready = false;
         let from_row = self
             .action_surface
             .state
@@ -286,6 +321,116 @@ impl Screen<'_> {
             None => (),
         }
         self.continue_action_review();
+    }
+
+    /// The saved action `id`, as it is now.
+    fn saved_action(&self, id: &str) -> Option<QuickAction> {
+        let snapshot = self.action_surface.runtime.service()?.snapshot();
+        let actions = &snapshot.actions().document().actions;
+        actions.iter().find(|action| action.id == id).cloned()
+    }
+
+    /// Opens the page of the highlighted action: what it does, and everything
+    /// that can be done with it. One that is not saved here, such as a cloud
+    /// action, shows its exact command instead.
+    pub(super) fn show_highlighted_action(&mut self) -> bool {
+        let Some(id) = self.renderer.command_palette.get_selected_action_item_id() else {
+            return false;
+        };
+        if self.saved_action(&id).is_some() && !self.choosing_for_a_table_row() {
+            self.keep_list_place(&id);
+            self.manage_listed_action(&id);
+        } else {
+            self.use_action(&id, ActionUse::Review);
+        }
+        true
+    }
+
+    /// Whether the list offers actions for a row of a table. Its values come from
+    /// that row, so the exact command is what there is to see.
+    fn choosing_for_a_table_row(&self) -> bool {
+        self.action_surface.state.table_row.is_some()
+    }
+
+    fn keep_list_place(&mut self, id: &str) {
+        self.action_surface.place = Some(ListPlace {
+            query: self.action_surface.state.search_query.clone(),
+            id: id.to_owned(),
+        });
+    }
+
+    /// The exact command is known: does what was asked with it, or shows it first
+    /// when there is something to check.
+    fn use_ready_command(
+        &mut self,
+        expanded: ExpandedAction,
+        view: QuickActionReviewView,
+    ) {
+        let wanted = if expanded.mode == ExecutionMode::Copy
+            && self.action_surface.state.wanted == ActionUse::Insert
+        {
+            // What the action does when it is chosen is copy its command.
+            ActionUse::Copy
+        } else {
+            self.action_surface.state.wanted
+        };
+        let reason = review_reason(wanted, self.use_facts());
+        self.action_surface.state.confirmation_armed = false;
+        self.action_surface.state.expanded = Some(expanded);
+        match (wanted, reason) {
+            (ActionUse::Insert, None) => self.insert_ready_command(),
+            (ActionUse::Copy, None) => self.action_surface.state.copy_ready = true,
+            _ => {
+                // From here the person has seen it: if it changes before they
+                // choose, it is shown again instead of being used.
+                self.action_surface.state.wanted = ActionUse::Review;
+                self.show_action_review(view.with_reason(reason));
+            }
+        }
+    }
+
+    fn use_facts(&self) -> UseFacts {
+        use automexia_command_productivity::actions::ActionScope;
+        let state = &self.action_surface.state;
+        UseFacts {
+            asks_twice: state.requires_second_confirmation,
+            from_provider: state.selected_provider.is_some(),
+            from_workspace: state.selected.as_ref().is_some_and(|action| {
+                !matches!(
+                    action.scope,
+                    ActionScope::GlobalUser | ActionScope::ShellUser
+                )
+            }),
+            from_table: self.choosing_for_a_table_row(),
+            full_screen: self
+                .context_manager
+                .current()
+                .terminal
+                .lock()
+                .mode()
+                .contains(Mode::ALT_SCREEN),
+        }
+    }
+
+    /// Copies a command that is ready for it. Called by whoever holds the
+    /// clipboard, right after the person's key or click was handled.
+    pub(super) fn finish_action_copy(&mut self, clipboard: &mut Clipboard) {
+        if !std::mem::take(&mut self.action_surface.state.copy_ready) {
+            return;
+        }
+        let Some(expanded) = self.checked_command() else {
+            return;
+        };
+        let copied = clipboard.try_set(ClipboardType::Clipboard, expanded.command);
+        if copied.is_ok() {
+            let route = self.context_manager.current().route_id;
+            self.renderer
+                .session_footer
+                .show_notice(route, copied_notice(&expanded.display_name));
+        }
+        self.finish_action_use(
+            copied.map_err(|_| "Clipboard unavailable. Nothing was copied."),
+        );
     }
 
     pub fn submit_action_placeholder(&mut self, value: String) {
@@ -340,15 +485,7 @@ impl Screen<'_> {
         choice: crate::renderer::command_palette::QuickActionReviewChoice,
         clipboard: &mut Clipboard,
     ) {
-        if !self.ensure_action_scope_authorized()
-            || !self.ensure_selected_provider_action_authorized()
-            || !self.ensure_selected_workspace_action_authorized()
-            || !self.ensure_saved_action_unchanged()
-            || !self.ensure_ssh_host_unchanged()
-        {
-            return;
-        }
-        let Some(expanded) = self.action_surface.state.expanded.clone() else {
+        let Some(expanded) = self.checked_command() else {
             return;
         };
         if self.action_surface.state.requires_second_confirmation
@@ -376,16 +513,7 @@ impl Screen<'_> {
         let result = match choice {
             crate::renderer::command_palette::QuickActionReviewChoice::Insert => {
                 match expanded.mode {
-                    ExecutionMode::Insert => {
-                        // The review is still a modal here. Screen::paste correctly
-                        // rejects modal input, so use the route-owned delivery
-                        // boundary after the authorization checks above.
-                        let target = self.context_manager.current().paste_target();
-                        self.context_manager
-                            .deliver_action_insert(target, &expanded.command)
-                            .map(|_| ())
-                            .map_err(|_| "The terminal is no longer available. Nothing was inserted.")
-                    }
+                    ExecutionMode::Insert => self.deliver_command(&expanded),
                     ExecutionMode::Copy => clipboard
                         .try_set(ClipboardType::Clipboard, expanded.command)
                         .map_err(|_| "Clipboard unavailable. Nothing was copied."),
@@ -396,6 +524,43 @@ impl Screen<'_> {
                 .try_set(ClipboardType::Clipboard, expanded.command)
                 .map_err(|_| "Clipboard unavailable. Nothing was copied."),
         };
+        self.finish_action_use(result);
+    }
+
+    /// The command that is ready to be used, once everything it depends on was
+    /// checked again. What changed is said on the page instead.
+    fn checked_command(&mut self) -> Option<ExpandedAction> {
+        let unchanged = self.ensure_action_scope_authorized()
+            && self.ensure_selected_provider_action_authorized()
+            && self.ensure_selected_workspace_action_authorized()
+            && self.ensure_saved_action_unchanged()
+            && self.ensure_ssh_host_unchanged();
+        unchanged
+            .then(|| self.action_surface.state.expanded.clone())
+            .flatten()
+    }
+
+    fn insert_ready_command(&mut self) {
+        if let Some(expanded) = self.checked_command() {
+            let result = self.deliver_command(&expanded);
+            self.finish_action_use(result);
+        }
+    }
+
+    /// Types the command at the prompt without Enter. The palette is still a modal
+    /// here and Screen::paste correctly rejects modal input, so this uses the
+    /// route-owned delivery boundary. Call it after [`Self::checked_command`].
+    fn deliver_command(&mut self, expanded: &ExpandedAction) -> Result<(), &'static str> {
+        let target = self.context_manager.current().paste_target();
+        self.context_manager
+            .deliver_action_insert(target, &expanded.command)
+            .map(|_| ())
+            .map_err(|_| "The terminal is no longer available. Nothing was inserted.")
+    }
+
+    /// Ends the use of an action: back at the terminal, or on a page that says
+    /// what went wrong.
+    fn finish_action_use(&mut self, result: Result<(), &'static str>) {
         if let Err(message) = result {
             let action = self.action_surface.state.selected.as_ref();
             if let Some(action) = action {
@@ -450,6 +615,7 @@ impl Screen<'_> {
         if result.query != self.action_surface.state.search_query {
             return;
         }
+        self.action_surface.state.answered = true;
         self.action_surface.state.runtime_status = Some(result.status);
         self.action_surface.state.hits = result.hits;
         let (remote, known) = {
@@ -492,6 +658,9 @@ impl Screen<'_> {
             ),
             notice,
         );
+        if let Some(id) = self.action_surface.state.focus_action.take() {
+            self.renderer.command_palette.focus_action_item(&id);
+        }
     }
 
     /// Why the list is empty, so the notice can teach instead of only reporting.
@@ -532,6 +701,7 @@ impl Screen<'_> {
 
     fn submit_action_search(&mut self, query: String) {
         self.action_surface.state.search_query = query.clone();
+        self.action_surface.state.answered = false;
         self.action_surface.state.search_scope = Some(self.action_scope_identity());
         let (route_id, workspace_path) = {
             let current = self.context_manager.current();
@@ -567,6 +737,7 @@ impl Screen<'_> {
             }
             crate::automexia::quick_actions::SearchSubmission::Disabled { error } => {
                 tracing::warn!("Quick Action search disabled: {error}");
+                self.action_surface.state.answered = true;
                 self.renderer.command_palette.update_action_items(
                     Vec::new(),
                     format!("Quick Actions unavailable ({error})"),
@@ -644,8 +815,7 @@ impl Screen<'_> {
                     self.action_surface.state.selected_provider.as_deref(),
                     self.action_surface.state.provider_review.as_ref(),
                 );
-                self.action_surface.state.expanded = Some(expanded);
-                self.show_action_review(view);
+                self.use_ready_command(expanded, view);
             }
             Err(error) => {
                 let view = QuickActionReviewView::new(
@@ -693,7 +863,6 @@ impl Screen<'_> {
                     RiskClass::Destructive | RiskClass::Privileged
                 ) || ready
                     .production;
-                self.action_surface.state.confirmation_armed = false;
                 let view = review_view(&expanded, None, None)
                     .with_ssh_host(&ready.host.display_name, ready.production);
                 self.action_surface.state.ssh_reviewed = Some(SshReviewed {
@@ -701,8 +870,7 @@ impl Screen<'_> {
                     host_name: ready.host.display_name.clone(),
                     production: ready.production,
                 });
-                self.action_surface.state.expanded = Some(expanded);
-                self.show_action_review(view);
+                self.use_ready_command(expanded, view);
             }
             Err(reason) => {
                 // A host chosen just now that cannot be used is chosen again, so a

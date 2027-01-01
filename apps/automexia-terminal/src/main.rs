@@ -153,6 +153,12 @@ fn execute_cli_command(
             command,
             crate::context::launch_broker::MANAGED_SESSION_LAUNCH_ENABLED,
         ),
+        CliCommand::Connect(command) => {
+            match automexia::connections::execute_connect_command(command, session)? {
+                Some(status) => automexia::ssh_wrapper::exit_with_status(status),
+                None => Ok(()),
+            }
+        }
         CliCommand::Ssh(command) => {
             let status = automexia::ssh_wrapper::execute(command, session)?;
             automexia::ssh_wrapper::exit_with_status(status)

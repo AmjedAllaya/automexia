@@ -21,6 +21,7 @@ use crate::quick_actions::{
     BACK_TO_LIST_CONTROL_ID, SHARE_CONTROL_ID, SHARE_PAGE_TITLE, STARTERS_CONTROL_ID,
     WRAP_GUIDANCE_CHARS,
 };
+use crate::quick_use::{COPY_CONTROL_ID, USE_CONTROL_ID};
 
 /// Title of the manager's list page.
 pub const MANAGER_PAGE_TITLE: &str = "Edit or delete actions";
@@ -520,6 +521,34 @@ fn command_rows(action: &QuickAction) -> Vec<QuickActionControl> {
     }
 }
 
+/// Rows that use an action from its own page. Empty when it cannot be used in the
+/// terminal the person is in.
+fn use_rows(action: &QuickAction, current: ShellKind) -> Vec<QuickActionControl> {
+    if !action.enabled || !action.shells.contains(&current) {
+        return Vec::new();
+    }
+    if matches!(action.template, ActionTemplate::Workflow { .. }) {
+        return vec![QuickActionControl::new(
+            USE_CONTROL_ID,
+            "Check and run the steps",
+            "",
+        )];
+    }
+    let copy = QuickActionControl::new(COPY_CONTROL_ID, "Copy command", "");
+    match action.execution {
+        ExecutionMode::Insert => vec![
+            QuickActionControl::new(
+                USE_CONTROL_ID,
+                "Insert into terminal",
+                "Nothing runs",
+            ),
+            copy,
+        ],
+        ExecutionMode::Copy => vec![copy],
+        ExecutionMode::ExactLaunch | ExecutionMode::RunWorkflow => Vec::new(),
+    }
+}
+
 /// Why an action is not offered in the terminal in use, in short lines. Empty
 /// when it is.
 fn availability_lines(action: &QuickAction, current: ShellKind) -> Vec<String> {
@@ -618,6 +647,7 @@ pub fn manager_detail(
         }
     }
 
+    controls.extend(use_rows(action, current));
     if is_editable(action) {
         controls.push(QuickActionControl::new(
             MANAGER_EDIT_CONTROL_ID,
@@ -1333,6 +1363,8 @@ mod tests {
         assert_eq!(
             ids(&own),
             [
+                USE_CONTROL_ID,
+                COPY_CONTROL_ID,
                 MANAGER_EDIT_CONTROL_ID,
                 MANAGER_TOGGLE_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
@@ -1345,6 +1377,8 @@ mod tests {
         assert_eq!(
             ids(&fixed),
             [
+                USE_CONTROL_ID,
+                COPY_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
                 MANAGER_TOGGLE_CONTROL_ID,
                 MANAGER_DELETE_CONTROL_ID,
@@ -1352,6 +1386,32 @@ mod tests {
             ]
         );
         assert!(!ids(&fixed).contains(&MANAGER_EDIT_CONTROL_ID));
+    }
+
+    #[test]
+    fn an_action_is_used_from_its_page_only_where_it_works() {
+        let used = |action: &QuickAction, shell| {
+            let all = [action.clone()];
+            let page = manager_detail(action, &all, shell, "", None, None);
+            ids(&page)
+                .into_iter()
+                .filter(|id| [USE_CONTROL_ID, COPY_CONTROL_ID].contains(id))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let mut action = raw("act-a", "One", ShellKind::Bash);
+        assert_eq!(
+            used(&action, ShellKind::Bash),
+            [USE_CONTROL_ID, COPY_CONTROL_ID]
+        );
+        assert!(used(&action, ShellKind::Fish).is_empty());
+        action.execution = ExecutionMode::Copy;
+        assert_eq!(used(&action, ShellKind::Bash), [COPY_CONTROL_ID]);
+        action.execution = ExecutionMode::ExactLaunch;
+        assert!(used(&action, ShellKind::Bash).is_empty());
+        action.execution = ExecutionMode::Insert;
+        action.enabled = false;
+        assert!(used(&action, ShellKind::Bash).is_empty());
     }
 
     #[test]
@@ -1367,6 +1427,8 @@ mod tests {
         assert_eq!(
             ids(&page),
             [
+                USE_CONTROL_ID,
+                COPY_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
                 MANAGER_DELETE_CONTROL_ID,
                 MANAGER_BACK_CONTROL_ID

@@ -3130,6 +3130,11 @@ impl Screen<'_> {
                     }
                     Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
+                    Act::SaveLastCommand => {
+                        if !key.repeat {
+                            self.save_last_command();
+                        }
+                    }
                     Act::OpenActionCenter => self.open_action_center(),
                     Act::OpenExtensionMarketplace => self.open_extension_marketplace(),
                     Act::OpenFontBrowser => self.open_font_browser(),
@@ -4323,15 +4328,29 @@ impl Screen<'_> {
             .is_none()
     }
 
+    /// Chooses the highlighted row: what Enter and a click do.
+    pub fn choose_palette_row(&mut self, clipboard: &mut Clipboard) {
+        self.activate_palette_selection(clipboard);
+        self.finish_action_copy(clipboard);
+    }
+
     /// One activation owner for pointer and keyboard. Navigation and empty
     /// results cannot fall through into command execution or PTY input.
     pub fn activate_palette_selection(&mut self, clipboard: &mut Clipboard) {
         use crate::renderer::command_palette::PaletteAction;
+        use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
         if self.renderer.command_palette.activate_navigation() {
             return;
         }
         if self.renderer.command_palette.is_action_text() {
-            self.submit_action_field(self.renderer.command_palette.query.clone());
+            match self.renderer.command_palette.selected_action_control() {
+                Some(control) if control != ACCEPT_TEXT_CONTROL_ID => {
+                    self.quick_action_control(&control);
+                }
+                _ => {
+                    self.submit_action_field(self.renderer.command_palette.query.clone())
+                }
+            }
             return;
         }
         if let Some(control) = self.renderer.command_palette.selected_action_control() {
@@ -4347,7 +4366,7 @@ impl Screen<'_> {
         } else if let Some(id) =
             self.renderer.command_palette.get_selected_action_item_id()
         {
-            self.begin_action_review(&id);
+            self.use_action(&id, automexia_ui_model::quick_use::ActionUse::Insert);
         } else if let Some(id) = self.renderer.command_palette.get_review_manage() {
             self.manage_reviewed_action(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
@@ -4454,8 +4473,14 @@ impl Screen<'_> {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
                 // A click in something to read must not take it away.
-                if !self.renderer.command_palette.is_whats_new() {
-                    self.activate_palette_selection(clipboard);
+                let on_mark = self
+                    .renderer
+                    .command_palette
+                    .details_mark_hit(mouse_x, dimensions);
+                if on_mark && self.show_highlighted_action() {
+                    // The `›` of an action opens its page; the row uses it.
+                } else if !self.renderer.command_palette.is_whats_new() {
+                    self.choose_palette_row(clipboard);
                 }
                 self.mark_dirty();
                 true
@@ -6646,6 +6671,7 @@ impl Screen<'_> {
             PaletteAction::EqualizeSplits => self.equalize_splits(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
+            PaletteAction::SaveLastCommand => self.save_last_command(),
             PaletteAction::ClearScreen => {
                 let mut terminal = self.context_manager.current_mut().terminal.lock();
                 terminal.clear_screen_and_history();

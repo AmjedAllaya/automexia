@@ -224,3 +224,77 @@ fn cached_sort_keys_preserve_case_folding_and_stable_identity_ties() {
         assert_eq!(projection.indices, [2, 1, 0]);
     }
 }
+
+#[test]
+fn ssh_picker_ranks_the_name_before_recent_use_and_takes_words_in_any_order() {
+    let mut production = entry("web-eu", false, None);
+    production.tags = vec!["production".into()];
+    let entries = vec![
+        entry("old-web", false, Some(99)),
+        entry("web-02", false, None),
+        entry("web-01", false, Some(5)),
+        entry("cobweb", false, Some(50)),
+        entry("web", false, None),
+        production,
+    ];
+    let names = |text: &str| {
+        let query = ConnectionCatalogQuery {
+            text: text.into(),
+            ..Default::default()
+        };
+        project_ssh_connection_picker(&entries, &query)
+            .unwrap()
+            .indices
+            .into_iter()
+            .map(|index| entries[index].summary.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("web"),
+        ["web", "web-01", "web-02", "web-eu", "old-web", "cobweb"]
+    );
+    assert_eq!(names("production WEB"), ["web-eu"]);
+    assert_eq!(names(" web  prod "), ["web-eu"]);
+    assert!(names("web staging").is_empty());
+}
+
+#[test]
+fn a_search_finds_a_configured_alias_but_never_a_digest() {
+    let mut renamed = entry("openssh:edge-7", false, None);
+    renamed.summary.display_name = "Front door".into();
+    renamed.summary.target = "192.0.2.7".into();
+    let mut saved = entry("saved-profile-0e7adf", false, None);
+    saved.summary.display_name = "Database".into();
+    saved.summary.target = "db.example.test".into();
+    saved.source = HubCatalogSource::SavedProfile;
+    let entries = vec![renamed, saved];
+    for (text, expected) in [
+        ("edge-7", vec![0]),
+        ("openssh", vec![]),
+        ("e7a", vec![]),
+        ("profile", vec![]),
+        ("data", vec![1]),
+    ] {
+        let query = ConnectionCatalogQuery {
+            text: text.into(),
+            ..Default::default()
+        };
+        for result in [
+            project_ssh_connection_picker(&entries, &query),
+            project_connection_catalog(&entries, &query),
+        ] {
+            assert_eq!(result.unwrap().indices, expected, "{text}");
+        }
+    }
+}
+
+#[test]
+fn only_a_marked_connection_is_production() {
+    let mut connection = entry("web", false, None).summary;
+    assert!(!connection.is_production());
+    connection.risk = EnvironmentRisk::Production;
+    assert!(connection.is_production());
+    // Saved without a class: guarded like production, but nobody said it is.
+    connection.environment = "Unclassified".into();
+    assert!(!connection.is_production());
+}
