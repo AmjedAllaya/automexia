@@ -100,6 +100,12 @@ impl Environment {
         self.data_home.join("automexia/default-terminal")
     }
 
+    /// Where an older `xdg-terminal-exec`, such as the one in Ubuntu 24.04,
+    /// looks for the entries that a list names.
+    fn older_list_entry(&self) -> PathBuf {
+        self.data_home.join("xdg-terminals").join(ENTRY)
+    }
+
     fn xfce_helper(&self) -> PathBuf {
         self.data_home
             .join(format!("xfce4/helpers/{XFCE_HELPER}.desktop"))
@@ -201,6 +207,25 @@ fn command_line(path: &Path) -> io::Result<String> {
         // Desktops read `%` as the start of a field code.
         shell_quote(text).replace('%', "%%")
     })
+}
+
+/// Offer the launcher where an older `xdg-terminal-exec` looks. A newer one
+/// reads the installed entry and never this one.
+fn write_older_list_entry(env: &Environment) -> io::Result<()> {
+    let launcher = env.launcher();
+    // Only a path that needs nothing more than quotes around it.
+    let Some(text) = launcher
+        .to_str()
+        .filter(|text| !text.contains(['"', '`', '$', '\\', '\n', '\r']))
+    else {
+        return Ok(());
+    };
+    let text = text.replace('%', "%%");
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Automexia Terminal\n\
+         Exec=\"{text}\"\nCategories=System;TerminalEmulator;\n"
+    );
+    write(&env.older_list_entry(), &entry, None)
 }
 
 /// A string as GVariant text, which `gsettings` reads and prints.
@@ -553,8 +578,11 @@ impl Setting {
                     .as_deref()
                     == Some(&launcher)
             }
+            // Plasma opens a named service instead of the command, so one set
+            // since is a later choice.
             Self::Kde { .. } => {
                 kde_value(env, KDE_APPLICATION)?.as_deref() == Some(&launcher)
+                    && kde_value(env, KDE_SERVICE)?.unwrap_or_default().is_empty()
             }
             Self::Xfce => {
                 xfce_choice(env)?.as_deref() == Some(XFCE_HELPER)
@@ -611,7 +639,9 @@ impl Setting {
             }
             Self::Kde { write } => {
                 kde_write(write, tools, KDE_APPLICATION, Some(&launcher))?;
-                kde_write(write, tools, KDE_SERVICE, Some(ENTRY))?;
+                // With a service named, Plasma would skip the launcher and its
+                // fallback.
+                kde_write(write, tools, KDE_SERVICE, None)?;
             }
             Self::Xfce => {
                 let command = xfce_command(env)?;
@@ -626,6 +656,7 @@ impl Setting {
                 set_xfce_choice(env, Some(XFCE_HELPER))?;
             }
             Self::List => {
+                write_older_list_entry(env)?;
                 for list in lists(env) {
                     add_to_list(&list)?;
                 }
@@ -645,6 +676,11 @@ impl Setting {
         let changes = match self {
             // These remove only what Automexia added.
             Self::Xfce | Self::List => true,
+            // The launcher is about to go, so no setting may still name it.
+            Self::Kde { .. } => {
+                let launcher = command_line(&env.launcher())?;
+                kde_value(env, KDE_APPLICATION)? == Some(launcher)
+            }
             _ => self.is_ours(env, tools)?,
         };
         if !changes {
@@ -680,7 +716,10 @@ impl Setting {
             Self::Kde { write } => {
                 let before = record.kde.clone().unwrap_or_default();
                 kde_write(write, tools, KDE_APPLICATION, before.application.as_deref())?;
-                kde_write(write, tools, KDE_SERVICE, before.service.as_deref())?;
+                // A terminal chosen since in Plasma's settings stays.
+                if kde_value(env, KDE_SERVICE)?.unwrap_or_default().is_empty() {
+                    kde_write(write, tools, KDE_SERVICE, before.service.as_deref())?;
+                }
             }
             Self::Xfce => {
                 let ours = xfce_choice(env)?.as_deref() == Some(XFCE_HELPER);
@@ -696,6 +735,7 @@ impl Setting {
                 let mut all: BTreeMap<PathBuf, bool> =
                     lists(env).into_iter().map(|list| (list, false)).collect();
                 all.extend(record.lists.clone());
+                remove(&env.older_list_entry())?;
                 for (list, created) in all {
                     changed |= remove_from_list(&list, created)?;
                 }
@@ -770,14 +810,27 @@ fn launcher_script(
     {
         candidates.push((words, Some("-e".into())));
     }
-    for (name, argument) in [
+    let common = [
         ("x-terminal-emulator", "-e"),
         ("ptyxis", "--"),
         ("gnome-terminal", "--"),
         ("konsole", "-e"),
         ("xfce4-terminal", "-x"),
         ("xterm", "-e"),
-    ] {
+    ];
+    // Most of Xfce's helpers are named after the program that they start.
+    if let Some(helper) = record
+        .xfce
+        .as_ref()
+        .and_then(|before| before.helper.as_deref())
+    {
+        let argument = common
+            .iter()
+            .find_map(|(name, argument)| (*name == helper).then_some(*argument))
+            .unwrap_or("-e");
+        candidates.push((vec![helper.into()], Some(argument.into())));
+    }
+    for (name, argument) in common {
         candidates.push((vec![name.into()], Some(argument.into())));
     }
     // The earlier terminal is often one of the common ones: list each once.
@@ -910,6 +963,7 @@ fn disable_in(env: &Environment, tools: &impl Tools) -> io::Result<bool> {
     }
     remove(&env.launcher())?;
     remove(&env.xfce_helper())?;
+    remove(&env.older_list_entry())?;
     remove(&env.record_folder.join(RECORD))?;
     Ok(changed)
 }

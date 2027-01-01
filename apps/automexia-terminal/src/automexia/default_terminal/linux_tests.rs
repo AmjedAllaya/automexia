@@ -265,12 +265,30 @@ fn kde_keys_are_set_and_removed_again() {
     assert_eq!(computer.standing(), Standing::Chosen);
     let set = computer.config("kdeglobals").unwrap();
     assert!(set.contains(&format!("TerminalApplication={}", computer.launcher())));
-    assert!(set.contains("TerminalService=automexia-terminal.desktop"));
+    // A named service would make Plasma skip the launcher.
+    assert!(!set.contains("TerminalService"));
     assert!(computer.disable());
     assert_eq!(
         computer.config("kdeglobals").unwrap(),
         "[General]\nColorScheme=BreezeDark\n"
     );
+}
+
+#[test]
+fn a_terminal_chosen_since_in_plasma_stays() {
+    let computer = Computer::new("KDE", &["kwriteconfig6"]);
+    computer.enable().unwrap();
+    let set = computer.config("kdeglobals").unwrap();
+    computer.put_config(
+        "kdeglobals",
+        &set.replace("[General]\n", "[General]\nTerminalService=kitty.desktop\n"),
+    );
+    assert_eq!(computer.standing(), Standing::Other);
+    assert!(computer.disable());
+    let restored = computer.config("kdeglobals").unwrap();
+    assert!(restored.contains("TerminalService=kitty.desktop"));
+    // The launcher is removed, so nothing may still name it.
+    assert!(!restored.contains("TerminalApplication"));
 }
 
 #[test]
@@ -330,11 +348,27 @@ fn the_terminal_list_is_kept_as_it_was() {
         computer.config("xdg-terminals.list").unwrap(),
         "automexia-terminal.desktop\n# mine\nfoot.desktop\n"
     );
+    // An older xdg-terminal-exec looks for the listed entry here.
+    let entry = std::fs::read_to_string(computer.env.older_list_entry()).unwrap();
+    let launcher = computer.env.launcher();
+    assert!(entry.contains(&format!("\nExec=\"{}\"\n", launcher.display())));
     assert!(computer.disable());
+    assert!(!computer.env.older_list_entry().exists());
     assert_eq!(
         computer.config("xdg-terminals.list").unwrap(),
         "# mine\nfoot.desktop\n"
     );
+}
+
+#[test]
+fn the_launcher_goes_back_to_the_xfce_terminal_first() {
+    let computer = Computer::new("XFCE", &[]);
+    computer.put_config("xfce4/helpers.rc", "TerminalEmulator=xfce4-terminal\n");
+    computer.enable().unwrap();
+    let script = std::fs::read_to_string(computer.env.launcher()).unwrap();
+    let earlier = script.find("exec 'xfce4-terminal' '-x'").unwrap();
+    assert!(earlier < script.find("exec 'x-terminal-emulator'").unwrap());
+    assert_eq!(script.matches("exec 'xfce4-terminal'").count(), 2);
 }
 
 #[test]
