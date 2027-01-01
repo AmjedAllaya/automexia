@@ -440,6 +440,10 @@ shutdown signal and no compiler error. The step removes preinstalled SDKs the
 build does not use to make room, and prints the memory and disk it left. It
 changes only the throwaway runner, not the binaries.
 
+The release profile keeps line tables, not full debug data. With full data the
+same link also ran out of memory on the hosted Windows x86_64 runner, which
+reports `rustc-LLVM ERROR: out of memory`. No symbol file is published.
+
 The same build needs up to 89 minutes on a hosted Apple Silicon runner, so each
 build job may run for 150 minutes before it is retired as hung.
 

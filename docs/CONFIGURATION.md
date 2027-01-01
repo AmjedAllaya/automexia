@@ -886,7 +886,7 @@ digest; this does not renew publisher signature trust after local profile tamper
 | `renderer.backend` | platform backend / native default | Metal on macOS, Vulkan on Linux, WGPU umbrella elsewhere. Availability depends on compiled features. |
 | `renderer.strategy` | `Events` or `Game` / `Events` | Event-driven rendering avoids continuous idle work. |
 | `renderer.disable-unfocused-render` | bool / `false` | Stop repainting unfocused windows; may delay purely visual idle updates. |
-| `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. |
+| `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. A minimized window is not repainted on Windows, macOS or X11, whatever this says; Wayland does not tell an application that it is minimized. |
 | `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. Linux also switches to it on its own when Vulkan cannot start; see below. |
 | `renderer.filters` | filter array / `[]` | WGPU-only shader filters. Treat third-party shader code as untrusted review input. |
 | `keyboard.disable-ctlseqs-alt` | bool / macOS true, others false | Use conventional Alt/Option word sequences instead of modified control sequences. |
