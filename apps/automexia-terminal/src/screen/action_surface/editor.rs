@@ -36,7 +36,9 @@ use automexia_ui_model::quick_actions::{
 };
 use automexia_ui_model::quick_actions::{SshHostChoice, SshHostSelection};
 use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
-use automexia_ui_model::quick_use::{COPY_CONTROL_ID, USE_CONTROL_ID};
+use automexia_ui_model::quick_use::{
+    COPY_CONTROL_ID, NOT_PINNABLE_NOTICE, USE_CONTROL_ID,
+};
 
 pub(super) mod manager;
 mod quick_save;
@@ -767,6 +769,12 @@ impl Screen<'_> {
             if value.eq_ignore_ascii_case("e") {
                 if !repeat {
                     self.edit_highlighted_action();
+                }
+                return true;
+            }
+            if value.eq_ignore_ascii_case("p") {
+                if !repeat {
+                    self.pin_highlighted_action();
                 }
                 return true;
             }
@@ -2226,6 +2234,25 @@ impl Screen<'_> {
         } else {
             self.show_highlighted_action();
         }
+    }
+
+    /// Keeps the highlighted action at the top of the list, or lets it go back to
+    /// its place. The highlight stays on it.
+    fn pin_highlighted_action(&mut self) {
+        let Some(id) = self.renderer.command_palette.get_selected_action_item_id() else {
+            return;
+        };
+        if self.saved_action(&id).is_none() {
+            let route = self.context_manager.current().route_id;
+            self.renderer
+                .session_footer
+                .show_notice(route, NOT_PINNABLE_NOTICE.to_owned());
+            return;
+        }
+        let runtime = &self.action_surface.runtime;
+        runtime.set_pinned(&id, !runtime.is_pinned(&id));
+        self.action_surface.state.focus_action = Some(id);
+        self.submit_action_search(self.action_surface.state.search_query.clone());
     }
 }
 

@@ -11,8 +11,13 @@ mod packs;
 mod projection;
 mod provider;
 mod table_row;
+mod usage;
 mod validation;
 mod workflow;
+pub use usage::{
+    ActionStanding, ActionUsage, UsageChange, UsageError, ACTION_USAGE_SCHEMA_VERSION,
+    MAX_ACTION_USAGE_BYTES,
+};
 pub use workflow::{
     validate_workflow_steps, WorkflowCompletion, WorkflowEffect, WorkflowObservation,
     WorkflowRun, WorkflowStep, MAX_WORKFLOW_STEPS, WORKFLOW_VERSION,

@@ -12,17 +12,18 @@ Press `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS). You can also open the command
 palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
 **Tools**.
 
-The list has your actions at the top, each with the command it types, and the
-other choices below them: make a new one, add ready-made ones, edit or delete,
+The list has your actions at the top, each with the command it types, the ones
+you [use most](#what-comes-first) first, and the other choices below them: make a new one, add ready-made ones, edit or delete,
 import and export, and help. Typing searches your actions and every choice. The
 arrows or Tab move the highlight, and then:
 
 | Key | What it does with the highlighted action |
 | --- | --- |
 | Enter, or a click | Puts its command on your prompt. Values are asked for first. |
-| Right arrow, or a click on `›` | Opens its page: the command, insert, copy, edit, turn off, duplicate, delete. |
+| Right arrow, or a click on `›` | Opens its page: the command, insert, copy, edit, pin, turn off, duplicate, delete. |
 | `Ctrl+E` (`Cmd+E`) | Edits it. Saving brings you back to the same place in the list. |
 | `Ctrl+C` (`Cmd+C`) | Copies its command. |
+| `Ctrl+P` (`Cmd+P`) | Pins it to the top of the list, or unpins it. |
 | Escape, or the **ESC** badge | Goes back. |
 
 Anything drawn as a button can be clicked, and the pointer turns into a hand over
@@ -32,6 +33,24 @@ highlighted and do nothing when clicked. A `›` means the row opens another pag
 A fresh installation shows no actions yet. The list explains what to do next,
 and **How Quick Actions work** opens a short in-app guide with the same ideas as
 this page.
+
+## What comes first
+
+Your pinned actions are at the top, in the order of their names, so they stay where
+you expect them. Then come the actions you use most, and then the rest by name. What
+you used lately counts for more than what you used long ago: after two weeks
+without use, past uses count for half. A new action starts near the top.
+
+When you search, the best match comes first. Among actions that match about equally
+well, the one you use more is first. A pin also shows in a search, as the picture in
+front of the name.
+
+Inserting and copying an action, and starting a workflow, count as using it. This is
+kept in `usage.json` beside your saved actions, on your computer only: for each
+action its identifier, how much and when it was last used, and whether it is pinned.
+It never holds commands, the values you typed, folders or machine names. Actions
+from a cloud context are not counted and cannot be pinned. Delete the file to start
+again. Exporting your actions leaves it out.
 
 ## Try it in two minutes
 

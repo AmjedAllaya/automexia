@@ -93,7 +93,7 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `F11` or `Alt+Enter` | Toggle fullscreen on Windows. |
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
-| `Ctrl+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Ctrl+E` edits it and `Ctrl+C` copies it. |
+| `Ctrl+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Ctrl+E` edits it, `Ctrl+C` copies it and `Ctrl+P` pins it to the top. |
 | `Ctrl+Shift+E` | Save the last command as a Quick Action: shows it, suggests a name, Enter saves. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
@@ -190,7 +190,7 @@ adds Enter to an unfinished command.
 | `Ctrl+Cmd+F` | Toggle fullscreen. |
 | `Cmd+Alt+I` | Preview selected image. |
 | `Cmd+Shift+P` | Open command palette. |
-| `Cmd+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Cmd+E` edits it and `Cmd+C` copies it. |
+| `Cmd+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Cmd+E` edits it, `Cmd+C` copies it and `Cmd+P` pins it to the top. |
 | `Cmd+Shift+L` | List registered font families. |
 | `Cmd+Alt+Shift+T` | Toggle light/dark appearance. |
 | `Cmd+,` | Open the configuration file. |

@@ -10,6 +10,9 @@ pub const USE_CONTROL_ID: &str = "use-action";
 /// Control that copies an action's command from its own page.
 pub const COPY_CONTROL_ID: &str = "copy-action";
 
+/// Said when a pin is asked for on an action that comes from a cloud or a folder.
+pub const NOT_PINNABLE_NOTICE: &str = "Only actions you saved can be pinned";
+
 /// What the person asked to do with an action.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ActionUse {
