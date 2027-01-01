@@ -241,8 +241,9 @@ request opened by the App starts the same checks as any other.
   the `release-prepare` environment, which the owner limits to the default branch,
   and only the `smoke` and `prepare` jobs name it. The App's client ID is the
   repository variable `AUTOMEXIA_RELEASE_APP_CLIENT_ID`.
-- Set it up: with the [GitHub CLI](https://cli.github.com) signed in as an
-  administrator of the repository, run `python tools/ci/release_train_setup.py
+- Set it up: with Python (no extra packages) and the
+  [GitHub CLI](https://cli.github.com) signed in as an administrator of the
+  repository, run `python tools/ci/release_train_setup.py
   settings`, which turns the train on in report-only mode and limits the
   environment to the default branch, and then `python
   tools/ci/release_train_setup.py app`. The second command serves one page on your
