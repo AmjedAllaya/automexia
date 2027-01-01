@@ -101,7 +101,7 @@ impl Target {
     }
 }
 
-fn age(seconds: u64, now: u64) -> String {
+pub(crate) fn age(seconds: u64, now: u64) -> String {
     let elapsed = now.saturating_sub(seconds);
     match elapsed {
         0..=59 => format!("{elapsed}s"),
