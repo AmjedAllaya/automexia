@@ -28,15 +28,43 @@ this page.
 
 ## Try it in two minutes
 
-1. Open Quick Actions, choose **New Quick Action**, then **One command**.
-2. Open **Name** and type a name. Open **Command** and type a command for your
-   shell. Leave **Risk level** as it is unless the command only reads
-   information.
-3. Choose **Preview** to see what will be inserted, then **Save** (`Ctrl/Cmd+S`).
-   Neither runs the command.
-4. Back in the list, choose your action. Read the exact command, then choose
+1. Run a command you use often, such as `git status`.
+2. Press `Ctrl+Shift+E` (`Cmd+Shift+E` on macOS). Automexia shows the command and
+   suggests a name. Press Enter to save it, or type another name first. You are
+   back at your prompt, and the footer says it was saved.
+3. Open Quick Actions and choose your action. Read the exact command, then choose
    **Insert into terminal**. The command appears on your prompt. Edit it if you
    like, then press Enter yourself.
+
+Saving never runs anything. To save a command you have not run yet, press
+`Ctrl/Cmd+N` in the action list, type it and press Enter.
+
+## Save a command in two keys
+
+There are four ways to start, and each leads to the same short page: the command,
+a suggested name, and **Save**.
+
+| Start | When to use it |
+| --- | --- |
+| `Ctrl+Shift+E` (`Cmd+Shift+E` on macOS) | You just ran it and will need it again. |
+| **Save the last command**, first under **More** in the list | The same, when the list is open. It is also in **Last-command actions** and the command palette. |
+| `Ctrl/Cmd+N` or **New Quick Action** | You want to type or paste the command. What you were searching for is filled in. |
+| **Save this as a Quick Action**, last while you search | You looked for it and it is not there yet. What you typed is the command. |
+
+The suggested name is the command itself, without a leading `sudo`. Start typing
+to replace it. Under the name you can go back with **Change the command**, or open
+**More options** for the shell, description, risk level and the other settings. The
+page says so when the same command is already saved.
+
+Saved actions are plain text on your computer. When a command seems to hold a
+password or token, the page says so and offers **Change the command** first;
+**Save it anyway** is a separate choice. The check can miss a secret, so read the
+command.
+
+The last command is the one that finished last in the pane you are in. Automexia
+reads it from the terminal only when you ask. Some shells do not mark what you
+type: Fish, and any shell without shell integration. A command of several lines
+is not read either. The page then says why and lets you type or paste the command.
 
 ## Start from a ready-made action
 
@@ -62,10 +90,10 @@ The same starters are available outside the app: `automexia packs list`,
 ## Instructions you use again
 
 A Quick Action can keep the words you give an AI agent, so you do not type them
-again. Make a **One command** action such as
+again. Save a command such as
 `claude "Explain the last commit and what could break"`. Choosing it puts the
 line on your prompt; change what you like and press Enter. For words that are
-different every time, use **Command with blanks**, such as `claude {task}`.
+different every time, use a blank, such as `claude {task}`.
 
 Ready-made sets of four (review my changes, explain this project, fix the
 failing tests, test my changes) are in files you can import:
@@ -109,33 +137,44 @@ every action, including disabled ones.
 
 ## Choose what to make
 
-**New Quick Action** (`Ctrl/Cmd+N` inside the action list) asks what you want
-to make. Each choice is explained on the page.
+**New Quick Action** (`Ctrl/Cmd+N` inside the action list) opens on a field for the
+command, because that is what most actions are. Type it, press Enter, and name it.
+What you type decides what it is:
+
+| You type | You get |
+| --- | --- |
+| `docker compose up -d \| tee log` | One line, inserted exactly as you wrote it, in this shell. |
+| `git switch {branch}` | A command that asks for a branch each time, in every shell. |
+
+Below the field, the page starts the other kinds:
 
 | Choice | Use it for |
 | --- | --- |
-| One command | A line you type often. It is inserted exactly as you wrote it. |
-| Command with blanks | A program with values that change, such as `git switch {branch}`. |
+| The last command you ran | The command that just finished, without typing it again. |
 | Several steps | A workflow: commands that run one after another after you approve. |
-| Connect to a saved host | A shortcut to a host saved in the Connection Hub, optionally with one command to run there. See [SSH shortcuts](#ssh-shortcuts). |
-| Start from a ready-made one | The starter actions above. |
+| A saved host | A shortcut to a host saved in the Connection Hub, optionally with one command to run there. See [SSH shortcuts](#ssh-shortcuts). |
+| A ready-made action | The starter actions above. |
 
-`Ctrl/Cmd+Shift+N` skips the question and starts a workflow.
+`Ctrl/Cmd+Shift+N` in the list starts a workflow at once.
 
 ## Make a command that asks for values
 
-Choose **Command with blanks** and write the command the way you would type it,
-with `{name}` where a value goes:
+Press `Ctrl/Cmd+N` and write the command the way you would type it, with `{name}`
+where a value goes:
 
 ```text
 git switch {branch}
 ```
 
 A blank is its own word, and its name uses lowercase letters, digits, `-` and
-`_`. Use the same name twice to ask for it once. After you accept the command
-the editor shows each blank with the question Automexia will ask, for example
-**Question for {branch}**. Open it to change the wording. Editing the command
-later keeps the questions for blanks that are still there.
+`_`. Use the same name twice to ask for it once. After you accept the command the
+page says what it will ask for. Braces that are part of a command, such as
+`stash@{0}`, are left alone; if `{name}` itself belongs to your command, choose
+**Save it exactly as written**.
+
+To change the wording of a question, choose **More options** and open, for
+example, **Question for {branch}**. Editing the command later keeps the questions
+for blanks that are still there.
 
 When you use the action Automexia asks for each value, then shows the exact
 command before anything reaches your terminal. Each value is passed as one
@@ -143,10 +182,10 @@ word, quoted for your shell, so a value such as `x; rm -rf y` stays text and
 cannot add a second command.
 
 Every word is passed exactly as written, so pipes, redirects, quotes, `$` and
-backticks are not expanded. Automexia says so instead of saving something that
-would quietly do nothing; choose **One command** for a line that needs shell
-syntax. Names, descriptions and questions never run anything and should not
-contain passwords or tokens.
+backticks are not expanded next to a blank. Automexia says so instead of saving
+something that would quietly do nothing; **Save it exactly as written** keeps such
+a line without blanks. Names, descriptions and questions never run anything and
+should not contain passwords or tokens.
 
 A command with blanks is offered in every shell because it is quoted for the
 shell that uses it. **Works in** limits it to the shell of the terminal where you
@@ -180,12 +219,12 @@ action always shows the complete command, however long, and a reason an action
 cannot be used is shown in full too. The preview does not look for the
 program, so it works the same on a machine that does not have it.
 
-## Save a command
+## Change the details in the editor
 
-Choose **New Quick Action** (`Ctrl/Cmd+N` inside the action list), then **One
-command**. Enter a name, the command text and its shell. Description is optional. The shell selector
-keeps PowerShell, CMD, Bash, Zsh and Fish commands separate; the same text can
-have different meanings in different shells.
+**More options** on the page that asks for a name opens the editor with the command
+filled in. So do **Edit** and **Duplicate** on a saved action. Description is
+optional. The shell selector keeps PowerShell, CMD, Bash, Zsh and Fish commands
+separate; the same text can have different meanings in different shells.
 
 Open a field with Enter. `Ctrl/Cmd+A` selects its value, typing or paste replaces
 it, Enter accepts it and Escape cancels that field edit. Paste works in the
@@ -330,7 +369,7 @@ policy are shown as unavailable rather than silently ignoring that policy.
 
 A shortcut turns a host you saved in the [Connection Hub](connection-hub-and-ssh.md)
 into a Quick Action, so reaching it is a search and an Enter instead of typing
-`ssh -l … -p …` again. Choose **New Quick Action**, then **Connect to a saved
+`ssh -l … -p …` again. Choose **New Quick Action**, then **A saved
 host**.
 
 1. **Pick a host.** The page lists the hosts saved in the Connection Hub:
@@ -417,7 +456,7 @@ A typed action can be written to apply to the rows of a table, such as `kubectl`
 pods or `docker ps` output, and to take its values from the row you choose
 instead of asking you to type them.
 
-**In the editor.** Make a **Command with blanks**, for example
+**In the editor.** Make a command with blanks, for example
 `kubectl logs {pod}`, and open **Fill from a table**. It lists each blank, and
 for each you type the name of the table column whose cell fills it (empty means
 you are asked each time). **Also require columns** names further columns the

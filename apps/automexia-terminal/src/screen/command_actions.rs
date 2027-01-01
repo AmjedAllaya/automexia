@@ -30,6 +30,11 @@ impl Screen<'_> {
         action: LastCommandAction,
         clipboard: &mut Clipboard,
     ) {
+        if action == LastCommandAction::Save {
+            // It goes on to ask for a name, so the menu stays for that.
+            self.save_last_command();
+            return;
+        }
         let outcome = self.perform_last_command_action(target, action, clipboard);
         match outcome {
             Ok(()) => self.renderer.command_palette.set_enabled(false),
@@ -107,7 +112,9 @@ impl Screen<'_> {
                 drop(terminal);
                 context.renderable_content.command_rows.follow();
             }
-            LastCommandAction::Reinsert | LastCommandAction::SendToAgent => {
+            LastCommandAction::Reinsert
+            | LastCommandAction::SendToAgent
+            | LastCommandAction::Save => {
                 unreachable!("handled before grid read")
             }
         }
