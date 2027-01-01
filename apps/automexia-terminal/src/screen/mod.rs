@@ -7497,8 +7497,12 @@ impl Screen<'_> {
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);
         let has_animation = self.renderer.needs_redraw();
-        let should_present =
-            any_panel_dirty || has_animation || preview_changed || preview_visible;
+        let card_changed = self.renderer.confirm_quit.appeared_or_left();
+        let should_present = any_panel_dirty
+            || has_animation
+            || preview_changed
+            || preview_visible
+            || card_changed;
         #[cfg(feature = "native-gui-test-hooks")]
         let should_present = should_present || force_present_for_control;
 

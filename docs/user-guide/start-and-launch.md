@@ -219,7 +219,7 @@ terminal. Automexia asks whether it should be that terminal. Choose:
 - **No thanks** to not be asked again.
 
 Typing or clicking outside the question closes it, and it may come back on
-another day.
+another day. A question you answer or close leaves the screen at once.
 
 You can change your mind at any time. In **Settings**, choose **Set as default
 terminal** or **Restore previous default terminal**. The command palette has
