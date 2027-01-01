@@ -7,10 +7,12 @@
 // The method names and the parameter list are those of the Windows interfaces.
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
-use std::ffi::c_void;
-use std::io;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::IntoRawHandle;
+use std::ffi::{c_void, OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::time::Duration;
@@ -24,15 +26,29 @@ use windows_sys::s;
 use windows_sys::Win32::Foundation::{
     SysStringLen, CLASS_E_NOAGGREGATION, E_FAIL, E_POINTER, HANDLE, S_OK,
 };
+use windows_sys::Win32::Storage::FileSystem::{
+    GetFinalPathNameByHandleW, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+};
 use windows_sys::Win32::System::Com::{
     CoGetClassObject, CoGetPSClsid, CoInitializeEx, CoRegisterClassObject,
     CoRegisterPSClsid, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED,
     REGCLS_MULTIPLEUSE, REGCLS_SINGLEUSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
-    LOAD_LIBRARY_SEARCH_SYSTEM32,
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
+
+use crate::automexia::private_fs::{
+    atomic_write_private, ensure_private_child_directory,
+};
+
+/// Windows Terminal's proxy, in the package folder and in the copies.
+const PROXY_FILE: &str = "OpenConsoleProxy.dll";
+/// The installed proxy is a few tens of KiB.
+const MAX_PROXY_BYTES: usize = 4 << 20;
+const MAX_PATH_UNITS: usize = 32_768;
+/// How many folders one cleanup looks at.
+const MAX_OLD_COPIES: usize = 64;
 
 /// The class registered for Automexia; `TERMINAL_CLASS` is the same identifier.
 const CLASS: SystemGuid = SystemGuid::from_u128(0x5b4eb763_e18d_4eac_a009_54eb2f24ac02);
@@ -224,6 +240,7 @@ fn check(result: i32) -> io::Result<()> {
 pub(super) fn receive(
     wait: Duration,
     proxies: Vec<(u128, PathBuf)>,
+    copies: PathBuf,
 ) -> io::Result<Session> {
     let late = |_| io::Error::new(io::ErrorKind::TimedOut, "Windows sent no session");
     let (sessions, incoming) = sync_channel(1);
@@ -231,7 +248,7 @@ pub(super) fn receive(
     std::thread::Builder::new()
         .name("console-handoff".into())
         .spawn(move || {
-            let result = register(sessions, &proxies);
+            let result = register(sessions, &proxies, &copies);
             let serving = result.is_ok();
             let _ = ready.send(result);
             // The apartment, and with it the class, lasts as long as this thread.
@@ -248,10 +265,11 @@ pub(super) fn receive(
 fn register(
     sessions: SyncSender<Session>,
     proxies: &[(u128, PathBuf)],
+    copies: &Path,
 ) -> io::Result<()> {
     // SAFETY: this thread has no apartment yet, and the reserved value is null.
     check(unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) })?;
-    ensure_proxy(proxies)?;
+    ensure_proxy(proxies, copies)?;
     let factory: IClassFactory = Factory {
         sessions,
         wait: WAIT_FOR_WINDOW,
@@ -270,10 +288,11 @@ fn register(
     })
 }
 
-/// Calls from the console host are carried by a proxy that Windows Terminal
-/// registers. Should Windows not give it to this process, load it from the
-/// installed package, for this process only.
-fn ensure_proxy(proxies: &[(u128, PathBuf)]) -> io::Result<()> {
+/// Calls from the console host are carried by a proxy that comes with Windows
+/// Terminal. A package's registrations and code are for its own processes, so
+/// unless the proxy is registered for everyone, a copy of it is loaded for this
+/// process only.
+fn ensure_proxy(proxies: &[(u128, PathBuf)], copies: &Path) -> io::Result<()> {
     if registered_proxy_loads() {
         return Ok(());
     }
@@ -282,12 +301,125 @@ fn ensure_proxy(proxies: &[(u128, PathBuf)]) -> io::Result<()> {
         "Windows Terminal's proxy is not available",
     );
     for (class, folder) in proxies {
-        match load_proxy(*class, folder) {
+        match load_proxy(*class, folder, copies) {
             Ok(()) => return Ok(()),
             Err(error) => last = error,
         }
     }
     Err(last)
+}
+
+/// A checked copy of the proxy, closed to writers while this value lives.
+struct ProxyCopy {
+    /// Where the checked file is, with every link in the way resolved.
+    path: PathBuf,
+    _held: File,
+}
+
+impl ProxyCopy {
+    /// The path comes from the open file, not from the one that was opened: a
+    /// folder link that is pointed elsewhere afterwards changes nothing.
+    fn of(held: File) -> io::Result<Self> {
+        let mut path = vec![0_u16; MAX_PATH_UNITS];
+        // SAFETY: an open file, and the length is that of the writable buffer.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                held.as_raw_handle() as HANDLE,
+                path.as_mut_ptr(),
+                path.len() as u32,
+                0,
+            )
+        } as usize;
+        if length == 0 || length >= path.len() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            path: OsString::from_wide(&path[..length]).into(),
+            _held: held,
+        })
+    }
+}
+
+/// Copy the proxy of the package in `folder` below `copies`, unless the copy
+/// there already has the same bytes as the installed file.
+fn copy_proxy(folder: &Path, copies: &Path) -> io::Result<ProxyCopy> {
+    let installed = read_bounded(&folder.join(PROXY_FILE))?;
+    // A folder for each package version, so that an update never has to replace
+    // a copy that a running window has loaded.
+    let version = folder.file_name().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "the package has no folder")
+    })?;
+    let directory = copies.join(version);
+    let path = directory.join(PROXY_FILE);
+    if let Some(held) = open_if_same(&path, &installed)? {
+        return ProxyCopy::of(held);
+    }
+    std::fs::create_dir_all(copies)?;
+    let private = |error| io::Error::other(format!("proxy copy: {error:?}"));
+    ensure_private_child_directory(&directory).map_err(private)?;
+    let written =
+        atomic_write_private(&directory, &path, &installed, MAX_PROXY_BYTES, ".proxy-");
+    // Another copy of Automexia may have written it in the meantime.
+    let Some(held) = open_if_same(&path, &installed)? else {
+        return Err(written.err().map_or_else(
+            || io::Error::other("the proxy copy differs from the installed file"),
+            private,
+        ));
+    };
+    remove_other_versions(copies, version);
+    ProxyCopy::of(held)
+}
+
+/// Delete the copies for earlier package versions. One that a running window
+/// still uses cannot be deleted and stays until a later update.
+fn remove_other_versions(copies: &Path, keep: &OsStr) {
+    let Ok(entries) = std::fs::read_dir(copies) else {
+        return;
+    };
+    for entry in entries.flatten().take(MAX_OLD_COPIES) {
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_folder && entry.file_name() != keep {
+            let _ = std::fs::remove_file(entry.path().join(PROXY_FILE));
+            let _ = std::fs::remove_dir(entry.path());
+        }
+    }
+}
+
+fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_PROXY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() > MAX_PROXY_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the proxy has an unexpected size",
+        ));
+    }
+    Ok(bytes)
+}
+
+/// The file at `path`, open and closed to writers, if it is an ordinary file
+/// with exactly these bytes.
+fn open_if_same(path: &Path, installed: &[u8]) -> io::Result<Option<File>> {
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path);
+    let file = match opened {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    (&file)
+        .take(installed.len() as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok((bytes == installed).then_some(file))
 }
 
 fn registered_proxy_loads() -> bool {
@@ -315,25 +447,22 @@ fn registered_proxy_loads() -> bool {
     true
 }
 
-fn load_proxy(class: u128, folder: &Path) -> io::Result<()> {
+pub(super) fn load_proxy(class: u128, folder: &Path, copies: &Path) -> io::Result<()> {
     type GetClassObject = unsafe extern "system" fn(
         *const SystemGuid,
         *const SystemGuid,
         *mut *mut c_void,
     ) -> i32;
-    let path: Vec<u16> = folder
-        .join("OpenConsoleProxy.dll")
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect();
+    let copy = copy_proxy(folder, copies)?;
+    let path: Vec<u16> = copy.path.as_os_str().encode_wide().chain(Some(0)).collect();
     // SAFETY: an absolute, terminated path; dependencies come only from the
-    // library's folder and the system's. The module stays loaded.
+    // system's folder, never from the folder of the copy. The module stays
+    // loaded.
     let module = unsafe {
         LoadLibraryExW(
             path.as_ptr(),
             std::ptr::null_mut(),
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
         )
     };
     if module.is_null() {
@@ -472,7 +601,55 @@ mod tests {
     #[test]
     fn waiting_without_a_call_ends() {
         // Either no proxy can be found or nothing calls; both must return.
-        let waited = receive(Duration::from_millis(500), Vec::new());
+        let waited = receive(Duration::from_millis(500), Vec::new(), PathBuf::new());
         assert!(waited.is_err());
+    }
+
+    /// A folder that stands in for an installed package.
+    fn installed(root: &Path, version: &str, proxy: &[u8]) -> PathBuf {
+        let folder = root.join(version);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join(PROXY_FILE), proxy).unwrap();
+        folder
+    }
+
+    #[test]
+    fn the_proxy_is_copied_checked_and_closed_to_writers() {
+        let root = tempfile::tempdir().unwrap();
+        let copies = root.path().join("state").join("handoff");
+        let first = installed(root.path(), "Terminal_1.0", b"first proxy");
+
+        let copy = copy_proxy(&first, &copies).unwrap();
+        let path = copy.path.clone();
+        assert_eq!(std::fs::read(&path).unwrap(), b"first proxy");
+        // Nothing can change the file while it is being loaded.
+        assert!(std::fs::write(&path, b"other").is_err());
+        assert!(std::fs::remove_file(&path).is_err());
+        drop(copy);
+
+        // A copy that differs from the installed file is replaced.
+        std::fs::write(&path, b"changed").unwrap();
+        drop(copy_proxy(&first, &copies).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first proxy");
+
+        // An update gets its own folder, and the earlier copy is removed.
+        let second = installed(root.path(), "Terminal_2.0", b"second proxy");
+        let copy = copy_proxy(&second, &copies).unwrap();
+        assert_eq!(std::fs::read(&copy.path).unwrap(), b"second proxy");
+        assert!(!path.exists());
+        assert!(!copies.join("Terminal_1.0").exists());
+    }
+
+    #[test]
+    fn a_missing_empty_or_oversized_proxy_is_not_copied() {
+        let root = tempfile::tempdir().unwrap();
+        let copies = root.path().join("handoff");
+        let empty = installed(root.path(), "Empty", b"");
+        let oversized =
+            installed(root.path(), "Oversized", &vec![0; MAX_PROXY_BYTES + 1]);
+        for folder in [root.path().join("Missing"), empty, oversized] {
+            assert!(copy_proxy(&folder, &copies).is_err(), "{folder:?}");
+        }
+        assert!(!copies.exists());
     }
 }

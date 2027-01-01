@@ -231,7 +231,9 @@ What you need and what to expect:
 
 - Windows 11, or Windows 10 22H2 with its May 2023 update or later.
 - Windows Terminal 1.22 or later must be installed, because Windows passes
-  programs on through its console host. It is not opened.
+  programs on through its console host. It is not opened. Windows lets no other
+  program load its files where they are, so Automexia keeps a checked copy of one
+  small library in the `state\handoff` folder of its data folder.
 - Programs that run as administrator still open in the Windows console window.
 - The window closes when its program ends, even if the program fails, as the
   Windows console window does.

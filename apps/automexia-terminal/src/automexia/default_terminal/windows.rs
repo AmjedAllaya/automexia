@@ -56,7 +56,10 @@ pub(super) fn receive_session() -> bool {
         .zip(PROXY_CLASSES)
         .filter_map(|(edition, class)| Some((class, package_folder(edition)?)))
         .collect();
-    match handoff::receive(WAIT_FOR_SESSION, proxies) {
+    let copies = rio_backend::config::config_dir_path()
+        .join("state")
+        .join("handoff");
+    match handoff::receive(WAIT_FOR_SESSION, proxies, copies) {
         Ok(session) => {
             *incoming() = Some(session);
             HOSTS_HANDOFF.store(true, Ordering::Relaxed);
@@ -236,6 +239,26 @@ mod tests {
         assert!(package_names("Automexia.NoSuchPackage_0000000000000").is_empty());
         for name in computer().packages {
             assert!(super::super::package_version(&name).is_some(), "{name}");
+        }
+    }
+
+    /// A package's files cannot be loaded by this unpackaged process where
+    /// they are, so this fails without the copy.
+    #[test]
+    fn the_proxy_of_an_installed_terminal_loads() {
+        use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+        // SAFETY: COM stays initialized for the life of the test process.
+        let initialized =
+            unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) };
+        assert!(initialized >= 0);
+        let copies = tempfile::tempdir().unwrap();
+        for (edition, class) in EDITIONS.iter().zip(PROXY_CLASSES) {
+            let Some(folder) = package_folder(edition) else {
+                eprintln!("not installed, so not checked: {}", edition.family);
+                continue;
+            };
+            handoff::load_proxy(class, &folder, &copies.path().join("handoff")).unwrap();
         }
     }
 
