@@ -98,6 +98,20 @@ seconds on the controlled native fixture; no shell remains after the Automexia
 window closes. Other hardware is compared against its recorded same-host
 ceiling rather than this development observation.
 
+### SESSION-05 — administrator window (Windows)
+
+As an ordinary user with User Account Control on, change to another folder in a
+Command Prompt tab, open the command palette and choose **Open as
+Administrator**. Choose No once, then choose it again and accept. In the new
+window run `whoami /groups`, then choose **Open as Administrator** again.
+
+Expected result: No opens nothing and reports nothing. Accepting opens one window
+titled "Administrator: …" whose tabs start with "Admin:", running Command Prompt
+in the configured or home folder, not the folder of the first tab. It lists the
+Administrators group as enabled. The second request opens a tab, not a window.
+The first window is unchanged and still restores the session at its next start
+([ADR 0132](adr/0132-administrator-windows.md)).
+
 ## Search, selection, and clipboard
 
 ### INPUT-01 — search scopes

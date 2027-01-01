@@ -37,6 +37,12 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+Automexia passes `--shell-program=<PROGRAM>` and one `--shell-arg=<ARG>` per
+argument to a window it opens for itself, such as
+[an administrator window](user-guide/start-and-launch.md#9-open-as-administrator-on-windows).
+They are left out of `--help`. Unlike `-e`, no value can be read as an Automexia
+option. Use `-e` in your own shortcuts and scripts.
+
 ## Configuration check
 
 ```text

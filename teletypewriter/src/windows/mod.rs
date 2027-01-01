@@ -236,11 +236,20 @@ fn quoted_argument_units(argument: &str, limit: usize) -> io::Result<usize> {
 /// corrupts paths, commands, and Unicode-adjacent quoting as soon as an
 /// argument contains whitespace or a literal quote.
 fn build_command_line(program: &str, args: &[String]) -> io::Result<String> {
+    quote_arguments(std::iter::once(program).chain(args.iter().map(String::as_str)))
+}
+
+/// Quote the arguments for a Windows API that takes the program separately,
+/// such as ShellExecuteExW, so that the started process reads them back exactly.
+pub fn join_arguments(args: &[String]) -> io::Result<String> {
+    quote_arguments(args.iter().map(String::as_str))
+}
+
+fn quote_arguments<'a>(
+    arguments: impl Iterator<Item = &'a str> + Clone,
+) -> io::Result<String> {
     let mut remaining = conpty::MAX_NATIVE_STRING_UNITS - 1;
-    for (index, argument) in std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
-        .enumerate()
-    {
+    for (index, argument) in arguments.clone().enumerate() {
         if index != 0 {
             remaining = remaining.checked_sub(1).ok_or_else(invalid_command_line)?;
         }
@@ -248,8 +257,7 @@ fn build_command_line(program: &str, args: &[String]) -> io::Result<String> {
     }
     // Keep the established quoting contract. Only bounded arguments reach its
     // allocations; validation includes expansion, separators and final NUL.
-    Ok(std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
+    Ok(arguments
         .map(quote_windows_argument)
         .collect::<Vec<_>>()
         .join(" "))
@@ -552,6 +560,23 @@ mod command_line_tests {
             build_command_line(r"C:\Program Files\PowerShell\7\pwsh.exe", &args).unwrap(),
             r#""C:\Program Files\PowerShell\7\pwsh.exe" --cd "/home/alice/work tree/项目" "say \"hello\"" "C:\trailing path\\" """#
         );
+    }
+
+    #[test]
+    fn joins_arguments_without_a_program_for_shell_execute() {
+        let args = vec![
+            "--working-dir".to_string(),
+            r"C:\Users\fixture\work tree".to_string(),
+            r#"--shell-arg=say "hello""#.to_string(),
+            "--shell-arg=--".to_string(),
+        ];
+        assert_eq!(
+            join_arguments(&args).unwrap(),
+            r#"--working-dir "C:\Users\fixture\work tree" "--shell-arg=say \"hello\"" --shell-arg=--"#
+        );
+        assert_eq!(join_arguments(&[]).unwrap(), "");
+        assert!(join_arguments(&["embedded\0nul".into()]).is_err());
+        assert!(join_arguments(&["x".repeat(conpty::MAX_NATIVE_STRING_UNITS)]).is_err());
     }
 
     #[test]

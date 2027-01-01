@@ -451,7 +451,7 @@ CreateWindow, CloseWindow, ReloadConfig, ToggleQuake,
 ScrollToPrevPrompt, ScrollToNextPrompt,
 CreateTab, CreateLocalTab, MoveCurrentTabToPrev, MoveCurrentTabToNext,
 RenameTab, ReopenClosedTab, ToggleSplitZoom, EqualizeSplits,
-CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates,
+CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates, OpenAsAdministrator,
 SelectPrevTab, SelectNextTab, SelectPrevLocalTab, SelectNextLocalTab,
 SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,
@@ -464,6 +464,10 @@ OpenCommandPalette, OpenConnectionHub, OpenActionCenter,
 OpenExtensionMarketplace, OpenFontBrowser, PreviewSelectedImage, ReceiveChar,
 ReviewApproval, None
 ```
+
+`OpenAsAdministrator` works on Windows only; elsewhere the key goes to the
+terminal program. See
+[Open as Administrator](user-guide/start-and-launch.md#9-open-as-administrator-on-windows).
 
 Parameterized actions are `SelectTab(N)`, `Scroll(N)`, and `Run(PROGRAM
 ARGS...)`. `Run` currently uses a simple whitespace split, not shell parsing;

@@ -19,6 +19,8 @@ pub mod directory_open;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ecosystem;
 pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod elevation;
 #[doc(hidden)]
 pub mod export;
 #[cfg(not(target_arch = "wasm32"))]

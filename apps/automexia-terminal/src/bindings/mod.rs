@@ -293,6 +293,7 @@ impl From<String> for Action {
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
             "checkforupdates" => Some(Action::CheckForUpdates),
+            "openasadministrator" => Some(Action::OpenAsAdministrator),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -518,6 +519,9 @@ pub enum Action {
     RestorePreviousSession,
     OpenProfiles,
     CheckForUpdates,
+
+    /// Open a window with administrator rights, or a tab if this one has them.
+    OpenAsAdministrator,
 
     /// Create a new Automexia tab.
     TabCreateNew,

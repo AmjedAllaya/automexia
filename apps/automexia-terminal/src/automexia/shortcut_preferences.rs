@@ -42,6 +42,7 @@ pub enum PaletteAction {
     OpenProfiles,
     /// Look for a newer release now, and offer it.
     CheckForUpdates,
+    OpenAsAdministrator,
     WindowCreateNew,
     IncreaseFontSize,
     DecreaseFontSize,

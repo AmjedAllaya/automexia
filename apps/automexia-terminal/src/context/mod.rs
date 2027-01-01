@@ -203,6 +203,9 @@ pub struct Context<T: EventListener> {
     shutdown_requested: AtomicBool,
     /// Runs one of Automexia's own screens, which is closed without asking.
     pub(crate) is_app_screen: bool,
+    /// The shell this pane was asked to run, before Automexia adds its own
+    /// arguments, so that an administrator window can start it again.
+    pub(crate) requested_shell: Option<Shell>,
 }
 
 impl<T: rio_backend::event::EventListener> Drop for Context<T> {
@@ -529,6 +532,7 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
         is_app_screen: false,
+        requested_shell: None,
     }
 }
 
@@ -716,6 +720,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
             is_app_screen: false,
+            requested_shell: None,
         })
     }
 
@@ -970,6 +975,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             );
             context.launch_descriptor = launch_descriptor;
             context.environment_capsule = environment_capsule;
+            context.requested_shell = Some(config.shell.clone());
             if history
                 .is_some_and(|history| !context.terminal.lock().restore_display(history))
             {
@@ -1150,6 +1156,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
             is_app_screen: false,
+            requested_shell: Some(config.shell.clone()),
         })
     }
 
@@ -1702,6 +1709,24 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     pub fn check_for_updates(&self) {
         self.event_proxy
             .send_event(RioEvent::CheckForUpdates, self.window_id);
+    }
+
+    pub fn open_as_administrator(&self) {
+        self.event_proxy
+            .send_event(RioEvent::OpenAsAdministrator, self.window_id);
+    }
+
+    /// What "Open as Administrator" starts for the selected pane.
+    pub fn administrator_request(&self) -> crate::automexia::elevation::Request {
+        let current = self.current();
+        let pane = current.requested_shell.as_ref().filter(|_| {
+            !current.is_app_screen && !current.launch_descriptor.is_wsl_setup_install()
+        });
+        crate::automexia::elevation::Request::new(
+            pane,
+            self.config.working_dir.as_deref(),
+            dirs::home_dir(),
+        )
     }
 
     pub fn open_theme_gallery(&self) {

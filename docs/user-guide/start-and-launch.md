@@ -188,7 +188,28 @@ A healthy first session should show:
 
 If icon-aware `ls`/`ll`, prompt metadata, or other shell-enhanced behavior is missing, continue with [Commands and shell workflows](commands-and-shell.md) and [Troubleshooting](../TROUBLESHOOTING.md).
 
-## 9. What to learn next
+## 9. Open as Administrator on Windows
+
+Open the command palette (`Ctrl+Shift+P`) and choose **Open as Administrator**.
+Windows asks for permission, then a second Automexia window opens with
+administrator rights. Its title starts with "Administrator:" and its tabs with
+"Admin:". Choosing No in the Windows prompt opens nothing.
+
+The new window runs the shell of the pane you were in and starts in your
+configured `working-dir`, or else your home folder. It does not start in the
+folder you had changed to. A named profile's environment variables and theme are
+not carried over.
+
+Windows does not allow an administrator tab inside an ordinary window, which is
+why this is a separate window. In that window, **Open as Administrator** just
+opens another tab. The window neither restores nor saves your session, does not
+check for updates and does not register your system-wide hotkey; your ordinary
+windows keep doing that ([ADR 0132](../adr/0132-administrator-windows.md)).
+
+To give it a key, bind the `OpenAsAdministrator` action
+([custom bindings](../KEYBOARD.md#custom-bindings)).
+
+## 10. What to learn next
 
 Read [Workspaces, tabs, and panes](workspace.md) to arrange sessions and choose
 between fresh and cloned splits.

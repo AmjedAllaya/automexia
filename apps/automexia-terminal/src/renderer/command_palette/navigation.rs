@@ -67,6 +67,7 @@ impl Category {
             | MoveTabRight
             | ReopenClosedTab
             | WindowCreateNew
+            | OpenAsAdministrator
             | RestorePreviousSession
             | OpenProfiles
             | Quit => Self::Tabs,

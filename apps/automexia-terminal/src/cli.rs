@@ -1691,6 +1691,22 @@ pub struct TerminalOptions {
     #[clap(short = 'e', long, allow_hyphen_values = true, num_args = 1..)]
     pub command: Vec<String>,
 
+    /// The program of a window that Automexia opens for itself, such as an
+    /// administrator window. Unlike `-e`, no argument of it can be read as an
+    /// option of Automexia.
+    #[clap(long, hide = true, value_name = "PROGRAM", conflicts_with = "command")]
+    pub shell_program: Option<String>,
+
+    /// One argument of `--shell-program`; repeat it for each argument.
+    #[clap(
+        long,
+        hide = true,
+        value_name = "ARG",
+        allow_hyphen_values = true,
+        requires = "shell_program"
+    )]
+    pub shell_arg: Vec<String>,
+
     /// Start the shell in the specified working directory.
     #[clap(short, long, value_hint = ValueHint::FilePath)]
     pub working_dir: Option<String>,
@@ -1715,7 +1731,10 @@ pub struct TerminalOptions {
 impl TerminalOptions {
     /// Shell override passed through the CLI.
     pub fn command(&self) -> Option<Shell> {
-        let (program, args) = self.command.split_first()?;
+        let (program, args) = match &self.shell_program {
+            Some(program) => (program, self.shell_arg.as_slice()),
+            None => self.command.split_first()?,
+        };
         if program.is_empty() {
             return None;
         }

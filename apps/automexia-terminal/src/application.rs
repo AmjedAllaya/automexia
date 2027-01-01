@@ -35,6 +35,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod administrator;
 mod alerts;
 mod color_preview;
 mod decisions;
@@ -423,8 +424,12 @@ impl Application<'_> {
 
         rio_notifier::request_authorization();
 
+        // An administrator window runs beside the ordinary ones. It leaves
+        // their session, updates, global hotkey and warm WSL to them.
+        let apart = crate::automexia::elevation::is_administrator_window();
+
         let mut application = Application {
-            recovery: recovery::Recovery::new(&config, event_proxy.clone()),
+            recovery: recovery::Recovery::new(&config, event_proxy.clone(), apart),
             settings_revision: 1,
             font_preparation: crate::font_loading::FontPreparation::new(
                 event_proxy.clone(),
@@ -444,7 +449,9 @@ impl Application<'_> {
             pending_profile: None,
             #[cfg(windows)]
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
-            update_checks: updates::UpdateChecks::new(event_proxy.clone()),
+            update_checks: (!apart)
+                .then(|| updates::UpdateChecks::new(event_proxy.clone()))
+                .flatten(),
             wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
             decisions: {
                 let proxy = event_proxy.clone();
@@ -499,12 +506,14 @@ impl Application<'_> {
         };
         // Off the startup path: the worker waits before warming a distribution.
         #[cfg(windows)]
-        crate::automexia::wsl::keep_warm::start(
-            rio_backend::config::config_dir_path(),
-            crate::context::launch_broker::windows_system_directory()
-                .map(|directory| directory.join("wsl.exe")),
-            application.config.wsl.keep_warm,
-        );
+        if !apart {
+            crate::automexia::wsl::keep_warm::start(
+                rio_backend::config::config_dir_path(),
+                crate::context::launch_broker::windows_system_directory()
+                    .map(|directory| directory.join("wsl.exe")),
+                application.config.wsl.keep_warm,
+            );
+        }
         application.initialize_extension_inventory();
         application.package_customizations.request_refresh();
         application
@@ -828,6 +837,9 @@ impl Application<'_> {
     /// global hotkey API, the compositor keybinding + a regular
     /// binding cover it there.
     fn setup_quake_hotkey(&mut self) {
+        if crate::automexia::elevation::is_administrator_window() {
+            return;
+        }
         let typed_triggers = crate::bindings::registry::build(&self.config)
             .ok()
             .flatten()
@@ -848,6 +860,9 @@ impl Application<'_> {
         keys: &[rio_backend::config::bindings::KeyBinding],
         typed_triggers: &[String],
     ) -> Result<(), String> {
+        if crate::automexia::elevation::is_administrator_window() {
+            return Ok(());
+        }
         if let Some(hotkeys) = self.global_hotkey.as_mut() {
             hotkeys.try_replace(keys, typed_triggers)?;
             if hotkeys.is_empty() {
@@ -1982,6 +1997,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             }
             RioEventType::Rio(RioEvent::CheckForUpdates) => {
                 self.look_for_update_now(window_id);
+            }
+            RioEventType::Rio(RioEvent::OpenAsAdministrator) => {
+                self.open_administrator_window(window_id);
+            }
+            RioEventType::Rio(RioEvent::Notice(text)) => {
+                updates::banner_in(&mut self.router, window_id, text);
             }
             RioEventType::Rio(RioEvent::UpdateCheckTick) => {
                 if let Some(checks) = &self.update_checks {
