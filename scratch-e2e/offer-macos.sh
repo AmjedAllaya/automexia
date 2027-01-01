@@ -107,7 +107,8 @@ sleep 10
 handlers removed
 rm -f /tmp/ran-by-command
 limit 40 open /tmp/hello.command; echo "open ended with $?"
-sleep 12
+for _ in $(seq 60); do test -e /tmp/ran-by-command && break; sleep 2; done
+pgrep -x Terminal >/dev/null && echo "Terminal is running"
 shot 8-after-removal
 check "a script still runs in Terminal once Automexia is gone" 'test -e /tmp/ran-by-command'
 

@@ -2,36 +2,46 @@
 // mouse. Usage: click use|keep
 #import <Cocoa/Cocoa.h>
 
+// The questions on screen. A later one sits further down and to the right,
+// on top of the earlier ones.
+static NSArray<NSValue *> *questions(void) {
+    NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    NSMutableArray<NSValue *> *found = [NSMutableArray array];
+    for (NSDictionary *window in list) {
+        NSString *owner = window[(id)kCGWindowOwnerName];
+        CGRect bounds;
+        CGRectMakeWithDictionaryRepresentation(
+            (__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &bounds);
+        if ([owner isEqualToString:@"CoreServicesUIAgent"] &&
+            bounds.size.width > 150 && bounds.size.height > 150) {
+            [found addObject:[NSValue valueWithRect:NSRectFromCGRect(bounds)]];
+        }
+    }
+    [found sortUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
+        return a.rectValue.origin.x > b.rectValue.origin.x ? NSOrderedAscending
+                                                           : NSOrderedDescending;
+    }];
+    return found;
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         // Usage: click use|keep <how many questions>. On a fresh test Mac the
         // questions can take several minutes to appear, so this waits for them.
         BOOL use = strcmp(argv[1], "use") == 0;
         int wanted = atoi(argv[2]);
-        int clicks = 0;
+        int answered = 0;
         NSDate *start = [NSDate date];
-        while (clicks < wanted && -[start timeIntervalSinceNow] < 420) {
-            NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
-                kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
-            CGRect found = CGRectZero;
-            for (NSDictionary *window in list) {
-                NSString *owner = window[(id)kCGWindowOwnerName];
-                CGRect bounds;
-                CGRectMakeWithDictionaryRepresentation(
-                    (__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &bounds);
-                if ([owner isEqualToString:@"CoreServicesUIAgent"] &&
-                    bounds.size.width > 150 && bounds.size.height > 150) {
-                    found = bounds;
-                    break;
-                }
-            }
-            if (CGRectIsEmpty(found)) {
+        while (answered < wanted && -[start timeIntervalSinceNow] < 420) {
+            NSArray<NSValue *> *before = questions();
+            if (before.count == 0) {
                 sleep(1);
                 continue;
             }
-            printf("question %d seen after %.0f s\n", clicks + 1, -[start timeIntervalSinceNow]);
             sleep(2);
-            CGPoint point = CGPointMake(CGRectGetMidX(found), CGRectGetMaxY(found) - (use ? 64 : 30));
+            NSRect top = before.firstObject.rectValue;
+            CGPoint point = CGPointMake(NSMidX(top), NSMaxY(top) - (use ? 64 : 30));
             CGEventType kinds[] = { kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp };
             for (int i = 0; i < 3; i++) {
                 CGEventRef event = CGEventCreateMouseEvent(NULL, kinds[i], point, kCGMouseButtonLeft);
@@ -39,11 +49,14 @@ int main(int argc, char **argv) {
                 CFRelease(event);
                 usleep(250000);
             }
-            printf("clicked %s at %.0f,%.0f\n", argv[1], point.x, point.y);
-            clicks++;
-            sleep(2);
+            sleep(3);
+            if (questions().count < before.count) {
+                answered++;
+                printf("answered %s after %.0f s\n", argv[1], -[start timeIntervalSinceNow]);
+            }
         }
-        if (clicks < wanted) printf("only %d of %d questions appeared\n", clicks, wanted);
+        if (answered < wanted) printf("only %d of %d questions were answered\n", answered, wanted);
+        printf("%lu questions left\n", (unsigned long)questions().count);
     }
     return 0;
 }
