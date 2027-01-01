@@ -107,7 +107,7 @@ exit Some(0)
 $ automexia actions show no.such-action --json
 exit Some(1)
 stderr:
-Error: Custom { kind: NotFound, error: "Quick Action \"no.such-action\" was not found" }
+Error: Quick Action "no.such-action" was not found
 
 
 $ automexia aliases list --json

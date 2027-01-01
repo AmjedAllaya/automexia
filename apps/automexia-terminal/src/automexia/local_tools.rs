@@ -398,7 +398,18 @@ fn resolve_tool(program: &str) -> io::Result<PathBuf> {
             }
         }
     }
-    Err(io::Error::new(io::ErrorKind::NotFound, "required tool is missing; install the requested tool explicitly. Nothing was installed"))
+    let name = match program {
+        "rg" => "ripgrep (rg)",
+        "tldr" => "tealdeer (tldr)",
+        other => other,
+    };
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+            "{name} is not installed or not on PATH; install it and try again. \
+             Nothing was installed"
+        ),
+    ))
 }
 
 #[cfg(test)]
