@@ -367,7 +367,7 @@ impl ConfirmQuit {
                 accessible_title: "Quit Automexia?".into(),
                 title: "Close Automexia?".into(),
                 body: [
-                    "All running sessions in this window will be closed.".into(),
+                    "All sessions in this window will be closed.".into(),
                     "This action cannot be undone.".into(),
                 ],
                 first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
@@ -1033,6 +1033,23 @@ mod tests {
             assert!(l.cancel.x + l.cancel.width <= l.quit.x);
             assert!(l.quit.x + l.quit.width <= l.card.x + l.card.width);
             assert!(l.quit.y + l.quit.height <= l.card.y + l.card.height);
+        }
+    }
+
+    #[test]
+    fn every_fixed_body_line_fits_a_full_width_card() {
+        // The room `render` gives a body line, in 13 px characters of a wide
+        // fallback monospace font.
+        let card = ConfirmQuit::layout((1280.0, 720.0, 1.0)).card;
+        let widest = ((card.width - 36.0) / (13.0 * 0.65)) as usize;
+        let mut dialogs: [ConfirmQuit; 5] = Default::default();
+        let [_, recovery, updates, offer, close] = &mut dialogs;
+        recovery.show_recovery(false);
+        updates.show_update_question();
+        offer.show_update_offer("0.0.7-alpha".to_owned());
+        close.show_close_question(ClosingScope::WindowTab, &[Work::Command], true);
+        for line in dialogs.iter().flat_map(|dialog| dialog.words().body) {
+            assert!(line.chars().count() <= widest, "cut off: {line}");
         }
     }
 
