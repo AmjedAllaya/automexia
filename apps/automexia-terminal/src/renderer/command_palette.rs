@@ -6386,6 +6386,18 @@ mod tests {
     }
 
     #[test]
+    fn action_page_semantics_name_its_status_line() {
+        use automexia_ui_model::quick_actions::QuickActionControl as Control;
+        let mut palette = CommandPalette::new();
+        palette.enter_action_page(
+            "Workflow: fixture".into(),
+            vec![Control::new("", "Workflow complete.", "")],
+        );
+        let summary = palette.accessibility_summary().unwrap();
+        assert!(summary.contains("; status Workflow complete.; query focused"));
+    }
+
+    #[test]
     fn focus_skips_explanatory_rows_and_keeps_a_toggled_control_selected() {
         use automexia_ui_model::quick_actions::QuickActionControl as Control;
         let mut palette = CommandPalette::new();
