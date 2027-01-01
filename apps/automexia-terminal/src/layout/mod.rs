@@ -1168,6 +1168,63 @@ mod pane_tab_tests {
     }
 
     #[test]
+    fn equalization_gives_every_pane_of_a_row_or_column_the_same_size() {
+        let split = |grid: &mut ContextGrid<VoidListener>, down: bool, route_id| {
+            let node = if down {
+                grid.try_split_down()
+            } else {
+                grid.try_split_right()
+            }
+            .unwrap();
+            grid.inner
+                .insert(node, ContextGridItem::new(dead(route_id)));
+            grid.current = node;
+        };
+        let pane = |grid: &ContextGrid<VoidListener>, route_id: usize| {
+            *grid
+                .inner
+                .iter()
+                .find(|(_, item)| item.val.route_id == route_id)
+                .unwrap()
+                .0
+        };
+
+        // Three columns: 11, 22 and 33, each split from the one before it.
+        let mut grid = two_panel_grid();
+        split(&mut grid, false, 33);
+        let before = pane_size(&mut grid, 11).0;
+        assert!(before > pane_size(&mut grid, 33).0 * 1.5);
+        grid.reset_panel_styles_to_flexible();
+        let sizes = [11, 22, 33].map(|route| pane_size(&mut grid, route));
+        assert!((sizes[0].0 - sizes[1].0).abs() <= 1.0, "{sizes:?}");
+        assert!((sizes[1].0 - sizes[2].0).abs() <= 1.0, "{sizes:?}");
+
+        // The same from the left, where the long side comes first.
+        let mut grid = two_panel_grid();
+        grid.current = pane(&grid, 11);
+        split(&mut grid, false, 33);
+        grid.reset_panel_styles_to_flexible();
+        let sizes = [11, 33, 22].map(|route| pane_size(&mut grid, route));
+        assert!((sizes[0].0 - sizes[2].0).abs() <= 1.0, "{sizes:?}");
+
+        // Two columns of two and three rows: the columns stay halves, and the
+        // rows of each are equal.
+        let mut grid = two_panel_grid();
+        split(&mut grid, true, 33);
+        split(&mut grid, true, 44);
+        grid.current = pane(&grid, 11);
+        split(&mut grid, true, 55);
+        grid.reset_panel_styles_to_flexible();
+        let sizes = [11, 55, 22, 33, 44].map(|route| pane_size(&mut grid, route));
+        for size in &sizes {
+            assert!((size.0 - sizes[0].0).abs() <= 1.0, "{sizes:?}");
+        }
+        assert!((sizes[0].1 - sizes[1].1).abs() <= 1.0, "{sizes:?}");
+        assert!((sizes[2].1 - sizes[3].1).abs() <= 1.0, "{sizes:?}");
+        assert!((sizes[3].1 - sizes[4].1).abs() <= 1.0, "{sizes:?}");
+    }
+
+    #[test]
     fn geometric_pane_navigation_prefers_directional_beam_and_never_wraps() {
         let panes = [
             (0, [100.0, 100.0, 100.0, 100.0]),
@@ -1992,21 +2049,39 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         self.apply_taffy_layout(sugarloaf)
     }
 
-    /// Reset all nodes (panels and containers) to flexible sizing.
+    /// Share the space equally between the panes of a row or a column. Every
+    /// split holds two sides, so a side that was split again the same way takes
+    /// one share for each of its panes; split the other way it stays one share.
     fn reset_panel_styles_to_flexible(&mut self) {
-        let mut stack = vec![self.root_node];
-        while let Some(node) = stack.pop() {
-            if let Ok(mut style) = self.tree.style(node).cloned() {
-                style.flex_basis = taffy::Dimension::auto();
-                style.flex_grow = 1.0;
-                style.flex_shrink = 1.0;
-                let _ = self.tree.set_style(node, style);
-            }
-            if let Ok(children) = self.tree.children(node) {
-                for child in children {
-                    stack.push(child);
+        let mut nodes = vec![self.root_node];
+        let mut next = 0;
+        while let Some(&node) = nodes.get(next) {
+            nodes.extend(self.tree.children(node).unwrap_or_default());
+            next += 1;
+        }
+        let direction = |tree: &TaffyTree<()>, node| {
+            tree.style(node).map(|style| style.flex_direction).ok()
+        };
+        let mut shares = FxHashMap::default();
+        // Children come after their parent, so backwards every side is known.
+        for &node in nodes.iter().rev() {
+            let own = direction(&self.tree, node);
+            let mut total = 0.0_f32;
+            for child in self.tree.children(node).unwrap_or_default() {
+                let share = if direction(&self.tree, child) == own {
+                    shares.get(&child).copied().unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+                total += share;
+                if let Ok(mut style) = self.tree.style(child).cloned() {
+                    style.flex_basis = taffy::Dimension::auto();
+                    style.flex_grow = share;
+                    style.flex_shrink = 1.0;
+                    let _ = self.tree.set_style(child, style);
                 }
             }
+            shares.insert(node, total.max(1.0));
         }
     }
 
