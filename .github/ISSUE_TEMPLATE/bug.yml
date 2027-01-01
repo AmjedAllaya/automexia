@@ -11,12 +11,14 @@ body:
         private terminal history. For a security problem, use the private
         security form instead of this one.
   - type: textarea
+    id: happened
     attributes:
       label: What happened, and what did you expect?
       placeholder: I split a pane and the new one stayed blank. I expected a shell prompt.
     validations:
       required: true
   - type: textarea
+    id: steps
     attributes:
       label: How can we make it happen again?
       placeholder: |
@@ -25,6 +27,7 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: system
     attributes:
       label: Your system
       options:
@@ -37,17 +40,21 @@ body:
         - BSD or other
     validations:
       required: true
+  # "Report a Problem" in the command palette fills this field in, by its id.
   - type: input
+    id: version
     attributes:
       label: Automexia version
       description: Run `automexia --version`, or say that you built it from source.
     validations:
       required: true
   - type: input
+    id: shell
     attributes:
       label: Shell
       placeholder: PowerShell, Command Prompt, Bash, Zsh or Fish
   - type: textarea
+    id: extra
     attributes:
       label: Screenshots, logs or configuration
       description: Optional. Remove anything private first.
