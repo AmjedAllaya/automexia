@@ -359,6 +359,10 @@ Terminal=false
 Categories=System;TerminalEmulator;
 StartupNotify=true
 StartupWMClass=AutomexiaTerminal
+X-TerminalArgExec=-e
+X-TerminalArgDir=--working-dir=
+X-TerminalArgTitle=--title-placeholder=
+X-TerminalArgAppId=--app-id=
 EOF
 }
 
@@ -456,8 +460,20 @@ remove_portable() {
     return $removed
 }
 
+# Give the computer back its earlier default terminal before the program goes.
+restore_default_terminal() {
+    [ -x "$1" ] || return 0
+    [ "$(id -u)" != 0 ] || return 0
+    "$1" default-terminal disable >/dev/null 2>&1 || true
+}
+
 uninstall_linux() {
     found=0
+    if [ -x "$(application_directory)/automexia" ]; then
+        restore_default_terminal "$(application_directory)/automexia"
+    else
+        restore_default_terminal "$(command -v automexia || true)"
+    fi
     if have dpkg-query && dpkg-query -W -f='${Status}' "$PACKAGE_NAME" 2>/dev/null | grep -q 'ok installed'; then
         find_elevation || die "removing the package needs sudo, doas or root"
         $ELEVATE apt-get remove -y "$PACKAGE_NAME"
@@ -489,6 +505,7 @@ uninstall_macos() {
         *) die "the install record is damaged: $record" ;;
     esac
     if [ -d "$application" ] && [ "$(bundle_identifier "$application")" = "$BUNDLE_ID" ]; then
+        restore_default_terminal "$application/Contents/MacOS/automexia"
         rm -rf "$application"
         say "Removed $application"
     fi

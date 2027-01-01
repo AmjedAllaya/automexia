@@ -5463,7 +5463,7 @@ mod tests {
     }
 
     #[test]
-    fn default_terminal_commands_are_listed_only_on_windows() {
+    fn default_terminal_commands_follow_whether_the_system_has_a_choice() {
         let mut palette = CommandPalette::new();
         assert_eq!(
             palette.offers_default_terminal,
