@@ -2369,10 +2369,8 @@ impl Screen<'_> {
                 && !key.repeat
                 && self.context_manager.dismiss_held()
             {
+                // Keeps the key's release away from the pane that gets focus.
                 self.retain_overlay_key(key);
-                #[cfg(windows)]
-                self.consumed_win32_key_releases
-                    .record_press(key.physical_key);
             }
             return;
         }
