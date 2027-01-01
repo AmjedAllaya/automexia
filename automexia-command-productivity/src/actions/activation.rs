@@ -11,6 +11,7 @@ use std::{
     sync::Arc,
 };
 
+use super::search::{SearchQuery, SearchText};
 use super::table_row::normalized_header;
 use super::validation::starts_like_ssh_option;
 use super::{
@@ -88,6 +89,7 @@ pub struct SearchContext {
 #[derive(Clone, Debug)]
 struct IndexedAction {
     action: Arc<QuickAction>,
+    text: Arc<SearchText>,
     layer: LayerIdentity,
     revision: u64,
     provider: Option<Arc<ProviderActionBinding>>,
@@ -199,6 +201,7 @@ impl ActionIndex {
                     });
                 }
                 indexed.push(IndexedAction {
+                    text: Arc::new(SearchText::of(&action)),
                     action: Arc::new(action),
                     layer: layer.identity.clone(),
                     revision: layer.revision,
@@ -305,7 +308,7 @@ impl ActionIndex {
     ) -> Result<Vec<ActionSearchHit>, IndexError> {
         validate_search_query(query)?;
         let table_header = table_header.map(normalized_header);
-        let normalized = query.trim().to_lowercase();
+        let query = SearchQuery::new(query);
         let mut winners: BTreeMap<&str, (&IndexedAction, usize)> = BTreeMap::new();
         for entry in self
             .actions
@@ -329,9 +332,9 @@ impl ActionIndex {
                         .matches_normalized(header)
                         .then_some(())?;
                 }
-                let score = search_score(&normalized, &entry.action)?;
+                let score = entry.text.score(&query)?;
                 let standing = standing(&entry.action.id);
-                let score = if normalized.is_empty() {
+                let score = if query.is_empty() {
                     score
                 } else {
                     score.saturating_add(standing.search_boost())
@@ -457,45 +460,6 @@ pub fn validate_search_query(query: &str) -> Result<(), IndexError> {
         return Err(IndexError::InvalidQuery);
     }
     Ok(())
-}
-
-fn search_score(query: &str, action: &QuickAction) -> Option<i32> {
-    if query.is_empty() {
-        return Some(0);
-    }
-    [
-        action.display_name.as_str(),
-        action.id.as_str(),
-        action.description.as_str(),
-    ]
-    .into_iter()
-    .chain(action.tags.iter().map(String::as_str))
-    .filter_map(|candidate| fuzzy_score(query, &candidate.to_lowercase()))
-    .max()
-}
-
-fn fuzzy_score(query: &str, candidate: &str) -> Option<i32> {
-    let mut score = 0i32;
-    let mut remaining = candidate.chars();
-    let mut previous: Option<char> = None;
-    for needle in query.chars() {
-        let mut skipped = 0usize;
-        loop {
-            let value = remaining.next()?;
-            let predecessor = previous.replace(value);
-            if value == needle {
-                score += 100 - i32::try_from(skipped.min(90)).unwrap_or(90);
-                if predecessor
-                    .is_none_or(|value| value.is_whitespace() || "-._/".contains(value))
-                {
-                    score += 30;
-                }
-                break;
-            }
-            skipped += 1;
-        }
-    }
-    Some(score - i32::try_from(candidate.chars().count().min(256)).unwrap_or(256))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

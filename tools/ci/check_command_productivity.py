@@ -184,6 +184,7 @@ CP2_PURE_ACTION_FILES = {
     "automexia-command-productivity/src/actions/model.rs",
     "automexia-command-productivity/src/actions/packs.rs",
     "automexia-command-productivity/src/actions/projection.rs",
+    "automexia-command-productivity/src/actions/search.rs",
     "automexia-command-productivity/src/actions/table_row.rs",
     "automexia-command-productivity/src/actions/usage.rs",
     "automexia-command-productivity/src/actions/validation.rs",

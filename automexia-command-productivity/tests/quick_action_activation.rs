@@ -506,54 +506,154 @@ fn score_fixture(label: &str) -> (ActionIndex, QuickAction) {
     (index, candidate)
 }
 
-// Deliberately indexed scalar oracle, independent of a streaming scorer. Case
-// folding remains string-level: Greek final sigma depends on its neighbours.
+// Deliberately indexed scalar oracle, independent of the streaming matcher. Only
+// the name and the identifier of the fixture can match a word here.
 fn reference_search_score(query: &str, action: &QuickAction) -> Option<i32> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Some(0);
-    }
-    [&action.display_name, &action.id, &action.description]
-        .into_iter()
-        .chain(action.tags.iter())
-        .filter_map(|label| {
-            let chars: Vec<_> = label.to_lowercase().chars().collect();
-            let mut start = 0;
-            let mut score = 0;
-            for needle in query.chars() {
-                let found = (start..chars.len()).find(|&index| chars[index] == needle)?;
-                score += 100 - ((found - start).min(90) as i32);
-                if found == 0
-                    || chars[found - 1].is_whitespace()
-                    || ['-', '.', '_', '/'].contains(&chars[found - 1])
-                {
-                    score += 30;
+    let fold = |text: &str| -> Vec<char> {
+        let lower = text.to_lowercase();
+        lower
+            .chars()
+            .map(|c| if c == 'ς' { 'σ' } else { c })
+            .collect()
+    };
+    let (name, id) = (fold(&action.display_name), fold(&action.id));
+    let starts = |text: &[char], at: usize| at == 0 || !text[at - 1].is_alphanumeric();
+    let in_a_row = |word: &[char], text: &[char]| {
+        (0..text.len())
+            .filter(|&at| text[at..].starts_with(word))
+            .map(|at| {
+                let end = at + word.len();
+                let ends = end == text.len() || !text[end].is_alphanumeric();
+                match (starts(text, at), ends) {
+                    (true, true) => 1_050,
+                    (true, false) => 1_000,
+                    (false, _) => 800,
                 }
-                start = found + 1;
-            }
-            Some(score - chars.len().min(256) as i32)
-        })
-        .max()
+            })
+            .max()
+    };
+    let scattered = |word: &[char]| {
+        let (mut start, mut score) = (0, 0);
+        for needle in word {
+            let found = (start..name.len()).find(|&at| name[at] == *needle)?;
+            score += 100 - (found - start).min(90) as i32;
+            score += if starts(&name, found) { 30 } else { 0 };
+            start = found + 1;
+        }
+        Some(score / word.len() as i32 * 500 / 130)
+    };
+    let name_cost = name.len().min(100) as i32;
+    let folded = fold(query);
+    let words: Vec<&[char]> = folded
+        .split(|c| c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut total = 0;
+    for word in &words {
+        let best = in_a_row(word, &name).map(|score| score - name_cost);
+        total += best
+            .max(in_a_row(word, &id).map(|score| score - 60))
+            .or_else(|| scattered(word).map(|score| score - name_cost))?;
+    }
+    let phrase = words.join(&' ');
+    let together = words.len() > 1 && in_a_row(&phrase, &name).is_some();
+    Some(total + if together { 200 } else { 0 })
 }
 
 #[test]
-fn search_preserves_literal_scores_and_contextual_unicode_folding() {
+fn search_scores_whole_words_then_starts_then_insides_then_scattered_letters() {
     for (label, query, expected) in [
-        ("ab", "ab", Some(228)),
-        ("a b", "ab", Some(256)),
-        ("a-b", "ab", Some(256)),
-        ("cab", "ab", Some(196)),
-        ("a🐈b", "ab", Some(226)),
-        ("aaaa", "aa", Some(226)),
+        ("ab", "ab", Some(1_048)),
+        ("abc", "ab", Some(997)),
+        ("cab", "ab", Some(797)),
+        ("a b", "ab", Some(493)),
+        ("a🐈b", "ab", Some(493)),
         ("ab", "ba", None),
-        ("ΟΣ", "ς", Some(97)),
-        ("ΟΣ", "σ", None),
+        // Greek: the same word found whole, and by its start.
+        ("ΟΔΟΣ", "οδός", None),
+        ("ΟΔΟΣ", "οδος", Some(1_046)),
+        ("ΟΣΑ", "ΟΣ", Some(997)),
         ("ab", "  ", Some(0)),
+        // Every word, in any order, and a little more for the same order.
+        ("ab cd", "cd ab", Some(2_090)),
+        ("ab cd", "ab cd", Some(2_290)),
+        ("ab cd", "ab ef", None),
     ] {
         let (index, _) = score_fixture(label);
         let hits = index.search(query, &context(ShellKind::Bash)).unwrap();
-        assert_eq!(hits.first().map(|hit| hit.score), expected);
+        let found = hits.first().map(|hit| hit.score);
+        assert_eq!(found, expected, "{query:?} in {label:?}");
     }
+}
+
+fn saved(id: &str, name: &str, command: &str) -> QuickAction {
+    let mut saved = action(id, ActionScope::GlobalUser, ShellKind::Bash);
+    saved.display_name = name.into();
+    saved.description.clear();
+    saved.tags.clear();
+    saved.placeholders.clear();
+    saved.template = ActionTemplate::RawInsertOnly {
+        shell: ShellKind::Bash,
+        text: command.into(),
+    };
+    saved
+}
+
+fn found(actions: &[QuickAction], query: &str) -> Vec<String> {
+    ActionIndex::build(vec![ActionLayer {
+        identity: LayerIdentity::GlobalUser,
+        revision: 1,
+        actions: actions.to_vec(),
+    }])
+    .unwrap()
+    .search(query, &context(ShellKind::Bash))
+    .unwrap()
+    .iter()
+    .map(|hit| hit.action.display_name.clone())
+    .collect()
+}
+
+#[test]
+fn an_action_is_found_by_any_word_of_its_command_in_any_order() {
+    let mut actions = vec![
+        saved(
+            "web.restart",
+            "Restart the site",
+            "kubectl rollout restart deployment/web",
+        ),
+        saved(
+            "web.logs",
+            "Web logs",
+            "kubectl logs deployment/web --tail 50",
+        ),
+        saved("disk", "Disk space", "df -h"),
+    ];
+    assert_eq!(found(&actions, "rollout"), ["Restart the site"]);
+    assert_eq!(found(&actions, "web rollout kubectl"), ["Restart the site"]);
+    assert_eq!(found(&actions, "--tail"), ["Web logs"]);
+    // A name is what a person gave it, so it comes before a command.
+    assert_eq!(found(&actions, "web"), ["Web logs", "Restart the site"]);
+    assert!(found(&actions, "kubectl disk").is_empty());
+
+    // The steps of a workflow and the blanks of a command are words too.
+    actions.push(action("blank", ActionScope::GlobalUser, ShellKind::Bash));
+    assert_eq!(found(&actions, "printf target"), ["Action blank"]);
+}
+
+#[test]
+fn letters_in_a_row_come_before_scattered_ones_and_ids_nobody_chose_do_not_match() {
+    let actions = vec![
+        saved("action-1a2d28afa7c-1", "Long goodbye sale", "true"),
+        saved("action-1a2d28afa7c-2", "Show the logs", "true"),
+        saved("git.status", "What changed", "true"),
+    ];
+    assert_eq!(
+        found(&actions, "logs"),
+        ["Show the logs", "Long goodbye sale"]
+    );
+    assert_eq!(found(&actions, "git"), ["What changed"]);
+    assert!(found(&actions, "action").is_empty());
+    assert!(found(&actions, "afa7c").is_empty());
 }
 
 #[test]
@@ -571,10 +671,10 @@ fn maximum_length_search_avoids_character_tables() {
             for query in [&query, &label] {
                 let hits = index.search(std::hint::black_box(query), &context).unwrap();
                 assert_eq!(hits.len(), 1);
-                assert_eq!(
-                    hits[0].score,
-                    (query.chars().count() as i32) * 100 + 30 - 256
-                );
+                // The start of the word, or all of it, in a name past the length
+                // that still counts against it.
+                let whole = query.len() == label.len();
+                assert_eq!(hits[0].score, if whole { 950 } else { 900 });
                 std::hint::black_box(hits);
             }
         }

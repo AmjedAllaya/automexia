@@ -14,8 +14,10 @@ palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
 
 The list has your actions at the top, each with the command it types, the ones
 you [use most](#what-comes-first) first, and the other choices below them: make a new one, add ready-made ones, edit or delete,
-import and export, and help. Typing searches your actions and every choice. The
-arrows or Tab move the highlight, and then:
+import and export, and help. Typing searches your actions and every choice: type any
+words of the name, tags, description or command, in any order. `web restart` finds an
+action that types `kubectl rollout restart deployment/web`. The arrows or Tab move the
+highlight, and then:
 
 | Key | What it does with the highlighted action |
 | --- | --- |
@@ -41,7 +43,8 @@ you expect them. Then come the actions you use most, and then the rest by name. 
 you used lately counts for more than what you used long ago: after two weeks
 without use, past uses count for half. A new action starts near the top.
 
-When you search, the best match comes first. Among actions that match about equally
+When you search, the best match comes first: whole words before parts of words, and
+the name before the command. Among actions that match about equally
 well, the one you use more is first. A pin also shows in a search, as the picture in
 front of the name.
 

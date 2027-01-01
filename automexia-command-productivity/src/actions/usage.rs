@@ -23,7 +23,8 @@ const MAX_WEIGHT: f64 = 1_000_000.0;
 /// that is no longer saved is dropped.
 const FORGOTTEN_WEIGHT: f64 = 0.05;
 /// The most that use can add to how well an action matches a search: less than
-/// one more letter matched, more than a slightly longer name takes away.
+/// what sets a whole word apart from the start of one, more than a longer name or
+/// a match in the command instead of the name takes away.
 const MAX_SEARCH_BOOST: f64 = 40.0;
 
 /// How an action stands at one moment.
@@ -301,7 +302,7 @@ mod tests {
         assert_eq!(boost(0.0), 0);
         assert_eq!(boost(1.0), 10);
         assert!(boost(10.0) > boost(3.0));
-        // One more letter matched is worth 100.
+        // A whole word is worth 50 more than the start of one.
         assert!(boost(MAX_WEIGHT) <= 40);
     }
 
