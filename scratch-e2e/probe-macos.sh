@@ -25,11 +25,12 @@ shot() {
     base64 -i /tmp/small.png | fold -w 2000 | sed "s/^/SHOT $1.png /"
 }
 
-answer() { sleep 4; limit 90 osascript scratch-e2e/answer.applescript "$1" 2>&1; sleep 4; }
+clang -fobjc-arc -framework Cocoa -framework CoreGraphics scratch-e2e/click.m -o /tmp/click || exit 1
+answer() { sleep 5; limit 60 /tmp/click "$(echo "$1" | tr 'A-Z' 'a-z')"; sleep 4; }
 
 echo "=== before"; limit 60 /tmp/probe show before
 echo "=== choose Automexia"; limit 60 /tmp/probe set-all "$ours"; shot asked
-answer Use; limit 60 /tmp/probe show confirmed; prefs; shot confirmed
+answer Use; shot clicked; limit 60 /tmp/probe show confirmed; prefs; shot confirmed
 echo "=== choose it again while chosen"; limit 60 /tmp/probe set-all "$ours"; shot asked-again
 echo "=== put Terminal back"; limit 60 /tmp/probe set-all com.apple.Terminal; shot asked-back
 answer Use; limit 60 /tmp/probe show restored; prefs
