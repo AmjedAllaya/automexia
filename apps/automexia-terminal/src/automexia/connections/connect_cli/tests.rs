@@ -541,3 +541,207 @@ fn private_text_stays_out_of_debug_output() {
     let shown = format!("{:?}", parsed.command);
     assert!(!shown.contains("private"), "{shown}");
 }
+
+/// What one command on several servers would run, as `name: arguments`.
+fn group(answer: &Answer) -> Vec<String> {
+    let Ok(Next::Run(job)) = &answer.next else {
+        panic!("no group was planned: {:?}, {}", answer.next, answer.notes);
+    };
+    job.names()
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let arguments = job.arguments(index);
+            assert_eq!(arguments[..2], ["-T", "-oBatchMode=yes"]);
+            let plain = arguments[1..]
+                .iter()
+                .map(|argument| argument.to_str().unwrap())
+                .filter(|argument| !argument.starts_with("-o"))
+                .collect::<Vec<_>>();
+            format!("{name}: {}", plain.join(" "))
+        })
+        .collect()
+}
+
+fn tagged_servers() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.add(&["--tag", "web", "web-02", "two.example.com"]);
+    fixture.add(&[
+        "--tag",
+        "web",
+        "--tag",
+        "eu",
+        "web-01",
+        "deploy@one.example.com",
+    ]);
+    fixture.add(&[
+        "--tag",
+        "db",
+        "--tag",
+        "production",
+        "shop",
+        "db.example.com:2222",
+    ]);
+    fixture
+}
+
+#[test]
+fn a_list_runs_one_command_on_each_server_once_and_in_order() {
+    let fixture = tagged_servers();
+    let answer = fixture.run(&[
+        "web-02, WEB-01,web-02,ops@new.example.com:2200,bastion,",
+        "df",
+        "-h",
+    ]);
+    assert_eq!(
+        group(&answer),
+        [
+            "web-02: two.example.com df -h",
+            "web-01: -l deploy one.example.com df -h",
+            "ops@new.example.com:2200: -p 2200 ops@new.example.com df -h",
+            "bastion: bastion df -h",
+        ]
+    );
+    assert!(answer.out.is_empty() && answer.notes.is_empty());
+    // Work on a whole group is not what the recent list is for.
+    assert!(fixture
+        .servers()
+        .iter()
+        .all(|server| server.last_used_at_ms.is_none()));
+}
+
+#[test]
+fn a_tag_stands_for_its_servers_by_name_in_every_shell() {
+    let fixture = tagged_servers();
+    for typed in ["@web", "tag:web", "@WEB", "tag:eu,@web", "web-01,tag:web"] {
+        let names = group(&fixture.run(&[typed, "df", "-h"]));
+        assert_eq!(
+            names,
+            [
+                "web-01: -l deploy one.example.com df -h",
+                "web-02: two.example.com df -h"
+            ],
+            "{typed}"
+        );
+    }
+    let unknown = fixture.run(&["@wbe", "uptime"]);
+    assert_eq!(
+        unknown.error(),
+        "no saved server has the tag wbe; tags in use: db, eu, production, web"
+    );
+    assert!(Fixture::new()
+        .run(&["@web", "uptime"])
+        .error()
+        .contains("amx connect add --tag"));
+    let listed = fixture.run(&["list", "--names", "--tag", "web"]).out;
+    assert_eq!(listed.lines().collect::<BTreeSet<_>>().len(), 2);
+    let both = fixture.run(&["list", "--names", "--tag", "web", "--tag", "eu"]);
+    assert_eq!(both.out, "web-01\n");
+}
+
+#[test]
+fn a_list_never_guesses_a_name() {
+    let fixture = tagged_servers();
+    for (typed, error) in [
+        (
+            "web-01,web",
+            "in a list each name is written in full; web fits web-02, web-01",
+        ),
+        (
+            "web-01,sho",
+            "in a list each name is written in full; sho fits shop",
+        ),
+        (
+            ",",
+            "that is not a server name or address; write a saved name, a host such as web.example.com, or user@host:port",
+        ),
+        (
+            "web-01,-oProxyCommand=x",
+            "that is not a server name or address; write a saved name, a host such as web.example.com, or user@host:port",
+        ),
+    ] {
+        let answer = fixture.run(&[typed, "uptime"]);
+        assert_eq!(answer.error().replace("web-01, web-02", "web-02, web-01"), error);
+    }
+}
+
+#[test]
+fn a_group_with_production_in_it_needs_a_yes() {
+    let fixture = tagged_servers();
+    let asked = ["web-01,shop", "systemctl", "restart", "app"];
+    assert_eq!(
+        fixture.run(&asked).error(),
+        "nothing was run, because shop is marked production; add --yes to run it without being asked"
+    );
+    let no = fixture.answer(&asked, Some("\n"));
+    assert_eq!(
+        no.notes,
+        "Run it on 2 servers? shop is marked production. [y/N] "
+    );
+    assert_eq!(no.error(), "no server was chosen");
+    assert_eq!(group(&fixture.answer(&asked, Some("y\n"))).len(), 2);
+    assert_eq!(
+        group(&fixture.run(&["--yes", "@production", "uptime"])),
+        ["shop: -p 2222 db.example.com uptime"]
+    );
+    // The same word settles a short name.
+    assert_eq!(
+        fixture.run(&["-y", "sho"]).destination(),
+        "-p 2222 db.example.com"
+    );
+}
+
+#[test]
+fn a_list_without_a_command_opens_one_server_or_asks_which() {
+    let fixture = tagged_servers();
+    for typed in ["web-01,web-02", "@web"] {
+        assert_eq!(
+            fixture.run(&[typed]).error(),
+            "several servers need a command to run, such as: amx connect web-01,web-02 uptime"
+        );
+    }
+    let picked = fixture.answer(&["@web"], Some("2\n"));
+    assert_eq!(picked.destination(), "two.example.com");
+    assert!(!picked.notes.contains("shop"));
+    let only = fixture.run(&["tag:eu"]);
+    assert_eq!(only.destination(), "-l deploy one.example.com");
+    assert_eq!(only.notes, "Opening web-01 (deploy@one.example.com)\n");
+    assert_eq!(
+        fixture.run(&["-t", "@web", "htop"]).error(),
+        "--tty gives one server a terminal; it does not work for a list or a tag"
+    );
+    let printed = fixture.run(&["--print", "@web,bastion"]);
+    assert_eq!(printed.next, Ok(Next::Done));
+    let lines = printed.out.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].starts_with("ssh ") && lines[0].ends_with(" one.example.com"));
+    assert_eq!(lines[2], "ssh bastion");
+}
+
+#[test]
+fn a_saved_name_that_looks_like_a_list_still_opens() {
+    let fixture = Fixture::new();
+    fixture.add(&["rack 3, left", "left.example.com"]);
+    assert_eq!(
+        fixture.run(&["rack 3, left"]).destination(),
+        "left.example.com"
+    );
+    // An address that only looks like a tag is still reached with its user.
+    assert_eq!(fixture.run(&["ops@tag:22"]).destination(), "-p 22 ops@tag");
+}
+
+#[test]
+fn one_command_reaches_a_bounded_number_of_servers() {
+    let fixture = Fixture::new();
+    let many = (0..257)
+        .map(|number| format!("node-{number}.example.com"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fixture.run(&[&many.join(","), "uptime"]).error(),
+        "that is 257 servers; one command runs on at most 256 at a time"
+    );
+    assert_eq!(
+        group(&fixture.run(&[&many[1..].join(","), "uptime"])).len(),
+        256
+    );
+}

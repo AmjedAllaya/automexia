@@ -122,6 +122,43 @@ These are the same servers as in the Connection Hub and the SSH picker. Opening
 either shows what you saved at the prompt. The command runs `ssh` in your own
 pane, so **Connect** in the Hub stays off as before.
 
+### Run one command on several servers
+
+Name the servers with commas, or give them a tag and use that:
+
+```console
+$ amx connect web-01,web-02 uptime
+web-01 |  10:12:03 up 41 days,  2:10,  0 users,  load average: 0.08
+web-02 |  10:12:03 up 12 days, 20:31,  0 users,  load average: 0.31
+Done on 2 servers.
+$ amx connect add --tag web web-03 deploy@web3.example.com
+$ amx connect tag:web df -h /
+```
+
+`@web` is a shorter way to write `tag:web`. PowerShell drops a word that starts
+with `@`, so use `tag:web` or `'@web'` there. Lists can mix names, tags and
+addresses, as in `tag:web,db-01,ops@new.example.com`. Names in a list are written
+in full, so a command never reaches a server you did not mean.
+
+- **Compare servers.** `amx connect --group tag:web cat /etc/os-release` shows
+  equal outputs once, under the names of the servers that gave them. The one that
+  differs stands out.
+- **One after the other.** `amx connect --parallel 1 --stop-on-failure tag:web
+  sudo systemctl restart app` stops at the first server where it fails. Without
+  these options 16 servers are worked on at once.
+- **Production asks first**, once for the whole list. Add `--yes` in a script.
+- **Scripts** get 0 only when the command succeeded on every server. Results are on
+  the standard output; notes and errors are on the error stream.
+- **Which servers?** `amx connect list --tag web` shows them, and
+  `amx connect --print tag:web` prints their `ssh` commands.
+- **Stop it** with `Ctrl+C`; every connection ends.
+
+Options go before the servers, because everything after them is the command. The
+command gets no input and no terminal, so a password, a passphrase or a new host
+key cannot be asked for: open such a server once by its name, or load its key with
+`ssh-add`. Colors and other control characters in the output are removed, so no
+server can write over what another one said.
+
 ## Browse connections with the keyboard
 
 Open **Connection Hub** with `Ctrl+Shift+H` on Windows/Linux or `Cmd+Shift+H`

@@ -266,6 +266,8 @@ pub struct QuickActionReviewView {
     pub manageable: bool,
     /// Whether the person chose once and is being asked to choose again.
     pub confirming: bool,
+    /// Why this is shown instead of being done at once, if there is a reason.
+    pub reason: Option<crate::quick_use::ReviewReason>,
 }
 
 impl QuickActionReviewView {
@@ -308,15 +310,30 @@ impl QuickActionReviewView {
             provider_context: false,
             manageable: false,
             confirming: false,
+            reason: None,
         }
     }
 
-    /// One line under the command saying what choosing the button does.
+    /// Says why the command is shown before it is used.
+    pub fn with_reason(mut self, reason: Option<crate::quick_use::ReviewReason>) -> Self {
+        self.reason = reason;
+        if let Some(line) = reason.and_then(crate::quick_use::ReviewReason::line) {
+            self.accessibility_label.push(' ');
+            self.accessibility_label.push_str(line);
+        }
+        self
+    }
+
+    /// One line under the command: what to check, or what the button does.
     pub fn guidance(&self) -> &'static str {
         if self.confirming {
             "This can change or delete data. Choose again to confirm."
         } else if self.requires_second_confirmation {
             "Check it carefully. You will be asked to confirm."
+        } else if let Some(line) =
+            self.reason.and_then(crate::quick_use::ReviewReason::line)
+        {
+            line
         } else if self.primary_label == "Copy command" {
             "Copies it to your clipboard. Nothing runs."
         } else {
@@ -573,13 +590,14 @@ pub fn help_controls() -> Vec<QuickActionControl> {
     vec![
         QuickActionControl::heading("Use an action"),
         text("1. Pick an action from the list."),
-        text("2. Check the command, then Insert into terminal."),
+        text("2. Its command appears on your prompt. Nothing runs."),
         text("3. Press Enter in the terminal to run it."),
+        text("Right arrow opens an action to edit, copy or delete."),
         QuickActionControl::heading("Add an action"),
         text("Save the last command you ran, or type a new one."),
         text("A {blank} in a command is asked each time."),
         QuickActionControl::heading("Good to know"),
-        text("Deleting data or using admin rights asks twice."),
+        text("Deleting data or using admin rights asks first."),
         text("An action shows only in terminals using its shell."),
         text("Saved in actions/actions.toml in your config folder."),
         QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),

@@ -4328,6 +4328,12 @@ impl Screen<'_> {
             .is_none()
     }
 
+    /// Chooses the highlighted row: what Enter and a click do.
+    pub fn choose_palette_row(&mut self, clipboard: &mut Clipboard) {
+        self.activate_palette_selection(clipboard);
+        self.finish_action_copy(clipboard);
+    }
+
     /// One activation owner for pointer and keyboard. Navigation and empty
     /// results cannot fall through into command execution or PTY input.
     pub fn activate_palette_selection(&mut self, clipboard: &mut Clipboard) {
@@ -4360,7 +4366,7 @@ impl Screen<'_> {
         } else if let Some(id) =
             self.renderer.command_palette.get_selected_action_item_id()
         {
-            self.begin_action_review(&id);
+            self.use_action(&id, automexia_ui_model::quick_use::ActionUse::Insert);
         } else if let Some(id) = self.renderer.command_palette.get_review_manage() {
             self.manage_reviewed_action(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
@@ -4467,8 +4473,14 @@ impl Screen<'_> {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
                 // A click in something to read must not take it away.
-                if !self.renderer.command_palette.is_whats_new() {
-                    self.activate_palette_selection(clipboard);
+                let on_mark = self
+                    .renderer
+                    .command_palette
+                    .details_mark_hit(mouse_x, dimensions);
+                if on_mark && self.show_highlighted_action() {
+                    // The `›` of an action opens its page; the row uses it.
+                } else if !self.renderer.command_palette.is_whats_new() {
+                    self.choose_palette_row(clipboard);
                 }
                 self.mark_dirty();
                 true

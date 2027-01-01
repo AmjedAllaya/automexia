@@ -340,6 +340,12 @@ fn saving_listing_and_removing_servers() {
     session.run(&["connect", "list", "--names"]);
     session.run(&["connect", "db", "--print"]);
     session.run(&["connect", "sh"]);
+    session.run(&["connect", "list", "--tag", "production"]);
+    session.run(&["connect", "--print", "web-01,tag:production"]);
+    session.run(&["connect", "web-01,db"]);
+    session.run(&["connect", "web,db", "uptime"]);
+    session.run(&["connect", "tag:web", "uptime"]);
+    session.run(&["connect", "db,shop", "uptime"]);
     session.run(&["connect", "remove", "db"]);
     session.run(&["connect", "remove", "db", "--yes"]);
     session.record_files();
