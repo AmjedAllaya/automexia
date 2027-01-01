@@ -14,8 +14,6 @@ import subprocess
 import sys
 from typing import Any, Callable, NamedTuple
 
-import yaml
-
 
 ROOT = Path(__file__).resolve().parents[2]
 CODEOWNERS_PATH = ROOT / "CODEOWNERS"
@@ -280,6 +278,10 @@ def validate_tag_ruleset(ruleset: dict[str, Any]) -> None:
 
 
 def workflow(name: str) -> dict[str, Any]:
+    # Imported here: the release setup tool uses this module's GitHub calls and
+    # must run on a Python without PyYAML.
+    import yaml
+
     path = WORKFLOW_ROOT / name
     with path.open("r", encoding="utf-8") as source:
         value = yaml.safe_load(source)

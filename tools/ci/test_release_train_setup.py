@@ -7,6 +7,8 @@ import html
 import io
 import json
 import re
+import subprocess
+import sys
 import unittest
 import urllib.error
 import urllib.parse
@@ -347,6 +349,22 @@ class CommandTests(unittest.TestCase):
         asked = set(re.findall(r"permission-([a-z-]+): (read|write)", train))
         for name, level in asked:
             self.assertEqual(setup.PERMISSIONS[name.replace("-", "_")], level)
+
+
+class StandardLibraryOnly(unittest.TestCase):
+    def test_the_tool_needs_no_installed_package(self) -> None:
+        # The owner runs it with whatever Python they have. -S leaves out
+        # site-packages, so any third-party import fails here.
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "import release_train_setup; release_train_setup.main(['app', '--help'])"
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", code, str(Path(__file__).resolve().parent)],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--timeout", result.stdout)
 
 
 if __name__ == "__main__":
