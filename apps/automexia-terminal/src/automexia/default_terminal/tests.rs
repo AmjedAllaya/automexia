@@ -213,3 +213,20 @@ fn an_ordinary_launch_waits_for_nothing() {
 fn an_ordinary_process_hosts_no_handoff() {
     assert!(!hosts_handoff());
 }
+
+#[test]
+fn a_handed_over_program_is_not_covered_by_the_welcome_screen() {
+    use rio_backend::config::ConfigError;
+
+    assert!(startup_error(true, Some(ConfigError::PathNotFound)).is_none());
+    assert!(matches!(
+        startup_error(false, Some(ConfigError::PathNotFound)),
+        Some(ConfigError::PathNotFound)
+    ));
+    // A configuration that cannot be read is still reported.
+    let invalid = ConfigError::ErrLoadingConfig(String::from("line 1"));
+    assert!(matches!(
+        startup_error(true, Some(invalid)),
+        Some(ConfigError::ErrLoadingConfig(_))
+    ));
+}

@@ -736,6 +736,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let (mut config, config_error) = automexia::theme::load_config_or_default();
+    let config_error =
+        automexia::default_terminal::startup_error(handed_over, config_error);
 
     // Read platform property and overwrite values per OS
     //

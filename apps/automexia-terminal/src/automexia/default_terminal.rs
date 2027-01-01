@@ -155,6 +155,18 @@ pub fn perform(action: Action) -> io::Result<String> {
 }
 
 /// Whether Windows started this process to hand it a session.
+/// The configuration error that a start should still report. A missing file
+/// opens the welcome screen, which would cover a program that Windows handed
+/// over, so that waits for the next ordinary start.
+pub fn startup_error(
+    handed_over: bool,
+    error: Option<rio_backend::config::ConfigError>,
+) -> Option<rio_backend::config::ConfigError> {
+    error.filter(|error| {
+        !(handed_over && matches!(error, rio_backend::config::ConfigError::PathNotFound))
+    })
+}
+
 fn is_handoff_launch(arguments: impl IntoIterator<Item = OsString>) -> bool {
     let mut arguments = arguments.into_iter().skip(1);
     let first = arguments.next();
