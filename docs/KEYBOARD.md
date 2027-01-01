@@ -452,6 +452,7 @@ ScrollToPrevPrompt, ScrollToNextPrompt,
 CreateTab, CreateLocalTab, MoveCurrentTabToPrev, MoveCurrentTabToNext,
 RenameTab, ReopenClosedTab, ToggleSplitZoom, EqualizeSplits,
 CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates, OpenAsAdministrator,
+SetDefaultTerminal, RestoreDefaultTerminal,
 SelectPrevTab, SelectNextTab, SelectPrevLocalTab, SelectNextLocalTab,
 SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,
@@ -468,6 +469,8 @@ ReviewApproval, None
 `OpenAsAdministrator` works on Windows only; elsewhere the key goes to the
 terminal program. See
 [Open as Administrator](user-guide/start-and-launch.md#9-open-as-administrator-on-windows).
+The same is true of `SetDefaultTerminal` and `RestoreDefaultTerminal`; see
+[default terminal](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows).
 
 Parameterized actions are `SelectTab(N)`, `Scroll(N)`, and `Run(PROGRAM
 ARGS...)`. `Run` currently uses a simple whitespace split, not shell parsing;

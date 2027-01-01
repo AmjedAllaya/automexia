@@ -177,6 +177,8 @@ dunce = "1.0.5"
 rfd = { workspace = true, features = ["common-controls-v6"] }
 tinyvec = { version = "1.8.1", features = ["alloc"] }
 winreg = { workspace = true }
+# The class Windows calls to hand a console session over (ADR 0133).
+windows-core = "0.62.2"
 windows-sys = { workspace = true, features = [
     "Win32_System_Com",
     "Win32_System_Console",
@@ -196,6 +198,7 @@ windows-sys = { workspace = true, features = [
     "Win32_System_JobObjects",
     "Win32_System_SystemInformation",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_Pipes",
     "Win32_System_RemoteDesktop",
     "Win32_Graphics_Gdi",

@@ -1,0 +1,478 @@
+//! The COM server that Windows calls to hand a session over (ADR 0133).
+//!
+//! The console host is Windows Terminal's. It starts this program as a local
+//! server, creates the class below and calls one method with the handles of a
+//! session whose program already runs.
+
+// The method names and the parameter list are those of the Windows interfaces.
+#![allow(non_snake_case, clippy::too_many_arguments)]
+
+use std::ffi::c_void;
+use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::IntoRawHandle;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::time::Duration;
+
+use teletypewriter::{ConsoleHandoff, Pty};
+use windows_core::{
+    implement, interface, IUnknown, IUnknown_Vtbl, Interface, BOOL, GUID, HRESULT,
+};
+use windows_sys::core::GUID as SystemGuid;
+use windows_sys::s;
+use windows_sys::Win32::Foundation::{
+    SysStringLen, CLASS_E_NOAGGREGATION, E_FAIL, E_POINTER, HANDLE, S_OK,
+};
+use windows_sys::Win32::System::Com::{
+    CoGetClassObject, CoGetPSClsid, CoInitializeEx, CoRegisterClassObject,
+    CoRegisterPSClsid, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED,
+    REGCLS_MULTIPLEUSE, REGCLS_SINGLEUSE,
+};
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+    LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
+
+/// The class registered for Automexia; `TERMINAL_CLASS` is the same identifier.
+const CLASS: SystemGuid = SystemGuid::from_u128(0x5b4eb763_e18d_4eac_a009_54eb2f24ac02);
+const HANDOFF_INTERFACE: SystemGuid =
+    SystemGuid::from_u128(0x6f23da90_15c5_4203_9db0_64e73f1b1b00);
+const PROXY_FACTORY_INTERFACE: SystemGuid =
+    SystemGuid::from_u128(0xd5f569d0_593b_101a_b569_08002b2dbf7a);
+
+/// How long the console host waits for a window before it keeps the session.
+const WAIT_FOR_WINDOW: Duration = Duration::from_secs(20);
+/// Longer titles are cut.
+const MAX_TITLE_UNITS: u32 = 1024;
+
+/// A session that Windows handed over and that waits to be shown.
+pub struct Session {
+    handoff: ConsoleHandoff,
+    title: Option<String>,
+    shown: SyncSender<bool>,
+}
+
+impl Session {
+    /// The title that the console window would have had.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Show the session. If this fails, or the session is dropped, the console
+    /// host shows the program in its own window instead.
+    pub fn attach(self, columns: u16, rows: u16) -> io::Result<Pty> {
+        let pty = self.handoff.attach(columns, rows);
+        let _ = self.shown.send(pty.is_ok());
+        pty
+    }
+}
+
+/// The start of `TERMINAL_STARTUP_INFO`; the rest places a console window.
+#[repr(C)]
+struct StartupInfo {
+    title: *const u16,
+}
+
+/// # Safety
+/// `startup` is null or points to a `TERMINAL_STARTUP_INFO` whose title is null
+/// or a `BSTR`.
+unsafe fn startup_title(startup: *const StartupInfo) -> Option<String> {
+    let title = unsafe { startup.as_ref() }?.title;
+    if title.is_null() {
+        return None;
+    }
+    // SAFETY: a BSTR carries its own length, and that many units follow it.
+    let units = unsafe {
+        let length = SysStringLen(title).min(MAX_TITLE_UNITS);
+        std::slice::from_raw_parts(title, length as usize)
+    };
+    let title: String = String::from_utf16_lossy(units)
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    (!title.is_empty()).then_some(title)
+}
+
+#[interface("00000001-0000-0000-C000-000000000046")]
+unsafe trait IClassFactory: IUnknown {
+    unsafe fn CreateInstance(
+        &self,
+        outer: *mut c_void,
+        iid: *const GUID,
+        object: *mut *mut c_void,
+    ) -> HRESULT;
+    unsafe fn LockServer(&self, lock: BOOL) -> HRESULT;
+}
+
+/// Windows Terminal's `ITerminalHandoff3`.
+#[interface("6F23DA90-15C5-4203-9DB0-64E73F1B1B00")]
+unsafe trait ITerminalHandoff3: IUnknown {
+    unsafe fn EstablishPtyHandoff(
+        &self,
+        input: *mut HANDLE,
+        output: *mut HANDLE,
+        signal: HANDLE,
+        reference: HANDLE,
+        server: HANDLE,
+        client: HANDLE,
+        startup: *const StartupInfo,
+    ) -> HRESULT;
+}
+
+#[implement(ITerminalHandoff3)]
+struct Terminal {
+    sessions: SyncSender<Session>,
+    wait: Duration,
+}
+
+impl ITerminalHandoff3_Impl for Terminal_Impl {
+    unsafe fn EstablishPtyHandoff(
+        &self,
+        input: *mut HANDLE,
+        output: *mut HANDLE,
+        signal: HANDLE,
+        reference: HANDLE,
+        server: HANDLE,
+        client: HANDLE,
+        startup: *const StartupInfo,
+    ) -> HRESULT {
+        if input.is_null() || output.is_null() {
+            return HRESULT(E_POINTER);
+        }
+        // SAFETY: both out pointers are writable; COM passes the handles and
+        // the startup information for the length of this call.
+        let (accepted, title) = unsafe {
+            input.write(std::ptr::null_mut());
+            output.write(std::ptr::null_mut());
+            (
+                ConsoleHandoff::accept(signal, reference, server, client),
+                startup_title(startup),
+            )
+        };
+        let Ok((handoff, pipes)) = accepted else {
+            return HRESULT(E_FAIL);
+        };
+        let (shown, answer) = sync_channel(1);
+        let session = Session {
+            handoff,
+            title,
+            shown,
+        };
+        // Only a session that a window shows is taken from the console host.
+        if self.sessions.try_send(session).is_err()
+            || answer.recv_timeout(self.wait) != Ok(true)
+        {
+            return HRESULT(E_FAIL);
+        }
+        // SAFETY: as above. The console host owns the pipe ends from here.
+        unsafe {
+            input.write(pipes.input.into_raw_handle());
+            output.write(pipes.output.into_raw_handle());
+        }
+        HRESULT(S_OK)
+    }
+}
+
+#[implement(IClassFactory)]
+struct Factory {
+    sessions: SyncSender<Session>,
+    wait: Duration,
+}
+
+impl IClassFactory_Impl for Factory_Impl {
+    unsafe fn CreateInstance(
+        &self,
+        outer: *mut c_void,
+        iid: *const GUID,
+        object: *mut *mut c_void,
+    ) -> HRESULT {
+        if iid.is_null() || object.is_null() {
+            return HRESULT(E_POINTER);
+        }
+        // SAFETY: the out pointer is writable.
+        unsafe { object.write(std::ptr::null_mut()) };
+        if !outer.is_null() {
+            return HRESULT(CLASS_E_NOAGGREGATION);
+        }
+        let terminal: ITerminalHandoff3 = Terminal {
+            sessions: self.sessions.clone(),
+            wait: self.wait,
+        }
+        .into();
+        // SAFETY: both pointers were checked and come from the caller.
+        unsafe { terminal.query(iid, object) }
+    }
+
+    unsafe fn LockServer(&self, _lock: BOOL) -> HRESULT {
+        HRESULT(S_OK)
+    }
+}
+
+fn check(result: i32) -> io::Result<()> {
+    if result < 0 {
+        Err(io::Error::other(format!(
+            "COM failed (HRESULT {result:#010x})"
+        )))
+    } else {
+        Ok(())
+    }
+}
+
+/// Register the class for one use and wait for the session. `proxies` are the
+/// proxy classes and folders of the installed Windows Terminal editions.
+pub(super) fn receive(
+    wait: Duration,
+    proxies: Vec<(u128, PathBuf)>,
+) -> io::Result<Session> {
+    let late = |_| io::Error::new(io::ErrorKind::TimedOut, "Windows sent no session");
+    let (sessions, incoming) = sync_channel(1);
+    let (ready, registered) = sync_channel(1);
+    std::thread::Builder::new()
+        .name("console-handoff".into())
+        .spawn(move || {
+            let result = register(sessions, &proxies);
+            let serving = result.is_ok();
+            let _ = ready.send(result);
+            // The apartment, and with it the class, lasts as long as this thread.
+            if serving {
+                loop {
+                    std::thread::park();
+                }
+            }
+        })?;
+    registered.recv_timeout(wait).map_err(late)??;
+    incoming.recv_timeout(wait).map_err(late)
+}
+
+fn register(
+    sessions: SyncSender<Session>,
+    proxies: &[(u128, PathBuf)],
+) -> io::Result<()> {
+    // SAFETY: this thread has no apartment yet, and the reserved value is null.
+    check(unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) })?;
+    ensure_proxy(proxies)?;
+    let factory: IClassFactory = Factory {
+        sessions,
+        wait: WAIT_FOR_WINDOW,
+    }
+    .into();
+    let mut cookie = 0;
+    // SAFETY: the factory is a live COM object, and COM keeps its own reference.
+    check(unsafe {
+        CoRegisterClassObject(
+            &CLASS,
+            factory.as_raw(),
+            CLSCTX_LOCAL_SERVER,
+            REGCLS_SINGLEUSE as u32,
+            &mut cookie,
+        )
+    })
+}
+
+/// Calls from the console host are carried by a proxy that Windows Terminal
+/// registers. Should Windows not give it to this process, load it from the
+/// installed package, for this process only.
+fn ensure_proxy(proxies: &[(u128, PathBuf)]) -> io::Result<()> {
+    if registered_proxy_loads() {
+        return Ok(());
+    }
+    let mut last = io::Error::new(
+        io::ErrorKind::NotFound,
+        "Windows Terminal's proxy is not available",
+    );
+    for (class, folder) in proxies {
+        match load_proxy(*class, folder) {
+            Ok(()) => return Ok(()),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+fn registered_proxy_loads() -> bool {
+    let mut class = SystemGuid::from_u128(0);
+    // SAFETY: a lookup with a readable IID and a writable class.
+    if unsafe { CoGetPSClsid(&HANDOFF_INTERFACE, &mut class) } < 0 {
+        return false;
+    }
+    let mut factory = std::ptr::null_mut();
+    // SAFETY: readable identifiers and a writable out pointer.
+    let result = unsafe {
+        CoGetClassObject(
+            &class,
+            CLSCTX_INPROC_SERVER,
+            std::ptr::null(),
+            &PROXY_FACTORY_INTERFACE,
+            &mut factory,
+        )
+    };
+    if result < 0 || factory.is_null() {
+        return false;
+    }
+    // SAFETY: a successful call returned an owned interface pointer.
+    drop(unsafe { IUnknown::from_raw(factory) });
+    true
+}
+
+fn load_proxy(class: u128, folder: &Path) -> io::Result<()> {
+    type GetClassObject = unsafe extern "system" fn(
+        *const SystemGuid,
+        *const SystemGuid,
+        *mut *mut c_void,
+    ) -> i32;
+    let path: Vec<u16> = folder
+        .join("OpenConsoleProxy.dll")
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    // SAFETY: an absolute, terminated path; dependencies come only from the
+    // library's folder and the system's. The module stays loaded.
+    let module = unsafe {
+        LoadLibraryExW(
+            path.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    if module.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the module is loaded, and the name is terminated.
+    let entry = unsafe { GetProcAddress(module, s!("DllGetClassObject")) }
+        .ok_or_else(io::Error::last_os_error)?;
+    // SAFETY: this is the documented signature of the export.
+    let entry: GetClassObject = unsafe { std::mem::transmute(entry) };
+    let class = SystemGuid::from_u128(class);
+    let mut factory = std::ptr::null_mut();
+    // SAFETY: readable identifiers and a writable out pointer.
+    check(unsafe { entry(&class, &PROXY_FACTORY_INTERFACE, &mut factory) })?;
+    if factory.is_null() {
+        return Err(io::Error::other("the proxy gave no factory"));
+    }
+    // SAFETY: a successful call returned an owned interface pointer.
+    let factory = unsafe { IUnknown::from_raw(factory) };
+    let mut cookie = 0;
+    // SAFETY: a live factory; COM keeps its own reference. The identifiers are
+    // readable for both calls.
+    check(unsafe {
+        CoRegisterClassObject(
+            &class,
+            factory.as_raw(),
+            CLSCTX_INPROC_SERVER,
+            REGCLS_MULTIPLEUSE as u32,
+            &mut cookie,
+        )
+    })?;
+    check(unsafe { CoRegisterPSClsid(&HANDOFF_INTERFACE, &class) })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::mpsc::Receiver;
+
+    use super::*;
+
+    fn terminal(wait: Duration) -> (ITerminalHandoff3, Receiver<Session>) {
+        let (sessions, incoming) = sync_channel(1);
+        let factory: IClassFactory = Factory { sessions, wait }.into();
+        let mut object = std::ptr::null_mut();
+        // SAFETY: a readable identifier and a writable out pointer.
+        let created = unsafe {
+            factory.CreateInstance(
+                std::ptr::null_mut(),
+                &ITerminalHandoff3::IID,
+                &mut object,
+            )
+        };
+        assert_eq!(created, HRESULT(S_OK));
+        // SAFETY: CreateInstance returned an owned pointer of this interface.
+        (unsafe { ITerminalHandoff3::from_raw(object) }, incoming)
+    }
+
+    /// Call the method with stand-in handles; returns its result and whether
+    /// it gave both pipe ends.
+    fn call(terminal: &ITerminalHandoff3) -> (HRESULT, bool) {
+        let file = File::open("NUL").unwrap();
+        let handle = file.as_raw_handle() as HANDLE;
+        let mut input = std::ptr::null_mut();
+        let mut output = std::ptr::null_mut();
+        // SAFETY: four open handles, two writable out pointers, no startup.
+        let result = unsafe {
+            terminal.EstablishPtyHandoff(
+                &mut input,
+                &mut output,
+                handle,
+                handle,
+                handle,
+                handle,
+                std::ptr::null(),
+            )
+        };
+        let given = !input.is_null() && !output.is_null();
+        if given {
+            use std::os::windows::io::{FromRawHandle, OwnedHandle};
+            // SAFETY: the method gave these two handles to its caller.
+            unsafe {
+                drop(OwnedHandle::from_raw_handle(input));
+                drop(OwnedHandle::from_raw_handle(output));
+            }
+        }
+        (result, given)
+    }
+
+    #[test]
+    fn pipes_are_given_only_for_a_session_that_a_window_shows() {
+        for shown in [true, false] {
+            let (terminal, incoming) = terminal(Duration::from_secs(30));
+            let window = std::thread::spawn(move || {
+                let session = incoming.recv().unwrap();
+                session.shown.send(shown).unwrap();
+            });
+            let expected = if shown { S_OK } else { E_FAIL };
+            assert_eq!(call(&terminal), (HRESULT(expected), shown));
+            window.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_dropped_or_ignored_session_stays_with_the_console_host() {
+        let (dropped, incoming) = terminal(Duration::from_secs(30));
+        let window = std::thread::spawn(move || drop(incoming.recv().unwrap()));
+        assert_eq!(call(&dropped), (HRESULT(E_FAIL), false));
+        window.join().unwrap();
+
+        let (ignored, _incoming) = terminal(Duration::from_millis(50));
+        assert_eq!(call(&ignored), (HRESULT(E_FAIL), false));
+    }
+
+    #[test]
+    fn the_title_is_read_from_the_startup_information() {
+        // A BSTR is its byte length, then the units, then a zero.
+        let mut memory: Vec<u16> = vec![8, 0];
+        memory.extend("ab\u{7}c".encode_utf16());
+        memory.push(0);
+        let startup = StartupInfo {
+            title: memory[2..].as_ptr(),
+        };
+        // SAFETY: a structure whose title is laid out as a BSTR.
+        assert_eq!(unsafe { startup_title(&startup) }.as_deref(), Some("abc"));
+        let untitled = StartupInfo {
+            title: std::ptr::null(),
+        };
+        // SAFETY: as above, with no title.
+        assert_eq!(unsafe { startup_title(&untitled) }, None);
+        // SAFETY: null is allowed.
+        assert_eq!(unsafe { startup_title(std::ptr::null()) }, None);
+    }
+
+    #[test]
+    fn waiting_without_a_call_ends() {
+        // Either no proxy can be found or nothing calls; both must return.
+        let waited = receive(Duration::from_millis(500), Vec::new());
+        assert!(waited.is_err());
+    }
+}

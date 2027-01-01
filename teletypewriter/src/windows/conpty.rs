@@ -61,6 +61,12 @@ type CreatePseudoConsoleFn =
 type ResizePseudoConsoleFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
 type ClosePseudoConsoleFn = unsafe extern "system" fn(HPCON);
 type ReparentPseudoConsoleFn = unsafe extern "system" fn(HPCON, HWND) -> HRESULT;
+type PackPseudoConsoleFn =
+    unsafe extern "system" fn(HANDLE, HANDLE, HANDLE, *mut HPCON) -> HRESULT;
+type ReleasePseudoConsoleFn = unsafe extern "system" fn(HPCON) -> HRESULT;
+
+mod handoff;
+pub use handoff::{console_handoff_available, ConsoleHandoff, ConsoleHandoffPipes};
 
 // Own exactly the module reference acquired by one successful LoadLibraryExW.
 // Never construct this guard from a borrowed GetModuleHandleW result.
@@ -136,6 +142,8 @@ struct ConptyApi {
     close: ClosePseudoConsoleFn,
     /// Only the bundled DLL can do this; the in-box API has no such call.
     reparent: Option<ReparentPseudoConsoleFn>,
+    /// Takes over a session that Windows started elsewhere (bundled DLL only).
+    adopt: Option<(PackPseudoConsoleFn, ReleasePseudoConsoleFn)>,
     // Retained through every call, including Conpty::drop and early failures.
     _library: Option<ConptyLibrary>,
 }
@@ -155,6 +163,7 @@ impl ConptyApi {
                     resize: ResizePseudoConsole,
                     close: ClosePseudoConsole,
                     reparent: None,
+                    adopt: None,
                     _library: None,
                 }
             }
@@ -191,12 +200,20 @@ impl ConptyApi {
             // Optional: an older DLL still runs sessions without it.
             let reparent_fn =
                 GetProcAddress(library.0, s!("ConptyReparentPseudoConsole"));
+            let pack_fn = GetProcAddress(library.0, s!("ConptyPackPseudoConsole"));
+            let release_fn = GetProcAddress(library.0, s!("ConptyReleasePseudoConsole"));
             Some(Self {
                 create: mem::transmute::<LoadedFn, CreatePseudoConsoleFn>(create_fn),
                 resize: mem::transmute::<LoadedFn, ResizePseudoConsoleFn>(resize_fn),
                 close: mem::transmute::<LoadedFn, ClosePseudoConsoleFn>(close_fn),
                 reparent: reparent_fn.map(|function| {
                     mem::transmute::<LoadedFn, ReparentPseudoConsoleFn>(function)
+                }),
+                adopt: pack_fn.zip(release_fn).map(|(pack, release)| {
+                    (
+                        mem::transmute::<LoadedFn, PackPseudoConsoleFn>(pack),
+                        mem::transmute::<LoadedFn, ReleasePseudoConsoleFn>(release),
+                    )
                 }),
                 _library: Some(library),
             })
@@ -823,6 +840,7 @@ mod resize_tests {
                 resize: resize_stub,
                 close: close_stub,
                 reparent: None,
+                adopt: None,
                 _library: None,
             },
             managed_job: None,
@@ -854,6 +872,7 @@ mod resize_tests {
                 resize: resize_stub,
                 close: close_stub,
                 reparent: None,
+                adopt: None,
                 _library: None,
             },
             managed_job: None,

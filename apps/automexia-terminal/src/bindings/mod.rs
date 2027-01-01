@@ -294,6 +294,8 @@ impl From<String> for Action {
             "openprofiles" => Some(Action::OpenProfiles),
             "checkforupdates" => Some(Action::CheckForUpdates),
             "openasadministrator" => Some(Action::OpenAsAdministrator),
+            "setdefaultterminal" => Some(Action::SetDefaultTerminal),
+            "restoredefaultterminal" => Some(Action::RestoreDefaultTerminal),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -522,6 +524,12 @@ pub enum Action {
 
     /// Open a window with administrator rights, or a tab if this one has them.
     OpenAsAdministrator,
+
+    /// Have Windows open new console programs in Automexia.
+    SetDefaultTerminal,
+
+    /// Put the earlier Windows default terminal back.
+    RestoreDefaultTerminal,
 
     /// Create a new Automexia tab.
     TabCreateNew,

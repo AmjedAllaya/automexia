@@ -86,6 +86,20 @@ disk image. They exit with `0` on success, or when there is nothing newer to
 install, and with `1` otherwise. See
 [Installing an update](UPDATES.md#installing-an-update).
 
+## Default terminal
+
+```text
+automexia default-terminal enable
+automexia default-terminal disable
+automexia default-terminal status
+```
+
+Windows only. `enable` makes console programs that you start outside Automexia
+open in an Automexia window; `disable` puts the earlier default terminal back;
+`status` says which applies. `enable` exits with status 1 and says what is missing
+on a computer that cannot do this. See
+[Make Automexia the default terminal](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,

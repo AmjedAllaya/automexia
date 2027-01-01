@@ -984,9 +984,17 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             return Ok(context);
         }
 
+        // The first tab of a handed-over launch shows the program that Windows
+        // gave this process instead of starting one (ADR 0133).
+        let handed_over = crate::automexia::default_terminal::take_session();
+        let started_here = handed_over.is_none();
+
         // No process can start in a folder that is not there. The session then
         // starts as if none had been asked for.
-        if let Some(directory) = launch_descriptor.starting_directory() {
+        if let Some(directory) = launch_descriptor
+            .starting_directory()
+            .filter(|_| started_here)
+        {
             if !working_dir::is_usable(directory) {
                 start_folder::explain(directory, &event_proxy, window_id);
                 launch_descriptor.clear_starting_directory();
@@ -1021,8 +1029,17 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }
         // Installing WSL reports its own progress; a distribution that has to
         // boot first leaves the pane empty.
-        if launch_descriptor.is_wsl() && !launch_descriptor.is_wsl_setup_install() {
+        if started_here
+            && launch_descriptor.is_wsl()
+            && !launch_descriptor.is_wsl_setup_install()
+        {
             terminal.expect_wsl_start();
+        }
+        if let Some(title) = handed_over.as_ref().and_then(|session| session.title()) {
+            rio_backend::performer::handler::Handler::set_title(
+                &mut terminal,
+                Some(title.into()),
+            );
         }
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
@@ -1085,17 +1102,21 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
 
         #[cfg(target_os = "windows")]
         {
-            pty = match create_pty(
-                launch_descriptor.program(),
-                launch_descriptor.args().to_vec(),
-                &launch_descriptor
-                    .starting_directory()
-                    .map(ToOwned::to_owned),
-                (!launch_descriptor.environment().is_empty())
-                    .then(|| launch_descriptor.environment().to_vec()),
-                cols,
-                rows,
-            ) {
+            let session = match handed_over {
+                Some(session) => session.attach(cols, rows),
+                None => create_pty(
+                    launch_descriptor.program(),
+                    launch_descriptor.args().to_vec(),
+                    &launch_descriptor
+                        .starting_directory()
+                        .map(ToOwned::to_owned),
+                    (!launch_descriptor.environment().is_empty())
+                        .then(|| launch_descriptor.environment().to_vec()),
+                    cols,
+                    rows,
+                ),
+            };
+            pty = match session {
                 Ok(created_pty) => created_pty,
                 Err(err) => {
                     tracing::error!("{err:?}");
@@ -1109,7 +1130,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 .map(std::num::NonZeroU32::get)
                 .unwrap_or(0);
             // A WSL profile, split, clone or recovered session counts as WSL use.
-            if launch_descriptor.is_wsl() {
+            if started_here && launch_descriptor.is_wsl() {
                 use crate::automexia::wsl::keep_warm;
                 if let Some(target) = keep_warm::Target::from_launch(
                     launch_descriptor.args(),
@@ -1156,7 +1177,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
             is_app_screen: false,
-            requested_shell: Some(config.shell.clone()),
+            requested_shell: started_here.then(|| config.shell.clone()),
         })
     }
 
@@ -1714,6 +1735,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     pub fn open_as_administrator(&self) {
         self.event_proxy
             .send_event(RioEvent::OpenAsAdministrator, self.window_id);
+    }
+
+    pub fn set_default_terminal(&self, set: bool) {
+        self.event_proxy
+            .send_event(RioEvent::SetDefaultTerminal(set), self.window_id);
     }
 
     /// What "Open as Administrator" starts for the selected pane.
