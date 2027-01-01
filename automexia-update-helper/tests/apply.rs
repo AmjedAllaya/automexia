@@ -265,7 +265,9 @@ fn a_second_change_at_the_same_time_is_refused() {
     lock.lock().unwrap();
     assert_eq!(install(&copy, INSTALLED, &says), failed(Failure::Busy));
     assert_eq!(take_back(&copy, INSTALLED), failed(Failure::Busy));
-    drop(lock);
+    // Unlock by name: another test that is starting a program can hold a copy
+    // of this handle for a moment, so closing it alone may leave the lock held.
+    lock.unlock().unwrap();
     assert_eq!(install(&copy, INSTALLED, &says), applied());
 }
 
