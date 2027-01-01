@@ -228,6 +228,24 @@ class ShellInstallerTests(InstallerCase):
         self.assertFalse((self.prefix / "bin/amx").is_symlink())
         self.assertTrue(settings.is_file())
 
+    def test_uninstall_gives_back_the_earlier_default_terminal_first(self):
+        self.publish()
+        self.assertEqual(self.run_installer().returncode, 0)
+        asked = self.temporary / "asked"
+        program = self.application / "automexia"
+        program.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >{shlex.quote(str(asked))}\n",
+                           encoding="utf-8")
+
+        removed = self.run_installer("--uninstall")
+
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        # Root has no default terminal of its own, so nothing is asked of it.
+        if os.geteuid() == 0:
+            self.assertFalse(asked.exists())
+        else:
+            self.assertEqual(asked.read_text(encoding="utf-8"), "default-terminal disable\n")
+        self.assert_nothing_installed()
+
     def test_libraries_loaded_at_run_time_are_reported_when_missing(self):
         self.publish()
         self.fake_command("ldconfig", "printf '\\tlibX11.so.6 (libc6) => /lib/libX11.so.6\\n'\n")

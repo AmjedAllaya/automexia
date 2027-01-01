@@ -12,6 +12,23 @@
   <key>CFBundleVersion</key><string>@AUTOMEXIA_VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Lets a person choose Automexia to open commands and command scripts.
+       The alternate rank means installing it changes nothing by itself. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Command</string>
+      <key>CFBundleTypeRole</key><string>Shell</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.unix-executable</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Terminal command script</string>
+      <key>CFBundleTypeRole</key><string>Shell</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>com.apple.terminal.shell-script</string></array>
+    </dict>
+  </array>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

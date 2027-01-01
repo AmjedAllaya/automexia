@@ -31,10 +31,10 @@
       "expect": 41,
       "long_files": 17,
       "long_functions": 204,
-      "os_cfg": 922,
+      "os_cfg": 939,
       "panic": 5,
       "print_calls": 137,
-      "unsafe_keywords": 244,
+      "unsafe_keywords": 248,
       "unwrap": 142
     },
     "automexia-command-productivity": {
