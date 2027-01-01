@@ -357,6 +357,10 @@ Run the production settings draw-emission microbenchmark explicitly with
 It reports p50/p95 over 200 warmed samples at two viewports. Preserve the build
 profile and host when comparing results; GPU work and presentation are excluded.
 
+The native Windows harness mode `resize-stress-windows.ps1 -QuickActionsOnly`
+creates, runs, pauses and cancels saved workflows through the real menu. It reads
+each page's status line from the opt-in palette summary.
+
 Dependent settings are covered by the `dependent_` application tests: timestamp
 visibility and placement, table borders/banding, output styles, tag sources,
 font weight and extension options. They exercise the real settings catalog and

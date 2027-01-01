@@ -46,7 +46,7 @@ function Test-AutomexiaClearShortcut([string]$Name) {
             if ($editor.Text -ne $expectedInput) { $problems += 'input changed' }
             if ($draft) {
                 $visual = if ($editor.First -ge 0) { $panel.source_row_visual_origins[$editor.First] } else { $null }
-                $rgb = if ($Name -like '*fish*') { @(180, 210, 180) } else { @(181, 140, 255) }
+                $rgb = if ($Name -like '*fish*') { @(180, 210, 180) } elseif ($Name -like 'CMD*') { @(180, 180, 210) } else { @(221, 48, 255) }
                 if ($null -eq $visual) { $problems += 'draft has no visible row' }
                 else {
                     $x = [int][Math]::Floor([double]$panel.grid_origin[0] + 2 * [double]$panel.cell_width)

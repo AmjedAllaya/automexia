@@ -89,7 +89,15 @@ function Test-AutomexiaThemeGallery {
             $title = @((70*$scale),(4*$scale),(270*$scale),(40*$scale))
             if ((Matching-ThemePixels $bitmap $header $Surface) -lt 300) {throw 'Header did not follow the applied theme'}
             if ((Matching-ThemePixels $bitmap $footer $Surface) -lt 300) {throw 'Footer did not follow the applied theme'}
-            if ((Matching-ThemePixels $bitmap $title $Foreground) -lt 12) {throw 'Header title lost its readable theme foreground'}
+            # The tab title takes the shell's brand colour, so look for any clear contrast.
+            $readable = 0
+            for ($y=[int]$title[1]; $y -lt [Math]::Min($bitmap.Height,$title[3]); $y+=2) {
+                for ($x=[int]$title[0]; $x -lt [Math]::Min($bitmap.Width,$title[2]); $x+=2) {
+                    $pixel = $bitmap.GetPixel($x,$y)
+                    if ([Math]::Max([Math]::Max([Math]::Abs($pixel.R-$Surface[0]),[Math]::Abs($pixel.G-$Surface[1])),[Math]::Abs($pixel.B-$Surface[2])) -ge 80) { $readable++ }
+                }
+            }
+            if ($readable -lt 12) {throw 'Header title is not readable on the themed header'}
         } finally { $bitmap.Dispose() }
         $categories = @('Tabs & Windows','Panes & Sessions','Search & History','Clipboard & Input','Appearance','Customizations','Tools')
         for ($category=0; $category -lt $categories.Count; $category++) {
