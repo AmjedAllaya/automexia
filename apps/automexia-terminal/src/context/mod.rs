@@ -239,6 +239,16 @@ impl<T: rio_backend::event::EventListener> Drop for Context<T> {
 }
 
 impl<T: EventListener> Context<T> {
+    /// This pane shows a program that was started elsewhere. The configured
+    /// shell's launch says nothing about what it is or where it runs.
+    pub(crate) fn mark_handed_over(&mut self) {
+        self.handed_over = true;
+        self.requested_shell = None;
+        self.launch_descriptor =
+            SessionLaunchDescriptor::new(None, Vec::new(), Vec::new(), None, None);
+        self.environment_capsule.cwd = None;
+    }
+
     /// Both tab strips consume the same route-owned snapshot, never OSC titles
     /// or a blocking terminal lock. Shell startup text is not OS identity.
     pub fn tab_profile_identity(&self) -> Option<String> {
@@ -1166,7 +1176,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
 
         let messenger = Messenger::new(channel);
 
-        Ok(Context {
+        let mut context = Context {
             route_id,
             #[cfg(not(target_os = "windows"))]
             main_fd,
@@ -1192,9 +1202,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             is_app_screen: false,
             received_input: false,
             held: false,
-            handed_over: !started_here,
-            requested_shell: started_here.then(|| config.shell.clone()),
-        })
+            handed_over: false,
+            requested_shell: Some(config.shell.clone()),
+        };
+        if !started_here {
+            context.mark_handed_over();
+        }
+        Ok(context)
     }
 
     #[inline]
@@ -3040,13 +3054,19 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         };
 
         let mut cloned_config = self.config.clone();
-        cloned_config.shell = Shell {
-            program: launch.program().map(ToOwned::to_owned),
-            args: launch.args().to_vec(),
-        };
-        cloned_config.environment = launch.environment().to_vec();
-        cloned_config.profile_identity = launch.profile_identity().map(ToOwned::to_owned);
-        cloned_config.working_dir = launch.starting_directory().map(ToOwned::to_owned);
+        // A program that was started elsewhere has no launch to repeat, so its
+        // pane is cloned with the configured shell, as a new tab starts.
+        if !self.current().handed_over {
+            cloned_config.shell = Shell {
+                program: launch.program().map(ToOwned::to_owned),
+                args: launch.args().to_vec(),
+            };
+            cloned_config.environment = launch.environment().to_vec();
+            cloned_config.profile_identity =
+                launch.profile_identity().map(ToOwned::to_owned);
+            cloned_config.working_dir =
+                launch.starting_directory().map(ToOwned::to_owned);
+        }
         #[cfg(not(target_os = "windows"))]
         {
             // Spawn is required for a per-clone working directory and explicit
@@ -3065,7 +3085,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         .map_err(|error| format!("Could not create the independent session: {error}"))?;
         // Display-only inheritance survives rapid clone chains without admitting
         // incomplete shell metadata as launch, directory or credential authority.
-        new_context.renderable_content.initial_os_brand = brand;
+        new_context.renderable_content.initial_os_brand =
+            brand.filter(|_| !self.current().handed_over);
         new_context.profile_colors = self.current().profile_colors;
         new_context.profile_icon = self.current().profile_icon.clone();
         // Seed chrome only; the terminal grid, scrollback and input queue stay
@@ -4462,6 +4483,36 @@ pub mod test {
             context_manager.tab_profile_identity(0).as_deref(),
             Some("Ubuntu-24.04")
         );
+    }
+
+    #[test]
+    fn a_handed_over_pane_is_not_taken_for_the_configured_shell() {
+        let mut manager =
+            ContextManager::start_with_capacity(2, VoidListener {}, WindowId::from(84))
+                .unwrap();
+        manager.config.shell.program = Some("powershell".to_string());
+        manager.current_mut().launch_descriptor = SessionLaunchDescriptor::new(
+            Some("powershell".to_string()),
+            Vec::new(),
+            Vec::new(),
+            Some("work".to_string()),
+            Some("C:/configured".to_string()),
+        );
+
+        manager.current_mut().mark_handed_over();
+
+        // The tab then shows the program's own title.
+        assert_eq!(manager.tab_profile_identity(0), None);
+        assert_eq!(manager.current().launch_descriptor.program(), None);
+        assert_eq!(
+            manager.current().launch_descriptor.starting_directory(),
+            None
+        );
+        assert!(manager.current().requested_shell.is_none());
+        // A split or new tab starts the configured shell.
+        let cloned = manager.create_cloned_context(next_rich_text_id()).unwrap();
+        assert_eq!(cloned.launch_descriptor.program(), Some("powershell"));
+        assert!(!cloned.handed_over);
     }
 
     #[test]

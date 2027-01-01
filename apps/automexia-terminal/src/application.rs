@@ -1078,13 +1078,22 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         startup_config.defer_initial_pty = (cause == StartCause::Init
             && self.recovery.defers_startup())
             || (cause == StartCause::MacOSReopen && self.recovery.reopen());
-        self.router.create_window(
+        let window_id = self.router.create_window(
             event_loop,
             self.event_proxy.clone(),
             &startup_config,
             None,
             self.app_id.as_deref(),
         );
+        // Windows gives a process that it starts for another program no right
+        // to come to the front, yet the person has just started that program.
+        if cause == StartCause::Init
+            && crate::automexia::default_terminal::hosts_handoff()
+        {
+            if let Some(route) = self.router.routes.get(&window_id) {
+                route.window.winit_window.focus_window();
+            }
+        }
         if startup_config.defer_initial_pty {
             self.recovery.window = self.router.routes.keys().next().copied();
             if let Some(route) = self

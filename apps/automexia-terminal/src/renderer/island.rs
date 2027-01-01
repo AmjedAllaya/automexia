@@ -2840,6 +2840,7 @@ fn normalized_profile_title(raw: &str) -> Cow<'_, str> {
     }
     if lower == "cmd"
         || lower == "cmd.exe"
+        || lower.ends_with("\\cmd.exe")
         || lower.contains("command prompt")
         || lower.starts_with("cmd - ")
     {
@@ -4511,6 +4512,11 @@ mod tests {
             "Command Prompt"
         );
         assert_eq!(normalized_profile_title("wsl.exe"), "WSL");
+        // The console's own title for a program that was started elsewhere.
+        assert_eq!(
+            normalized_profile_title(r"C:\Windows\system32\cmd.exe"),
+            "Command Prompt"
+        );
         assert_eq!(
             normalized_profile_title(r"C:\Windows\System32\wsl.exe"),
             "WSL"
