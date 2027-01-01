@@ -100,6 +100,26 @@ open in an Automexia window; `disable` puts the earlier default terminal back;
 on a computer that cannot do this. See
 [Make Automexia the default terminal](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows).
 
+## Servers
+
+`automexia connect` (`amx connect`) opens and saves servers. They are the saved
+connections of the [Connection Hub](user-guide/connection-hub-and-ssh.md#save-and-open-servers-from-the-prompt).
+
+| Command | Meaning |
+|---|---|
+| `connect` | Choose from the saved servers by number or name. Without a terminal to ask in, print the list. |
+| `connect NAME [-t] [COMMAND...]` | Open a saved server, or run one command there, as `ssh` does. The start of the name is enough. A name that is not saved, and any address, goes to `ssh` as typed. `-t` gives the command a terminal. |
+| `connect NAME --print` | Print the `ssh` command and start nothing. |
+| `connect open NAME` | The same for a server called `add`, `help`, `list`, `open` or `remove`. |
+| `connect add [NAME] ADDRESS` | Save `host`, `user@host` or `user@host:port`. |
+| `connect add [NAME] ssh ...` | Save the server of a whole `ssh` command. |
+| `connect list [--json \| --names]` | List them, the last used first. |
+| `connect remove NAME [--yes]` | Remove one by its full name. |
+
+`add` takes `--tag TAG` (repeat for more), `--open` to open the server at once, and
+`--replace` to change the address of a saved one. `connect` ends with the status
+of `ssh` when it started it, and with 1 when it could not decide or save.
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,

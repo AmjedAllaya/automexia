@@ -55,6 +55,50 @@ them to the quoted option before you run the command. No passwords, keys or
 vault contents are copied into the picker or its metadata. Authentication,
 agents, configuration and host-key policy remain with system OpenSSH.
 
+## Save and open servers from the prompt
+
+Save a server once, then open it by name from any pane:
+
+```console
+$ amx connect add web-01 deploy@web.example.com:2222
+Saved web-01 (deploy@web.example.com:2222). Open it with: amx connect web-01
+$ amx connect web-01
+```
+
+You can also paste the `ssh` command you already have. Without a name, the first
+part of the host name is used:
+
+```console
+$ amx connect add ssh -p 2222 deploy@web.example.com
+```
+
+- **Short names.** The start of a name, or of a word in it, is enough:
+  `amx connect web` opens `web-01` when nothing else fits, and says so. When
+  several fit, choose by number. A server tagged `production` asks first unless
+  you type its full name.
+- **No name.** `amx connect` lists your servers, the last used first, and asks
+  which one to open.
+- **One command.** `amx connect web-01 uptime` runs it and returns, with the exit status
+  of the command. Add `-t` for a full-screen program, as in
+  `amx connect -t web-01 htop`.
+- **Hosts you have not saved** open too: `amx connect bastion` gives the name to
+  `ssh`, so a host in your OpenSSH configuration works with everything set for it.
+- **Change or remove.** `amx connect add --replace web-01 deploy@new.example.com`
+  and `amx connect remove web-01`. Removing one changes nothing on the server.
+- **Scripts and finders.** `amx connect list --json` is stable, and
+  `amx connect "$(amx connect list --names | fzf)"` picks with a fuzzy finder.
+
+User, port and `-L`, `-R` and `-D` forwards are saved. Other options are not, and
+the command names the ones it left out. A key file (`-i`) is one of them: set
+`IdentityFile` for the host in your OpenSSH configuration, or load the key with
+`ssh-add`. A line with a jump host (`-J`) is refused; give that server a `Host`
+block in your OpenSSH configuration and open it by that name. Passwords are never
+asked for or stored.
+
+These are the same servers as in the Connection Hub and the SSH picker. Opening
+either shows what you saved at the prompt. The command runs `ssh` in your own
+pane, so **Connect** in the Hub stays off as before.
+
 ## Browse connections with the keyboard
 
 Open **Connection Hub** with `Ctrl+Shift+H` on Windows/Linux or `Cmd+Shift+H`

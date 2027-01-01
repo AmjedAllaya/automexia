@@ -468,6 +468,10 @@ impl Screen<'_> {
         let opener =
             format!("terminal-route-{}", self.context_manager.current().route_id);
         self.connection_hub.open(opener);
+        // `amx connect` and other windows write the same saved connections.
+        let route_id = self.context_manager.current_route();
+        let wake = self.context_manager.devops_refresh_completion(route_id);
+        self.connection_hub.runtime().reload_saved(wake);
         self.sync_connection_hub();
         self.mark_dirty();
     }

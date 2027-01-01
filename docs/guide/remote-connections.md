@@ -33,6 +33,12 @@ pane's terminal type on in the same way. See
 for a one-command fix and an optional setting that makes every pane use a
 portable type.
 
+## Save and open servers by name
+
+`amx connect add web-01 deploy@web.example.com` saves a server and
+`amx connect web-01` opens it. See
+[Save and open servers from the prompt](../user-guide/connection-hub-and-ssh.md#save-and-open-servers-from-the-prompt).
+
 ## Explicit local inventory
 
 Where the public build exposes local OpenSSH inventory, it reads only files the
