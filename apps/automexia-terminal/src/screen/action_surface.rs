@@ -22,7 +22,7 @@ use automexia_ui_model::quick_actions::{
 use rio_backend::clipboard::{Clipboard, ClipboardType};
 
 use super::Screen;
-use crate::renderer::command_palette::HomeState;
+use crate::renderer::command_palette::{HomeState, PaletteAction};
 mod editor;
 mod table_rows;
 mod workflow;
@@ -73,6 +73,8 @@ struct SshReviewed {
 #[derive(Default)]
 struct State {
     last_request: u64,
+    /// Whether the list shows the answer to the latest search, not to an older one.
+    answered: bool,
     search_scope: Option<(usize, u64)>,
     review_scope: Option<(usize, u64)>,
     search_query: String,
@@ -95,6 +97,8 @@ struct State {
     /// The SSH host as it was reviewed, so a change made in the SSH manager before
     /// inserting is noticed and the second confirmation names the same host.
     ssh_reviewed: Option<SshReviewed>,
+    /// The action to highlight once the list shows it, after it was saved.
+    focus_action: Option<String>,
 }
 
 impl Screen<'_> {
@@ -230,9 +234,12 @@ impl Screen<'_> {
                 !service.snapshot().actions().document().actions.is_empty()
             });
         let has_run = self.action_surface.workflow.is_some();
-        self.renderer
-            .command_palette
-            .set_home_state(HomeState { has_saved, has_run });
+        let has_last_command = self.context_manager.current().command_target().is_some();
+        self.renderer.command_palette.set_home_state(HomeState {
+            has_saved,
+            has_run,
+            has_last_command,
+        });
     }
 
     pub fn begin_action_review(&mut self, action_id: &str) {
@@ -450,6 +457,7 @@ impl Screen<'_> {
         if result.query != self.action_surface.state.search_query {
             return;
         }
+        self.action_surface.state.answered = true;
         self.action_surface.state.runtime_status = Some(result.status);
         self.action_surface.state.hits = result.hits;
         let (remote, known) = {
@@ -492,6 +500,9 @@ impl Screen<'_> {
             ),
             notice,
         );
+        if let Some(id) = self.action_surface.state.focus_action.take() {
+            self.renderer.command_palette.focus_action_item(&id);
+        }
     }
 
     /// Why the list is empty, so the notice can teach instead of only reporting.
@@ -532,6 +543,7 @@ impl Screen<'_> {
 
     fn submit_action_search(&mut self, query: String) {
         self.action_surface.state.search_query = query.clone();
+        self.action_surface.state.answered = false;
         self.action_surface.state.search_scope = Some(self.action_scope_identity());
         let (route_id, workspace_path) = {
             let current = self.context_manager.current();
@@ -567,6 +579,7 @@ impl Screen<'_> {
             }
             crate::automexia::quick_actions::SearchSubmission::Disabled { error } => {
                 tracing::warn!("Quick Action search disabled: {error}");
+                self.action_surface.state.answered = true;
                 self.renderer.command_palette.update_action_items(
                     Vec::new(),
                     format!("Quick Actions unavailable ({error})"),
