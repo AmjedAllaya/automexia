@@ -18,6 +18,9 @@ use crate::renderer::connection_hub::ConnectionHubHit;
 
 use super::Screen;
 
+mod picker;
+use picker::now_ms;
+
 #[cfg(feature = "native-gui-test-hooks")]
 static NATIVE_CONNECTION_HUB_LAST_HIT: std::sync::OnceLock<
     std::sync::Mutex<Option<String>>,
@@ -468,6 +471,10 @@ impl Screen<'_> {
         let opener =
             format!("terminal-route-{}", self.context_manager.current().route_id);
         self.connection_hub.open(opener);
+        // `amx connect` and other windows write the same saved connections.
+        let route_id = self.context_manager.current_route();
+        let wake = self.context_manager.devops_refresh_completion(route_id);
+        self.connection_hub.runtime().reload_saved(wake);
         self.sync_connection_hub();
         self.mark_dirty();
     }
@@ -679,6 +686,10 @@ impl Screen<'_> {
         } else {
             match self.context_manager.deliver_action_insert(target, &command) {
                 Ok(_) => {
+                    let wake = self
+                        .context_manager
+                        .devops_refresh_completion(self.context_manager.current_route());
+                    self.connection_hub.record_selected_use(now_ms(), wake);
                     let _ = self.connection_hub.close();
                     self.renderer.command_palette.remember_menu_origin(None);
                     self.renderer.connection_hub.set_presentation(None);
@@ -1158,6 +1169,9 @@ impl Screen<'_> {
         }
 
         let catalog_controls_visible = self.connection_hub.catalog_controls_visible();
+        if self.dispatch_picker_key(key_event, modifiers) {
+            return true;
+        }
         if self.connection_hub.direct_openssh_preparation().is_some() {
             match managed_approval_action(
                 &key_event.logical_key,
@@ -1442,6 +1456,9 @@ impl Screen<'_> {
             }
             ConnectionHubHit::BackToWorkspaces => {
                 let _ = self.connection_hub.back_to_workspaces();
+            }
+            ConnectionHubHit::NewServer => {
+                let _ = self.connection_hub.begin_new_server();
             }
             ConnectionHubHit::BeginLiteralDestination => {
                 let _ = self.connection_hub.begin_literal_destination_entry();

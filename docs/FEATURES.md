@@ -15,7 +15,7 @@ unlisted product capability is available.
 | Native shell sessions | Unix PTY and Windows ConPTY launch, resize, ordered input, exit reporting, and cleanup | [Platforms](PLATFORMS.md), [troubleshooting](TROUBLESHOOTING.md) |
 | Windows, tabs, and panes | Independent windows, tabs, pane-local tabs, mnemonic fresh/cloned splits, focus movement, divider resizing and grouped discovery with left-arrow Back; current-source shortcut labels follow effective configuration | [Keyboard](KEYBOARD.md), [terminal guide](guide/terminal-experience.md) |
 | Administrator windows | On Windows, **Open as Administrator** asks for permission and opens a marked second window that runs the current shell with administrator rights | [Start and launch](user-guide/start-and-launch.md#9-open-as-administrator-on-windows) |
-| Default terminal | On Windows, an opt-in setting opens console programs started outside Automexia in an Automexia window, with Windows Terminal installed | [Start and launch](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows) |
+| Default terminal | Asks once whether to be the computer's default terminal (Windows, Linux, BSD, macOS) and sets or restores the choice from Settings, the command palette or the command line | [Start and launch](user-guide/start-and-launch.md#10-make-automexia-your-default-terminal) |
 | Program and agent status | Tab, local tab and pane markers for programs that report they are working, waiting, finished or failed (OSC 7501), with no setup for Claude Code 2.1.295 and later | [Terminal guide](guide/terminal-experience.md#program-and-agent-status) |
 | Search and selection | Scoped search, keyboard and pointer selection, copy, paste, and command navigation | [Keyboard](KEYBOARD.md), [productivity guide](user-guide/productivity.md) |
 | Last-command actions | Copy command/output, select output, reinsert without Enter, jump to a retained shell-integrated command, and send a command and its output to an agent pane | [Commands and shell workflows](user-guide/commands-and-shell.md#last-command-actions) |
@@ -37,6 +37,7 @@ unlisted product capability is available.
 | OpenSSH interoperability | Ordinary system OpenSSH use and explicit, reviewed local inventory behavior described in the public guide | [Remote connections](guide/remote-connections.md), [SSH inventory](SSH-INVENTORY.md) |
 | Accessibility | Keyboard-only operation, focus models, high-contrast support, reduced motion, and renderer-neutral accessibility semantics | [Accessibility](ACCESSIBILITY.md) |
 | Configuration and migration | TOML configuration, transactional reload, platform overrides, and non-destructive migration | [Configuration](CONFIGURATION.md), [migration](MIGRATION.md) |
+| Problem reporting | **Report a Problem** in the command palette shows the version, system and processor type it would fill in, then opens the bug form in your browser when you agree; Automexia sends nothing itself | [Troubleshooting](TROUBLESHOOTING.md#report-a-reproducible-issue) |
 | Platform packages | Windows, macOS, and Linux packaging with checksums, provenance, and platform signing requirements | [Installation](INSTALLATION.md), [release trust](RELEASE-TRUST.md) |
 
 ## Contributor capabilities

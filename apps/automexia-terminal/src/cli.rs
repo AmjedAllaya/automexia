@@ -163,6 +163,8 @@ pub enum CliCommand {
     ShellIntegration(ShellIntegrationCommand),
     /// Inspect non-executing SSH integration plans; does not enable managed SSH.
     SshIntegration(crate::automexia::ssh_integration::Command),
+    /// Open a saved server by name, or save one from an address or an ssh command (also available as amx connect).
+    Connect(ConnectCommand),
     /// Connect using system OpenSSH, with optional session-only remote integration.
     #[command(name = "+ssh", visible_alias = "ssh")]
     Ssh(crate::automexia::ssh_wrapper::Command),
@@ -183,8 +185,118 @@ pub enum CliCommand {
     Config(ConfigCommand),
     /// See whether a newer Automexia release is published.
     Update(UpdateCommand),
-    /// Windows: open new console programs in Automexia, or undo that.
+    /// Make Automexia your computer's default terminal, or undo that.
     DefaultTerminal(DefaultTerminalCommand),
+}
+
+#[derive(Args)]
+#[command(
+    args_conflicts_with_subcommands = true,
+    after_help = "Examples:\n  automexia connect web-01                          # open a saved server\n  automexia connect web                             # the start of a name is enough\n  automexia connect                                 # choose from a list\n  automexia connect deploy@web.example.com:2222     # open without saving\n  automexia connect web-01 uptime                   # run one command there\n  automexia connect add web-01 deploy@web.example.com\n  automexia connect add ssh -p 2222 deploy@web.example.com\n\nA name that is not saved is given to ssh as typed, so the hosts in your OpenSSH configuration open with everything set for them. Saved servers are the ones in the Connection Hub."
+)]
+pub struct ConnectCommand {
+    #[clap(subcommand)]
+    pub action: Option<ConnectAction>,
+    /// Saved server, host from your OpenSSH configuration, or user@host:port.
+    pub server: Option<String>,
+    #[clap(flatten)]
+    pub how: ConnectHow,
+}
+
+/// What to do on the server. Names, addresses and commands are private, so the
+/// debug form of these types leaves them out.
+#[derive(Args, Default)]
+pub struct ConnectHow {
+    /// Print the ssh command instead of running it.
+    #[clap(long, conflicts_with_all = ["command", "tty"])]
+    pub print: bool,
+    /// Give the command a terminal, which full-screen programs need.
+    #[clap(long, short = 't')]
+    pub tty: bool,
+    /// Command to run on the server instead of opening a shell, as ssh takes it.
+    #[clap(trailing_var_arg = true)]
+    pub command: Vec<std::ffi::OsString>,
+}
+
+impl std::fmt::Debug for ConnectHow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectHow")
+            .field("print", &self.print)
+            .field("tty", &self.tty)
+            .field("command_words", &self.command.len())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for ConnectCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectCommand")
+            .field("action", &self.action.as_ref().map(ConnectAction::name))
+            .field("server", &self.server.is_some())
+            .field("how", &self.how)
+            .finish()
+    }
+}
+
+#[derive(Args)]
+pub struct ConnectOpen {
+    /// Saved server, host from your OpenSSH configuration, or user@host:port.
+    pub server: String,
+    #[clap(flatten)]
+    pub how: ConnectHow,
+}
+
+#[derive(Subcommand)]
+pub enum ConnectAction {
+    /// Open a server whose name is also a word of this command.
+    Open(ConnectOpen),
+    /// Save a server from an address or from a whole ssh command.
+    #[command(
+        override_usage = "automexia connect add [OPTIONS] [NAME] <ADDRESS>\n       automexia connect add [OPTIONS] [NAME] ssh <SSH OPTIONS AND HOST>",
+        after_help = "Examples:\n  automexia connect add web-01 deploy@web.example.com:2222\n  automexia connect add ssh -p 2222 deploy@web.example.com\n  automexia connect add db ssh -L 8080:db.internal:5432 ops@db.example.com\n  automexia connect add --tag production shop admin@shop.example.com\n\nWithout a name, the first part of the host name is used. Ports, users and port forwards are kept. Passwords are never asked for or stored. Options a saved server does not hold are named, not silently dropped; a line with a jump host is refused."
+    )]
+    Add {
+        /// Change the address of a server that is already saved.
+        #[clap(long, conflicts_with = "tags")]
+        replace: bool,
+        /// Tag for grouping and filtering; repeat for more. The tag production makes opening ask first.
+        #[clap(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Open the server after saving it.
+        #[clap(long)]
+        open: bool,
+        /// Optional name, then an address or an ssh command.
+        #[clap(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        server: Vec<String>,
+    },
+    /// List the saved servers, the last used first.
+    List {
+        /// Print stable JSON.
+        #[clap(long)]
+        json: bool,
+        /// Print only the names, one per line, for scripts and fuzzy finders.
+        #[clap(long, conflicts_with = "json")]
+        names: bool,
+    },
+    /// Remove a saved server. Nothing on the server changes.
+    Remove {
+        /// Full name of the saved server.
+        server: String,
+        /// Do not ask first.
+        #[clap(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+impl ConnectAction {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Open(_) => "open",
+            Self::Add { .. } => "add",
+            Self::List { .. } => "list",
+            Self::Remove { .. } => "remove",
+        }
+    }
 }
 
 #[derive(Args, Debug)]

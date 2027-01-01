@@ -1,5 +1,6 @@
 //! Application-owned composition for the non-executing Connection Hub.
 
+mod connect_cli;
 mod controller;
 mod credential_editor;
 mod direct_openssh;
@@ -11,10 +12,14 @@ mod provider_transients;
 mod providers;
 mod receipts;
 mod runtime;
+mod saved_servers;
 mod scan_notes;
+mod ssh_line;
+mod typed_server;
 mod wheel;
 mod workspaces;
 mod workspaces_cli;
+pub use connect_cli::execute_connect_command;
 pub use controller::{
     ConnectionHubController, DisabledHubAction, HubControllerEffect,
     HubControllerPresentation,
@@ -24,6 +29,7 @@ pub use credential_editor::{
 };
 #[doc(hidden)]
 pub use direct_openssh::{CurrentDirectOpenSshReview, CurrentDirectOpenSshReviewError};
+use profile_editor::ProfileDraftSeed;
 pub use profile_editor::{
     ProfileAction, ProfileDraft, ProfileEditor, ProfileEffect, ProfileFocus,
 };
@@ -60,7 +66,10 @@ pub use runtime::{
     HubRuntimeErrorCode, HubRuntimeSnapshot, HubRuntimeState, HubStoreState,
     MetadataChangeReview, PlatformFamily, ReviewedGrantFile, SetupGuidance,
 };
+#[doc(hidden)]
+pub use saved_servers::{find, saved_servers, NameMatch, SavedServer};
 pub use scan_notes::{ScanNote, ScanNotes, MAX_SCAN_NOTE_KINDS};
+pub use typed_server::{TypedServer, TYPED_SERVER_ID};
 pub use workspaces::{
     m6_activation_readiness, review_library_broadcast, review_library_recipe,
     review_library_workspace_restore, M6ActivationBlocker, M6ActivationReadiness,

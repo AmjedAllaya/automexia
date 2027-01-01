@@ -78,7 +78,7 @@ The template adds no new way to connect, and no second place for hosts:
 
 ## Where it is edited
 
-The editor offers **Connect to a saved host** on the new-action page. It opens a
+The editor offers **A saved host** on the new-action page. It opens a
 chooser fed by the host directory, then a Host row (change it any time), a
 Command-on-the-host row and the usual name, risk and shell rows. The manager page
 shows the host's name, *Asked each time*, or *No longer saved*. Neither page can

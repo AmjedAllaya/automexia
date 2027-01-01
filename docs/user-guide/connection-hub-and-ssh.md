@@ -23,15 +23,39 @@ inventory and saved connections. Recently used entries come first, followed by
 unused favorites and other hosts. Opening this picker does not inherit or change
 the broader Connection Hub's filters.
 
-When hosts are available, search has keyboard focus. Search an alias, hostname
-label, display name or tag; use arrows to select and Enter to preview. Escape
-returns to the results, then closes the picker. `Ctrl+Enter` (`Cmd+Enter` on
-macOS) inserts the highlighted host's command at your prompt and `Ctrl+C`
-(`Cmd+C`) copies it, without opening the preview and even while you type. With
-the results focused, `I` and `C` do the same. Outside search, Space reviews a
-favorite change and Enter confirms it. Previewing, copying or favoriting a host
-does not mark it as a successful connection. Favorites and existing recent-use
-metadata use the same private transactional store as the Hub.
+The caret starts in the search field and stays there while you move through the
+list:
+
+| Key | What it does |
+| --- | --- |
+| Type | Narrow the list. Words match in any order (`web prod`), and the best name comes first. |
+| `Enter` | Put the highlighted server's `ssh` command at your prompt. You press Enter there to connect. |
+| `Right` | Show the details first. Enter then puts the command at the prompt. |
+| `Ctrl+N` / `Cmd+N` | Save a new server. It starts with the address you typed. |
+| `Ctrl+E` / `Cmd+E` | Change the highlighted saved server. |
+| `Ctrl+C` / `Cmd+C` | Copy the command. |
+| `Tab` | Move to the list, where `Space` marks a favorite and `I` and `C` insert and copy. |
+| `Esc` | Go back, then close. |
+
+**A server you have not saved.** Type `deploy@web.example.com:2222`, or paste a
+whole `ssh` command, and press Enter. It works before you have saved or scanned
+anything. A plain host name is a search first; it is offered as an address when
+nothing matches, or after the matches when it is a full name such as
+`web.example.com`. If a saved server already has that address, you get the saved
+one. Options the command cannot keep, such as `-i key.pem`, are named in the row.
+A command with a jump host is refused, because the same command without it would
+reach another machine.
+
+**Save it.** `Ctrl+N` opens the form with everything filled in, including a name.
+Type another name if you like, and press Enter. You return to the list with the new
+server highlighted.
+
+**Production servers.** A server tagged `production` shows its details on the
+first Enter, so you see where the command goes before it is at your prompt.
+
+Putting a command at the prompt marks the server as used, and the servers you
+used last come first. Showing details, copying and favoriting do not. Nothing you
+type in the field is stored unless you save it.
 
 **Uses system OpenSSH** identifies the transport owner. Discovery does not run
 `ssh -G`, `Match exec`, provider commands, or authentication helpers. Conditional
@@ -40,10 +64,9 @@ Labels are static hints, not the effective OpenSSH configuration: wildcard
 settings and conditional routing may differ when OpenSSH evaluates them. A file
 selected for inventory is not automatically passed to OpenSSH as `-F`.
 
-Direct launch is still disabled by this build's protected activation gate.
-Enter previews; it does not establish a connection. New-tab/split launch modifiers
-are not enabled. Where available, `I` inserts the prepared command at your terminal
-prompt and `C` copies it, so you can review and run it yourself. The command starts
+Direct launch is still disabled by this build's protected activation gate. The
+picker only writes the command; it never presses Enter for you. New-tab/split
+launch modifiers are not enabled. The command starts
 with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
 the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
 know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting
@@ -54,6 +77,50 @@ If your configuration lists other options that your client does not know, add
 them to the quoted option before you run the command. No passwords, keys or
 vault contents are copied into the picker or its metadata. Authentication,
 agents, configuration and host-key policy remain with system OpenSSH.
+
+## Save and open servers from the prompt
+
+Save a server once, then open it by name from any pane:
+
+```console
+$ amx connect add web-01 deploy@web.example.com:2222
+Saved web-01 (deploy@web.example.com:2222). Open it with: amx connect web-01
+$ amx connect web-01
+```
+
+You can also paste the `ssh` command you already have. Without a name, the first
+part of the host name is used:
+
+```console
+$ amx connect add ssh -p 2222 deploy@web.example.com
+```
+
+- **Short names.** The start of a name, or of a word in it, is enough:
+  `amx connect web` opens `web-01` when nothing else fits, and says so. When
+  several fit, choose by number. A server tagged `production` asks first unless
+  you type its full name.
+- **No name.** `amx connect` lists your servers, the last used first, and asks
+  which one to open.
+- **One command.** `amx connect web-01 uptime` runs it and returns, with the exit status
+  of the command. Add `-t` for a full-screen program, as in
+  `amx connect -t web-01 htop`.
+- **Hosts you have not saved** open too: `amx connect bastion` gives the name to
+  `ssh`, so a host in your OpenSSH configuration works with everything set for it.
+- **Change or remove.** `amx connect add --replace web-01 deploy@new.example.com`
+  and `amx connect remove web-01`. Removing one changes nothing on the server.
+- **Scripts and finders.** `amx connect list --json` is stable, and
+  `amx connect "$(amx connect list --names | fzf)"` picks with a fuzzy finder.
+
+User, port and `-L`, `-R` and `-D` forwards are saved. Other options are not, and
+the command names the ones it left out. A key file (`-i`) is one of them: set
+`IdentityFile` for the host in your OpenSSH configuration, or load the key with
+`ssh-add`. A line with a jump host (`-J`) is refused; give that server a `Host`
+block in your OpenSSH configuration and open it by that name. Passwords are never
+asked for or stored.
+
+These are the same servers as in the Connection Hub and the SSH picker. Opening
+either shows what you saved at the prompt. The command runs `ssh` in your own
+pane, so **Connect** in the Hub stays off as before.
 
 ## Browse connections with the keyboard
 
@@ -221,9 +288,12 @@ contacted from those screens.
 
 ## Save and edit SSH connections
 
-Choose **Saved** or press `N` outside a text field. Press `N` again to add a
-connection, or select an existing entry and press Enter to edit it. Enter a name,
-host, and optional user and port. Choose the OpenSSH default identity or one of
+From the connection list or the SSH picker, press `Ctrl+N` (`Cmd+N` on macOS) for
+a new connection, or `Ctrl+E` (`Cmd+E`) to change the highlighted saved one. To see
+them all, choose **Saved** or press `N` outside a text field; press `N` again to
+add a connection, or select an entry and press Enter to edit it. A host is enough;
+the name, user and port are optional, and a connection without a name gets the
+first part of its host name. Choose the OpenSSH default identity or one of
 your configured external-agent sources. Passwords and private keys are never
 fields in this form.
 
@@ -243,9 +313,11 @@ is lost.
 An on-screen keyboard, dictation, or a password manager that types for you can
 fill these fields too.
 
-The host field takes the same names, aliases, IPv6 addresses and pasted
-destinations as the single-host review. Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
-source. Focus **Save** and press Enter to save; saving never launches a process.
+The host field takes the same names, aliases and IPv6 addresses as the single-host
+review. Paste a destination or a whole `ssh` command into it to fill every field it
+names, port forwards included. Tab and Shift+Tab stay within the form. Left/Right or
+Enter changes the credential source. Press Enter in any text field, or on **Save**,
+to save; saving never launches a process.
 Once a save has been accepted, Escape can leave the editor while the save finishes.
 Escape cancels a draft, then returns from the saved list to the Hub. Delete opens
 a removal confirmation with Cancel selected. A connection referenced by a

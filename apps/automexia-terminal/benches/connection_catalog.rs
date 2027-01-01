@@ -1,13 +1,18 @@
 use std::hint::black_box;
 
 use automexia_connectivity::connections::{AuthState, EnvironmentRisk, ProviderKind};
-use automexia_terminal::automexia::connections::ProviderProductSnapshot;
+use automexia_terminal::automexia::connections::{
+    find, saved_servers, NameMatch, ProviderProductSnapshot,
+};
 use automexia_ui_model::connection_hub::{
     project_connection_catalog, project_provider_catalog, project_ssh_connection_picker,
     ConnectionCatalogEntry, ConnectionCatalogQuery, ConnectionSummary,
     HubCatalogGrouping, HubCatalogSource, Viewport,
 };
 use criterion::{criterion_group, criterion_main, Criterion};
+
+#[path = "../tests/support/connection_library_document.rs"]
+mod connection_library_document;
 
 fn catalog_entry(index: usize) -> ConnectionCatalogEntry {
     ConnectionCatalogEntry {
@@ -79,6 +84,29 @@ fn ssh_picker_10_000_recent_first(criterion: &mut Criterion) {
     });
 }
 
+/// One keystroke in the picker's search field: every word is looked for in every
+/// connection, and the matches are ranked by name.
+fn ssh_picker_10_000_typed_search(criterion: &mut Criterion) {
+    let entries = (0..10_000).map(catalog_entry).collect::<Vec<_>>();
+    for (name, text) in [
+        ("ssh_picker_10000_one_word", "1"),
+        ("ssh_picker_10000_two_words", "1 2"),
+    ] {
+        let query = ConnectionCatalogQuery {
+            text: text.into(),
+            ..ConnectionCatalogQuery::default()
+        };
+        criterion.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                black_box(
+                    project_ssh_connection_picker(black_box(&entries), black_box(&query))
+                        .unwrap(),
+                )
+            });
+        });
+    }
+}
+
 fn provider_catalog_cached_projection(criterion: &mut Criterion) {
     let snapshot = ProviderProductSnapshot::default();
     criterion.bench_function("provider_catalog_6_cached_projection", |bencher| {
@@ -92,10 +120,35 @@ fn provider_catalog_cached_projection(criterion: &mut Criterion) {
     });
 }
 
+/// `amx connect <start of a name>` with the largest library: list every saved
+/// server and settle on one.
+fn saved_server_by_short_name_10_000(criterion: &mut Criterion) {
+    let mut library = connection_library_document::document();
+    let template = library.profiles.profiles[0].clone();
+    library.profiles.profiles = (0..10_000)
+        .map(|index| {
+            let mut profile = template.clone();
+            profile.id = format!("saved-{index}");
+            profile.display_name = format!("node-{index:05}");
+            profile
+        })
+        .collect();
+    let metadata = automexia_devops_ssh::MetadataDocument::default();
+    criterion.bench_function("saved_server_by_short_name_10000", |bencher| {
+        bencher.iter(|| {
+            let servers = saved_servers(black_box(&library), &metadata);
+            assert!(matches!(find(&servers, "node-0777"), NameMatch::Several(_)));
+            matches!(find(&servers, "07777"), NameMatch::Partial(_))
+        });
+    });
+}
+
 criterion_group!(
     benches,
+    saved_server_by_short_name_10_000,
     connection_catalog_10_000_rapid_filters,
     provider_catalog_cached_projection,
-    ssh_picker_10_000_recent_first
+    ssh_picker_10_000_recent_first,
+    ssh_picker_10_000_typed_search
 );
 criterion_main!(benches);
