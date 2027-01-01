@@ -135,7 +135,7 @@ class CheckTests(Fixture):
             "fuzz lock entry": ("fuzz/Cargo.lock", local_lock, stale_lock),
             "changelog version": (bump.CHANGELOG, f"({self.old.replace('-', '~')}-1)", "(0.0.5~alpha-1)"),
             "changelog weekday": (bump.CHANGELOG, f"  {weekday}, ", f"  {other_day}, "),
-            "changelog date": (bump.CHANGELOG, " 2026 00:00:00", " 2025 00:00:00"),
+            "changelog date": (bump.CHANGELOG, f" {released.year} 00:00:00", f" {released.year - 1} 00:00:00"),
             "changelog date a week off": (bump.CHANGELOG, bump.rfc2822_date(released),
                                           bump.rfc2822_date(released - datetime.timedelta(days=7))),
             "metainfo newest release": (self.metainfo(), newest_release, newest_release.replace(self.old, "0.0.5-alpha")),
