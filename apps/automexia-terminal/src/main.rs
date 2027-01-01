@@ -645,6 +645,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // As the default terminal, Automexia is started by Windows to show a
     // program that already runs (ADR 0133).
+    {
+        use std::io::Write;
+        let path = std::env::temp_dir().join("automexia-handoff-trace.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(
+                file,
+                "{} started {:?}",
+                std::process::id(),
+                std::env::args_os().collect::<Vec<_>>()
+            );
+        }
+        std::panic::set_hook(Box::new(|info| {
+            let path = std::env::temp_dir().join("automexia-handoff-trace.log");
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(file, "panic {info}");
+            }
+        }));
+    }
     let handed_over =
         match automexia::default_terminal::receive_launch(std::env::args_os()) {
             automexia::default_terminal::Launch::Ordinary => false,

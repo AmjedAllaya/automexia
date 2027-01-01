@@ -150,6 +150,7 @@ impl ITerminalHandoff3_Impl for Terminal_Impl {
                 startup_title(startup),
             )
         };
+        trace(&format!("handoff called, accepted={}", accepted.is_ok()));
         let Ok((handoff, pipes)) = accepted else {
             return HRESULT(E_FAIL);
         };
@@ -160,9 +161,15 @@ impl ITerminalHandoff3_Impl for Terminal_Impl {
             shown,
         };
         // Only a session that a window shows is taken from the console host.
-        if self.sessions.try_send(session).is_err()
-            || answer.recv_timeout(self.wait) != Ok(true)
-        {
+        let sent = self.sessions.try_send(session).is_ok();
+        trace(&format!("session sent={sent}"));
+        let shown = if sent {
+            answer.recv_timeout(self.wait)
+        } else {
+            Ok(false)
+        };
+        trace(&format!("window answered {shown:?}"));
+        if !sent || shown != Ok(true) {
             return HRESULT(E_FAIL);
         }
         // SAFETY: as above. The console host owns the pipe ends from here.
@@ -187,6 +194,8 @@ impl IClassFactory_Impl for Factory_Impl {
         iid: *const GUID,
         object: *mut *mut c_void,
     ) -> HRESULT {
+        // SAFETY: trace only.
+        trace(&format!("create instance {:?}", unsafe { iid.as_ref() }));
         if iid.is_null() || object.is_null() {
             return HRESULT(E_POINTER);
         }
@@ -206,6 +215,18 @@ impl IClassFactory_Impl for Factory_Impl {
 
     unsafe fn LockServer(&self, _lock: BOOL) -> HRESULT {
         HRESULT(S_OK)
+    }
+}
+
+pub(crate) fn trace(message: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("automexia-handoff-trace.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{} {message}", std::process::id());
     }
 }
 
@@ -241,8 +262,12 @@ pub(super) fn receive(
                 }
             }
         })?;
-    registered.recv_timeout(wait).map_err(late)??;
-    incoming.recv_timeout(wait).map_err(late)
+    let ready = registered.recv_timeout(wait).map_err(late).and_then(|r| r);
+    trace(&format!("class registered {ready:?}"));
+    ready?;
+    let session = incoming.recv_timeout(wait).map_err(late);
+    trace(&format!("session received={}", session.is_ok()));
+    session
 }
 
 fn register(
@@ -251,7 +276,13 @@ fn register(
 ) -> io::Result<()> {
     // SAFETY: this thread has no apartment yet, and the reserved value is null.
     check(unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) })?;
-    ensure_proxy(proxies)?;
+    trace(&format!("proxies {proxies:?}"));
+    let proxy = ensure_proxy(proxies);
+    trace(&format!(
+        "proxy {proxy:?} registered_loads={}",
+        registered_proxy_loads()
+    ));
+    proxy?;
     let factory: IClassFactory = Factory {
         sessions,
         wait: WAIT_FOR_WINDOW,

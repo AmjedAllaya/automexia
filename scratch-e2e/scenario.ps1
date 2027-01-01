@@ -137,6 +137,19 @@ try {
     Dump (whoami /groups | Select-String 'Mandatory Label')
     Say "build $([System.Environment]::OSVersion.Version) session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
     $before = (Get-ItemProperty -LiteralPath 'HKCU:\Console\%%Startup' -ErrorAction SilentlyContinue)
+    $script:since = Get-Date
+    $trace = Join-Path $env:TEMP 'automexia-handoff-trace.log'
+    Remove-Item $trace -ErrorAction SilentlyContinue
+    function Show-Evidence($name) {
+        Say "--- trace after $name"
+        Dump (Get-Content $trace -ErrorAction SilentlyContinue)
+        Remove-Item $trace -ErrorAction SilentlyContinue
+        Say "--- events after $name"
+        Dump (Get-WinEvent -FilterHashtable @{ LogName = 'System', 'Application'; StartTime = $script:since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -match 'DistributedCOM|Application Error|Windows Error Reporting|AppModel' } |
+            Select-Object -First 12 TimeCreated, Id, ProviderName, Message | Format-List)
+        $script:since = Get-Date
+    }
     $root = Join-Path $env:LOCALAPPDATA 'Automexia\Terminal'
     Say "configuration exists before: $(Test-Path (Join-Path $root 'config.toml'))"
 
@@ -146,6 +159,7 @@ try {
     # What a signed-in person does: no administrator rights, only the per-user
     # registration, and no configuration file yet.
     Test-Handoff 'standard' ${function:Start-Standard}
+    Show-Evidence 'standard'
 
     # This runner's account has administrator rights, and Windows reads no
     # per-user class for such a program, so the second pass registers the class
@@ -154,6 +168,7 @@ try {
     Set-Content -LiteralPath (Join-Path $root 'config.toml') -Encoding ascii -Value @('[developer]', 'enable-log-file = true', 'log-level = "info"')
     Dump (reg copy "HKCU\$class" "HKLM\$class" /s /f)
     Test-Handoff 'elevated' ${function:Start-Ordinary}
+    Show-Evidence 'elevated'
     Copy-Item (Join-Path $root 'logs\automexia.log') (Join-Path $Out 'automexia.log') -ErrorAction SilentlyContinue
 
     $second = New-Probe 'second' 25 $false
