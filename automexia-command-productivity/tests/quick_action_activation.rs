@@ -1,9 +1,10 @@
 use automexia_command_productivity::actions::{
-    check_value_for_shell, expand_for_shell, merge_action_search_hits, ActionIndex,
-    ActionLayer, ActionProvenance, ActionScope, ActionSearchHit, ActionTemplate,
-    ActionUsage, ArgumentToken, ExecutionMode, ExpansionError, LayerIdentity,
-    Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction, RiskClass,
-    SearchContext, ShellKind, UsageChange, WorkingDirectoryPolicy, MAX_SEARCH_RESULTS,
+    check_value_for_shell, expand_for_shell, merge_action_search_hits, preview_for_shell,
+    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionSearchHit,
+    ActionTemplate, ActionUsage, ArgumentToken, ExecutionMode, ExpansionError,
+    LayerIdentity, Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction,
+    RiskClass, SearchContext, ShellKind, UsageChange, WorkingDirectoryPolicy,
+    MAX_EXPANDED_COMMAND_BYTES, MAX_SEARCH_RESULTS,
 };
 use std::sync::Arc;
 
@@ -355,6 +356,67 @@ fn optional_empty_values_are_quoted_and_required_empty_values_fail_closed() {
         expand_for_shell(&required, ShellKind::Bash, &bindings).unwrap_err(),
         ExpansionError::MissingPlaceholder("target".into())
     );
+}
+
+#[test]
+fn a_preview_reads_like_the_command_and_names_what_is_missing() {
+    let mut action = action("preview.action", ActionScope::GlobalUser, ShellKind::Bash);
+    let mut second = action.placeholders[0].clone();
+    second.name = "count".into();
+    action.placeholders.push(second);
+    action.template = ActionTemplate::TypedArgv {
+        executable_id: "tool".into(),
+        arguments: vec![
+            ArgumentToken::Literal {
+                value: "two words".into(),
+            },
+            ArgumentToken::Placeholder {
+                name: "target".into(),
+            },
+            ArgumentToken::Placeholder {
+                name: "count".into(),
+            },
+        ],
+    };
+    let mut bindings = PlaceholderBindings::default();
+    let preview = |action: &QuickAction, bindings: &PlaceholderBindings| {
+        preview_for_shell(action, ShellKind::Bash, bindings)
+    };
+    assert_eq!(
+        preview(&action, &bindings),
+        "tool 'two words' {target} {count}"
+    );
+    // A value that cannot be written, and an empty one that is needed, stay open.
+    bindings.insert("target", "bell\u{7}");
+    bindings.insert("count", "");
+    assert_eq!(
+        preview(&action, &bindings),
+        "tool 'two words' {target} {count}"
+    );
+    bindings.insert("target", "a; rm -rf b");
+    action.placeholders[1].default = Some("20".into());
+    assert_eq!(
+        preview(&action, &bindings),
+        "tool 'two words' 'a; rm -rf b' 20"
+    );
+    bindings.insert("count", "5");
+    let expanded = expand_for_shell(&action, ShellKind::Bash, &bindings).unwrap();
+    assert_eq!(preview(&action, &bindings), expanded.command);
+
+    // However long the values are, the preview stays within one command's size.
+    action.template = ActionTemplate::TypedArgv {
+        executable_id: "tool".into(),
+        arguments: vec![
+            ArgumentToken::Placeholder {
+                name: "target".into()
+            };
+            64
+        ],
+    };
+    bindings.insert("target", "x".repeat(4096));
+    let long = preview(&action, &bindings);
+    assert!(long.ends_with(" …"));
+    assert!(long.len() <= MAX_EXPANDED_COMMAND_BYTES + 4);
 }
 
 #[test]
