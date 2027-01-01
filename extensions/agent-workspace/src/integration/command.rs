@@ -737,7 +737,9 @@ pub(super) fn read_settings(path: &Path) -> io::Result<Option<String>> {
 /// Where a write must land. A settings file that is a link (many people keep
 /// theirs in a dotfile repository) is edited in place and stays a link.
 pub(super) fn write_target(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+    // `dunce` leaves off the `\\?\` prefix that Windows adds, which people
+    // cannot read where the path is printed.
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
 fn run_hooks(command: &HooksCommand) -> Result<(), Box<dyn Error>> {

@@ -443,7 +443,12 @@ fn list_compatibility_keybinds(
         let rows = crate::bindings::default_key_bindings_for_platform(&config, platform)
             .into_iter()
             .filter_map(|binding| {
-                let trigger = format!("{:?}+{:?}", binding.mods, binding.trigger);
+                // The same spelling as a profile binding, such as `ctrl+shift+v`.
+                let trigger = crate::bindings::registry::legacy_trigger(&binding)
+                    .map_or_else(
+                        || format!("{:?}+{:?}", binding.mods, binding.trigger),
+                        |trigger| trigger.to_string(),
+                    );
                 let action = format!("{:?}", binding.action);
                 if needle.as_ref().is_some_and(|needle| {
                     !trigger.to_ascii_lowercase().contains(needle)
@@ -625,6 +630,29 @@ fn setup_logs_by_filter_level(
     Ok(())
 }
 
+/// Ends a command that opens no window. A failure is printed as its message:
+/// returning it from `main` would print Rust's internal form of it.
+fn finish_command(
+    result: Result<(), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+
+    if let Err(error) = &result {
+        // Unlike `eprintln!`, this cannot panic when the error stream is closed.
+        let _ = writeln!(std::io::stderr(), "Error: {error}");
+    }
+    #[cfg(windows)]
+    unsafe {
+        FreeConsole();
+    }
+    if result.is_err() {
+        // `exit` skips the flush that returning from `main` does.
+        let _ = std::io::stdout().flush();
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "application-benchmarks")]
     application_benchmarks::start()?;
@@ -701,20 +729,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if let Some(result) = execute_compatibility_list(&args) {
-        #[cfg(windows)]
-        unsafe {
-            FreeConsole();
-        }
-        return result;
+        return finish_command(result);
     }
 
     if let Some(command) = &args.command {
-        let result = execute_cli_command(command, &args.tool_session);
-        #[cfg(windows)]
-        unsafe {
-            FreeConsole();
-        }
-        return result;
+        return finish_command(execute_cli_command(command, &args.tool_session));
     }
 
     if let Err(error) = automexia::migration::migrate_legacy_configuration() {
@@ -723,7 +742,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let write_config_path = args.window_options.terminal_options.write_config.clone();
     if let Some(config_path) = write_config_path {
-        let _ = setup_logs_by_filter_level("TRACE", false);
+        let _ = setup_logs_by_filter_level("WARN", false);
         match rio_backend::config::create_config_file(config_path)? {
             rio_backend::config::CreateConfigOutcome::Created => {
                 println!("Configuration file created.");
