@@ -60,9 +60,14 @@ Alias expansion never implies automatic execution by the terminal.
 
 ## Insert and copy actions
 
-A public action may offer static text for copy or insertion. The review surface
-shows the exact resulting text and any unresolved placeholder. Insert and copy
-are separate from execution.
+A public action may offer static text for copy or insertion. Insert and copy
+are separate from execution. An ordinary action the person saved is inserted when
+it is chosen, and is read on the prompt before the person presses Enter. Every
+other one is first shown on a review surface with the exact resulting text and any
+unresolved placeholder: one that can delete data, needs admin rights or acts on
+production, one that comes from a provider context, a workspace or a table on the
+screen, and any while a full-screen program would receive the text
+([ADR 0136](adr/0136-direct-quick-action-insert.md)).
 
 Insert/copy actions cannot:
 

@@ -10,6 +10,7 @@ use automexia_command_productivity::actions::{
     WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy, MAX_WORKFLOW_STEPS,
     QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
 };
+use automexia_ui_model::quick_action_manager::is_editable;
 use automexia_ui_model::quick_actions::{
     blank_question_label, blanks_summary, column_for, column_name_problem,
     command_display_rows, command_with_blanks_line, export_done_controls, find_starter,
@@ -35,6 +36,7 @@ use automexia_ui_model::quick_actions::{
 };
 use automexia_ui_model::quick_actions::{SshHostChoice, SshHostSelection};
 use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
+use automexia_ui_model::quick_use::{COPY_CONTROL_ID, USE_CONTROL_ID};
 
 pub(super) mod manager;
 mod quick_save;
@@ -410,6 +412,8 @@ impl Screen<'_> {
         match control {
             HELP_CONTROL_ID => self.show_quick_action_help(),
             BACK_TO_LIST_CONTROL_ID => self.return_to_action_center(),
+            USE_CONTROL_ID => self.use_managed_action(ActionUse::Insert),
+            COPY_CONTROL_ID => self.use_managed_action(ActionUse::Copy),
             STARTERS_CONTROL_ID => self.show_starter_packs(),
             STARTER_UP_CONTROL_ID => self.starter_up(),
             CREATE_STEPS_CONTROL_ID | "new-workflow" => {
@@ -726,8 +730,13 @@ impl Screen<'_> {
         key: &rio_window::keyboard::Key,
         modifiers: rio_window::keyboard::ModifiersState,
         repeat: bool,
+        clipboard: &mut Clipboard,
     ) -> bool {
-        use rio_window::keyboard::{Key, ModifiersState};
+        use rio_window::keyboard::{Key, ModifiersState, NamedKey};
+        let in_list = self.renderer.command_palette.is_action_search();
+        if *key == Key::Named(NamedKey::ArrowRight) && modifiers.is_empty() && in_list {
+            return repeat || self.show_highlighted_action();
+        }
         let command = modifiers
             .intersects(ModifiersState::CONTROL | ModifiersState::SUPER)
             && !modifiers.alt_key();
@@ -753,6 +762,22 @@ impl Screen<'_> {
                 }
             }
             return true;
+        }
+        if command && !modifiers.shift_key() && in_list {
+            if value.eq_ignore_ascii_case("e") {
+                if !repeat {
+                    self.edit_highlighted_action();
+                }
+                return true;
+            }
+            if value.eq_ignore_ascii_case("c") {
+                let id = self.renderer.command_palette.get_selected_action_item_id();
+                if let Some(id) = id.filter(|_| !repeat) {
+                    self.use_action(&id, ActionUse::Copy);
+                    self.finish_action_copy(clipboard);
+                }
+                return true;
+            }
         }
         if command
             && value.eq_ignore_ascii_case("s")
@@ -2175,8 +2200,32 @@ impl Screen<'_> {
 
     fn return_to_action_center(&mut self) {
         let parent = self.renderer.command_palette.take_menu_origin();
+        let place = self.action_surface.place.take();
         self.open_action_center();
         self.renderer.command_palette.remember_menu_origin(parent);
+        if let Some(place) = place {
+            if !place.query.is_empty() {
+                self.set_action_query(place.query);
+            }
+            self.action_surface.state.focus_action = Some(place.id);
+        }
+    }
+
+    /// Opens the editor for the highlighted action, or the page that says how to
+    /// change one that is not the person's own. Saving or leaving comes back here.
+    fn edit_highlighted_action(&mut self) {
+        let Some(id) = self.renderer.command_palette.get_selected_action_item_id() else {
+            return;
+        };
+        if self
+            .saved_action(&id)
+            .is_some_and(|action| is_editable(&action))
+        {
+            self.keep_list_place(&id);
+            self.load_action_editor(&id, false);
+        } else {
+            self.show_highlighted_action();
+        }
     }
 }
 

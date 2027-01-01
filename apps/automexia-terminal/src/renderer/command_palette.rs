@@ -262,6 +262,15 @@ const SHORTCUT_SSH_PICKER: &str = "Ctrl+Shift+J";
 const SHORTCUT_QUICK_ACTIONS: &str = "Cmd+Shift+O";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_QUICK_ACTIONS: &str = "Ctrl+Shift+O";
+/// How much of the end of an action's row opens its page.
+const DETAILS_MARK_WIDTH: f32 = 36.0;
+/// What the keys do on an action in the list.
+const ACTION_KEYS_HINT: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Macos => {
+        "Enter: insert | Right: open | Cmd+E: edit | Cmd+C: copy | Esc: back"
+    }
+    _ => "Enter: insert | Right: open | Ctrl+E: edit | Ctrl+C: copy | Esc: back",
+};
 const SHORTCUT_SAVE_LAST_COMMAND: &str =
     match crate::bindings::registry::platform_family() {
         automexia_keybindings::PlatformFamily::Macos => "Cmd+Shift+E",
@@ -378,6 +387,7 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
     use automexia_ui_model::quick_action_manager as manager;
     use automexia_ui_model::quick_actions as actions;
     use automexia_ui_model::quick_save;
+    use automexia_ui_model::quick_use::{COPY_CONTROL_ID, USE_CONTROL_ID};
     let icon = match id {
         "new-action"
         | "add-step"
@@ -398,7 +408,10 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
         actions::PREVIEW_CONTROL_ID | manager::MANAGER_FILTER_CONTROL_ID => {
             CommandIcon::Search
         }
-        "duplicate" | manager::MANAGER_DUPLICATE_CONTROL_ID => CommandIcon::Copy,
+        "duplicate" | manager::MANAGER_DUPLICATE_CONTROL_ID | COPY_CONTROL_ID => {
+            CommandIcon::Copy
+        }
+        USE_CONTROL_ID => CommandIcon::Paste,
         id if id.starts_with("remove-argument:") => CommandIcon::Trash,
         "delete"
         | "confirm-delete"
@@ -4123,7 +4136,7 @@ impl CommandPalette {
                 } else {
                     let mut rows = Vec::with_capacity(items.len() + 1);
                     if !searching {
-                        rows.push(heading("Your actions · click one to use it"));
+                        rows.push(heading("Your actions"));
                     }
                     rows.extend(items.iter().enumerate().map(|(index, item)| {
                         (
@@ -4178,7 +4191,7 @@ impl CommandPalette {
                 rows
             }
             PaletteMode::QuickActionPlaceholder { .. } => {
-                vec![(1, PaletteRow::PlaceholderContinue("Continue to review"))]
+                vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
             PaletteMode::QuickActionReview(view) => {
                 if !view.copy_allowed {
@@ -4380,6 +4393,17 @@ impl CommandPalette {
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the pointer is over the `›` at the end of a row of the action
+    /// list. It opens the action's page, while the rest of the row uses it.
+    pub fn details_mark_hit(&self, mouse_x: f32, dimensions: (f32, f32, f32)) -> bool {
+        let (width, height, scale) = dimensions;
+        let count = self.filtered_rows().len();
+        let (x, _, palette_width, _, _) =
+            self.palette_rect_for_count(width, height, scale, count);
+        let right = x + palette_width - PALETTE_PADDING;
+        self.is_action_search() && (right - DETAILS_MARK_WIDTH..=right).contains(&mouse_x)
     }
 
     /// Whether the pointer is over something that can be clicked, so it can be
@@ -5011,6 +5035,10 @@ impl CommandPalette {
                 "Type, then Enter | Tab / Arrows: other choices | Esc: back"
             } else if self.is_action_text() || self.is_action_placeholder() {
                 "Enter: continue | Esc / Alt+Left: back"
+            } else if self.is_action_search()
+                && self.get_selected_action_item_id().is_some()
+            {
+                ACTION_KEYS_HINT
             } else if self.is_quick_action_mode() {
                 "Click or Enter: choose | Esc: back"
             } else if self.is_whats_new() {
@@ -6488,6 +6516,57 @@ mod tests {
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn only_the_mark_at_the_end_of_an_action_row_opens_its_page() {
+        let size = (1100.0, 720.0, 1.0);
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        let (x, _, width, _, _) = palette.palette_rect_for_count(
+            size.0,
+            size.1,
+            size.2,
+            palette.filtered_rows().len(),
+        );
+        let end = x + width - PALETTE_PADDING;
+        assert!(palette.details_mark_hit(end - 1.0, size));
+        assert!(palette.details_mark_hit(end - DETAILS_MARK_WIDTH + 1.0, size));
+        assert!(!palette.details_mark_hit(end - DETAILS_MARK_WIDTH - 1.0, size));
+        assert!(!palette.details_mark_hit(x + width / 2.0, size));
+        // Everywhere else the whole row does one thing.
+        palette.enter_action_page("Page".into(), Vec::new());
+        assert!(!palette.details_mark_hit(end - 1.0, size));
+    }
+
+    #[test]
+    fn a_page_says_why_a_command_is_shown_before_it_is_used() {
+        use automexia_ui_model::quick_use::ReviewReason;
+        let page = |reason| {
+            let mut palette = CommandPalette::new();
+            palette.set_enabled(true);
+            palette.enter_action_review(
+                QuickActionReviewView::new(
+                    "act".into(),
+                    "Logs".into(),
+                    "kubectl logs web".into(),
+                    QuickActionRisk::ReadOnly,
+                    automexia_ui_model::quick_actions::QuickActionMode::Insert,
+                )
+                .with_reason(reason),
+            );
+            let rows = palette.filtered_rows();
+            let titles = rows.iter().map(|(_, row)| row.title().to_owned());
+            titles.collect::<Vec<_>>()
+        };
+        let full_screen = page(Some(ReviewReason::FullScreen));
+        assert!(full_screen
+            .iter()
+            .any(|title| title == "A full-screen program is open. This types into it."));
+        assert!(page(None)
+            .iter()
+            .any(|title| title == "Nothing runs until you press Enter yourself."));
     }
 
     #[test]
