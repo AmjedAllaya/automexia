@@ -233,6 +233,8 @@ What you need and what to expect:
 - Windows Terminal 1.22 or later must be installed, because Windows passes
   programs on through its console host. It is not opened.
 - Programs that run as administrator still open in the Windows console window.
+- The window closes when its program ends, even if the program fails, as the
+  Windows console window does.
 - Windows Settings shows "Let Windows decide" while Automexia is chosen. Choosing
   another terminal there also turns this off.
 - A window opened this way neither restores nor saves your session, does not

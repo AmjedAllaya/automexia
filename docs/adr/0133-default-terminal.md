@@ -31,7 +31,9 @@ Both classes are named per user under `HKCU\Console\%%Startup`.
    window, so no program is lost.
 4. **Show it like any session.** The bundled ConPTY library packs the handles
    into an ordinary pseudoconsole. Resizing, input, exit and closing then work as
-   for sessions that Automexia starts.
+   for sessions that Automexia starts, with one difference: the pane closes
+   when the program ends even if it failed, as in the Windows console, so a
+   failing background program leaves no window behind.
 5. **The window stays apart.** It restores and records no session, checks for no
    updates, registers no system-wide hotkey and keeps no WSL distribution warm.
    New tabs in it run the configured shell and start in the home folder.

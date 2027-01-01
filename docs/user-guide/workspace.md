@@ -183,7 +183,9 @@ that you can read why: a shell or profile with a wrong path or option, a WSL
 distribution that cannot start, or a command given with `-e` that fails. Below
 the program's own message it says how the program ended, for example
 `[The program ended with exit code 1. Press Enter to close this pane.]`.
-**Enter** closes it, and so do the usual close controls.
+**Enter** closes it, and so do the usual close controls. A program that Windows
+hands to Automexia as the default terminal is the exception: its pane always
+closes with it.
 
 A program that ends with exit code 0, or ends after you have typed into it,
 closes its pane as before.
