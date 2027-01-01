@@ -25,24 +25,34 @@ shot() {
     base64 -i /tmp/small.png | fold -w 2000 | sed "s/^/SHOT $1.png /"
 }
 
-echo "=== before"; limit 60 /tmp/probe show before; prefs
-echo "=== set all roles"; limit 60 /tmp/probe set-all "$ours"; prefs; shot after-set-all
-echo "=== put Terminal back"; limit 60 /tmp/probe set-all com.apple.Terminal; prefs
-echo "=== set shell role"; limit 60 /tmp/probe set-shell "$ours"; prefs; shot after-set-shell
-echo "=== put Terminal back"; limit 60 /tmp/probe set-shell com.apple.Terminal; prefs
-echo "=== workspace call"; limit 90 /tmp/probe workspace "$app"; prefs; shot after-workspace
-echo "=== put Terminal back"; limit 90 /tmp/probe workspace /System/Applications/Utilities/Terminal.app; prefs
+answer() { sleep 4; limit 90 osascript scratch-e2e/answer.applescript "$1" 2>&1; sleep 4; }
+
+echo "=== before"; limit 60 /tmp/probe show before
+echo "=== choose Automexia"; limit 60 /tmp/probe set-all "$ours"; shot asked
+answer Use; limit 60 /tmp/probe show confirmed; prefs; shot confirmed
+echo "=== choose it again while chosen"; limit 60 /tmp/probe set-all "$ours"; shot asked-again
+echo "=== put Terminal back"; limit 60 /tmp/probe set-all com.apple.Terminal; shot asked-back
+answer Use; limit 60 /tmp/probe show restored; prefs
+echo "=== choose Automexia, then keep Terminal"; limit 60 /tmp/probe set-all "$ours"
+answer Keep; limit 60 /tmp/probe show kept; prefs
 
 echo "=== open a command script while chosen"
-limit 60 /tmp/probe set-shell "$ours"
 limit 60 /tmp/probe set-all "$ours"
+answer Use
+limit 60 /tmp/probe show chosen
 printf '#!/bin/sh\ntouch /tmp/ran-by-command\n' >/tmp/hello.command
 chmod +x /tmp/hello.command
-xattr -w com.apple.quarantine "0081;00000000;Safari;" /tmp/hello.command
-rm -f /tmp/started-with /tmp/ran-by-command
-(limit 40 open /tmp/hello.command; echo "open ended with $?") &
-sleep 20
+printf '#!/bin/sh\ntouch /tmp/ran-by-program\n' >/tmp/program
+chmod +x /tmp/program
+rm -f /tmp/started-with /tmp/ran-by-command /tmp/ran-by-program
+limit 40 open /tmp/hello.command; echo "open ended with $?"
+sleep 8
 echo "started with: $(cat /tmp/started-with 2>/dev/null)"
 test -e /tmp/ran-by-command && echo "the script ran" || echo "the script did not run"
 shot after-open
-wait
+pkill -f "Automexia Terminal.app/Contents/MacOS/automexia"
+rm -f /tmp/started-with
+limit 40 open /tmp/program; echo "open ended with $?"
+sleep 8
+echo "started with: $(cat /tmp/started-with 2>/dev/null)"
+shot after-open-program
