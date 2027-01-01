@@ -2144,7 +2144,9 @@ native checks after it never run.
 Linux fails regular CI as soon as pixels change. Windows and both macOS
 architectures are checked only by the manual workflow, so their references lag
 until someone refreshes them. CI never approves a replacement; a reviewer does,
-using the candidates the failed jobs retain.
+using the candidates the failed jobs retain. Adding or removing a settings row is
+such a change even when no drawing code moved: it alters the length of the
+scrollbar thumb in the `settings-full-settings-*` scenes on every platform.
 
 Start with `python tools/ci/visual_store.py fetch`, so that the helper can reuse
 the stored images.
