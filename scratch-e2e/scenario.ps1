@@ -111,7 +111,7 @@ function Wait-For($seconds, [scriptblock]$condition) {
 function Test-Handoff($name, $starter) {
     $folder = New-Probe $name 20 $true
     try { & $starter $folder } catch { Say "could not start the probe: $_" }
-    Check "$name - Windows started a terminal" (Wait-For 40 { (Terminals).Count -ge 1 })
+    Check "$name - Windows started a terminal" (Wait-For 40 { @(Terminals).Count -ge 1 })
     Check "$name - the program runs" (Wait-For 30 { Test-Path (Join-Path $folder 'ran.txt') })
     Start-Sleep 12
     Dump (Get-Content (Join-Path $folder 'label.txt'), (Join-Path $folder 'mode.txt') -ErrorAction SilentlyContinue)
@@ -120,6 +120,7 @@ function Test-Handoff($name, $starter) {
     Shot "$name.png"
     $window = Get-Process automexia -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
     if ($window) {
+        Say "the window came to the front by itself: $([Front]::GetForegroundWindow() -eq $window.MainWindowHandle)"
         [Front]::SetForegroundWindow($window.MainWindowHandle) | Out-Null
         Start-Sleep 1
         Say "the terminal has the keyboard: $([Front]::GetForegroundWindow() -eq $window.MainWindowHandle)"
@@ -130,7 +131,7 @@ function Test-Handoff($name, $starter) {
     Start-Sleep 2
     Shot "$name-typed.png"
     Check "$name - the program finishes" (Wait-For 60 { Test-Path (Join-Path $folder 'finished.txt') })
-    Check "$name - the window closes with the program" (Wait-For 30 { (Terminals).Count -eq 0 })
+    Check "$name - the window closes with the program" (Wait-For 30 { @(Terminals).Count -eq 0 })
     Get-Process automexia -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 try {
@@ -175,12 +176,12 @@ try {
     $third = New-Probe 'third' 25 $false
     Start-Ordinary $second
     Start-Ordinary $third
-    Check 'two programs get two terminals' (Wait-For 60 { (Terminals).Count -ge 2 })
+    Check 'two programs get two terminals' (Wait-For 60 { @(Terminals).Count -ge 2 })
     Start-Sleep 10
     Shot 'two.png'
     Check 'both programs run' ((Test-Path (Join-Path $second 'ran.txt')) -and (Test-Path (Join-Path $third 'ran.txt')))
     Check 'both finish' (Wait-For 60 { (Test-Path (Join-Path $second 'finished.txt')) -and (Test-Path (Join-Path $third 'finished.txt')) })
-    Check 'both windows close' (Wait-For 30 { (Terminals).Count -eq 0 })
+    Check 'both windows close' (Wait-For 30 { @(Terminals).Count -eq 0 })
     Dump (reg delete "HKLM\$class" /f)
 
     Check 'disable' ((Invoke-Automexia @('default-terminal', 'disable')) -eq 0)
@@ -190,7 +191,7 @@ try {
     $fourth = New-Probe 'fourth' 5 $false
     Start-Ordinary $fourth
     Check 'after disable the program runs' (Wait-For 30 { Test-Path (Join-Path $fourth 'ran.txt') })
-    Check 'after disable no terminal is started' ((Terminals).Count -eq 0)
+    Check 'after disable no terminal is started' (@(Terminals).Count -eq 0)
 } catch {
     Say "error: $_ $($_.ScriptStackTrace)"
     $script:failures += 'error'
