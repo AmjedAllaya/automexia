@@ -307,14 +307,14 @@ fn the_highlighted_saved_server_can_be_changed_in_place() {
     controller.commit_ime("deploy@web.example.com");
     controller.begin_new_server();
     act(&mut controller, ProfileAction::Key(HubKey::Enter));
-    assert_eq!(highlighted(&controller).as_deref(), Some("web.example.com"));
+    assert_eq!(highlighted(&controller).as_deref(), Some("web"));
     assert!(controller.begin_selected_server_edit());
     act(&mut controller, ProfileAction::Focus(ProfileFocus::Name));
     act(&mut controller, ProfileAction::SelectAll);
-    act(&mut controller, ProfileAction::Append("web".into()));
+    act(&mut controller, ProfileAction::Append("front".into()));
     act(&mut controller, ProfileAction::Key(HubKey::Enter));
-    assert_eq!(names(&controller), ["db", "web", "web-old"]);
-    assert_eq!(highlighted(&controller).as_deref(), Some("web"));
+    assert_eq!(names(&controller), ["db", "front", "web-old"]);
+    assert_eq!(highlighted(&controller).as_deref(), Some("front"));
 }
 
 #[test]

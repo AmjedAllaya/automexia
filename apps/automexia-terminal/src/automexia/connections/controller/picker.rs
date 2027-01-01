@@ -185,6 +185,16 @@ impl ConnectionHubController {
         true
     }
 
+    /// Bring an open form up to date. Returns the connection it just saved.
+    pub(super) fn sync_server_form(
+        &mut self,
+        next: &HubRuntimeSnapshot,
+    ) -> Option<String> {
+        let editor = self.profile_editor.as_mut()?;
+        editor.sync(&next.library, &next.library_change);
+        editor.take_finished()
+    }
+
     /// The form is done: back to the list, on the connection it saved.
     pub(super) fn show_saved_server(&mut self, id: &str) {
         self.profile_editor = None;

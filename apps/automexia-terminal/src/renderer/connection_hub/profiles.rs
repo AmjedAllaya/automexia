@@ -685,9 +685,9 @@ mod tests {
         assert!(fields[..5]
             .iter()
             .all(|control| !control.placeholder.is_empty()));
-        // No name was given, so only the name field is marked.
+        // Only the host is needed, so only the host field is marked.
         assert_eq!(fields.iter().filter(|control| control.problem).count(), 1);
-        assert!(fields[0].problem);
+        assert!(fields[1].problem);
         // There is room below the form for the three lines of the longest hint.
         assert!(layout.note_y + 3.0 * 17.0 <= layout.bottom);
     }

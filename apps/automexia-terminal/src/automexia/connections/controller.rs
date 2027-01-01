@@ -1540,11 +1540,7 @@ impl ConnectionHubController {
 
     pub fn sync(&mut self) {
         let next_snapshot = self.runtime.snapshot();
-        let mut saved = None;
-        if let Some(editor) = &mut self.profile_editor {
-            editor.sync(&next_snapshot.library, &next_snapshot.library_change);
-            saved = editor.take_finished();
-        }
+        let saved = self.sync_server_form(&next_snapshot);
         if let Some(editor) = &mut self.credential_editor {
             editor.sync(&next_snapshot.library, &next_snapshot.library_change);
         }
