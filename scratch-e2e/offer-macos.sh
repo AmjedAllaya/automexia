@@ -16,7 +16,7 @@ clang -fobjc-arc -framework Cocoa -framework CoreServices -framework UniformType
     scratch-e2e/probe.m -o /tmp/probe || exit 1
 clang -fobjc-arc -framework Cocoa -framework CoreGraphics scratch-e2e/click.m -o /tmp/click || exit 1
 clang -framework Cocoa -framework CoreGraphics scratch-e2e/key.m -o /tmp/key || exit 1
-answer() { limit 90 /tmp/click "$1" | grep clicked; sleep 5; }
+answer() { limit 450 /tmp/click "$1" 2; sleep 5; }
 handlers() { limit 30 /tmp/probe show "$1" | sed 's/ shell=.*//'; }
 press() { for code in "$@"; do /tmp/key "$code"; sleep 1; done; }
 right=124; enter=36; escape=53

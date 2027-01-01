@@ -4,10 +4,13 @@
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        // Usage: click use|keep <how many questions>. On a fresh test Mac the
+        // questions can take several minutes to appear, so this waits for them.
         BOOL use = strcmp(argv[1], "use") == 0;
-        int waited = 0;
+        int wanted = atoi(argv[2]);
         int clicks = 0;
-        for (int turn = 0; turn < 12; turn++) {
+        NSDate *start = [NSDate date];
+        while (clicks < wanted && -[start timeIntervalSinceNow] < 420) {
             NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
             CGRect found = CGRectZero;
@@ -16,21 +19,18 @@ int main(int argc, char **argv) {
                 CGRect bounds;
                 CGRectMakeWithDictionaryRepresentation(
                     (__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &bounds);
-                if (waited % 10 == 0) {
-                    printf("window of %s %.0fx%.0f at %.0f,%.0f\n", owner.UTF8String,
-                           bounds.size.width, bounds.size.height, bounds.origin.x, bounds.origin.y);
-                }
-                if (CGRectIsEmpty(found) && [owner isEqualToString:@"CoreServicesUIAgent"] &&
+                if ([owner isEqualToString:@"CoreServicesUIAgent"] &&
                     bounds.size.width > 150 && bounds.size.height > 150) {
                     found = bounds;
+                    break;
                 }
             }
             if (CGRectIsEmpty(found)) {
-                // The question can take a while to appear the first time.
-                if (clicks == 0 && waited < 40) { waited++; turn--; sleep(1); continue; }
-                break;
+                sleep(1);
+                continue;
             }
-            clicks++;
+            printf("question %d seen after %.0f s\n", clicks + 1, -[start timeIntervalSinceNow]);
+            sleep(2);
             CGPoint point = CGPointMake(CGRectGetMidX(found), CGRectGetMaxY(found) - (use ? 64 : 30));
             CGEventType kinds[] = { kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp };
             for (int i = 0; i < 3; i++) {
@@ -40,8 +40,10 @@ int main(int argc, char **argv) {
                 usleep(250000);
             }
             printf("clicked %s at %.0f,%.0f\n", argv[1], point.x, point.y);
+            clicks++;
             sleep(2);
         }
+        if (clicks < wanted) printf("only %d of %d questions appeared\n", clicks, wanted);
     }
     return 0;
 }
