@@ -40,8 +40,9 @@ EXPECTED_PRECEDENCE = [
     "builtin-disabled",
 ]
 EXPECTED_EXECUTION = {
-    "insert": "explicit-reviewed-bracketed-paste-without-enter",
-    "copy": "explicit-reviewed-clipboard-write",
+    "insert": "explicit-bracketed-paste-without-enter",
+    "copy": "explicit-clipboard-write",
+    "review": "required-unless-own-ordinary-action",
     "exact_launch": "disabled-until-D3",
 }
 EXPECTED_CAPABILITIES = {
@@ -52,8 +53,8 @@ EXPECTED_CAPABILITIES = {
     "implicit_execution": False,
     "exact_launch": False,
     "secret_read": False,
-    "clipboard_write_after_review": True,
-    "pty_insert_after_review": True,
+    "clipboard_write_on_choice": True,
+    "pty_insert_on_choice": True,
 }
 MODEL_FORBIDDEN = {
     "std::env",
@@ -413,10 +414,28 @@ def validate_sources(document: dict[str, Any]) -> dict[str, int]:
             "sync_directory",
         },
     )
+    require_tokens(
+        "automexia-ui-model/src/quick_use.rs",
+        {
+            "if facts.asks_twice {",
+            "if facts.from_provider {",
+            "if facts.from_workspace {",
+            "if facts.from_table {",
+            "if facts.full_screen && wanted != ActionUse::Copy {",
+        },
+    )
     surface = require_tokens(
         "apps/automexia-terminal/src/screen/action_surface.rs",
         {
             ".deliver_action_insert(target, &expanded.command)",
+            # ADR 0136: a command goes to the prompt or the clipboard only when
+            # nothing about it asks for the review page, and after every check.
+            "review_reason(wanted, self.use_facts())",
+            "self.ensure_action_scope_authorized()",
+            "self.ensure_selected_provider_action_authorized()",
+            "self.ensure_selected_workspace_action_authorized()",
+            "self.ensure_saved_action_unchanged()",
+            "self.ensure_ssh_host_unchanged()",
             "requires_second_confirmation",
             "submit_action_placeholder",
             "unavailable_before_placeholder",
@@ -502,7 +521,7 @@ def main() -> int:
         return 1
     print(
         "PASS: CP2.2 Quick Actions preserve bounded model/app/UI ownership, "
-        "review-before-insert, and disabled exact/secret/workspace authority "
+        "a review of every command that is not ordinary, and disabled exact/secret/workspace authority "
         f"({counts})"
     )
     return 0

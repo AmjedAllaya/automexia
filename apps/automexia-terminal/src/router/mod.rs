@@ -400,6 +400,7 @@ impl Route<'_> {
                     &key_event.logical_key,
                     self.window.screen.modifiers.state(),
                     key_event.repeat,
+                    clipboard,
                 ) {
                     self.request_overlay_redraw();
                     return RouteKeyIntent::Consumed;
@@ -521,7 +522,7 @@ impl Route<'_> {
                             key_event.repeat,
                             &mut self.overlay_enter_held,
                         ) {
-                            self.window.screen.activate_palette_selection(clipboard);
+                            self.window.screen.choose_palette_row(clipboard);
                             self.request_overlay_redraw();
                         }
                     }

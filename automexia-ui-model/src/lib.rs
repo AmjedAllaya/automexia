@@ -20,6 +20,7 @@ pub mod output_structure;
 pub mod quick_action_manager;
 pub mod quick_actions;
 pub mod quick_save;
+pub mod quick_use;
 pub mod semantic_table;
 pub mod settings;
 
