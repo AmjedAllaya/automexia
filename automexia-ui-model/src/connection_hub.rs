@@ -201,6 +201,20 @@ pub struct ConnectionSummary {
     pub auth_state: AuthState,
     pub favorite: bool,
 }
+
+/// The environment label of a connection nobody has classified.
+pub const UNCLASSIFIED_ENVIRONMENT: &str = "Unclassified";
+
+impl ConnectionSummary {
+    /// Whether a person marked this connection as production. The risk alone does
+    /// not say so: an unclassified connection is stored with the highest risk, so
+    /// every check that protects production covers it too.
+    pub fn is_production(&self) -> bool {
+        self.risk == EnvironmentRisk::Production
+            && self.environment != UNCLASSIFIED_ENVIRONMENT
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HubCatalogSource {
@@ -332,8 +346,9 @@ fn project_catalog(
     } else {
         query.grouping
     };
+    let picker = mode == CatalogMode::SshPicker;
     let accepts = |entry: &ConnectionCatalogEntry| {
-        mode == CatalogMode::Hub || entry.summary.provider == ProviderKind::Ssh
+        !picker || entry.summary.provider == ProviderKind::Ssh
     };
 
     let source_revision = entries
@@ -342,11 +357,18 @@ fn project_catalog(
         .max()
         .unwrap_or_default();
     let folded_query = fold_for_search(&query.text);
+    // The picker takes the words of a search in any order: `web prod` finds a
+    // production web server whatever it is called.
+    let words = if picker {
+        folded_query.split_whitespace().collect::<Vec<_>>()
+    } else {
+        vec![folded_query.as_str()]
+    };
     let mut indices = entries
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            (accepts(entry) && catalog_entry_matches(entry, query, &folded_query))
+            (accepts(entry) && catalog_entry_matches(entry, query, &words))
                 .then_some(index)
         })
         .collect::<Vec<_>>();
@@ -355,11 +377,14 @@ fn project_catalog(
     indices.sort_by_cached_key(|index| {
         let entry = &entries[*index];
         (
-            Reverse(if mode == CatalogMode::SshPicker {
-                entry.last_used_at_ms
+            // Enter uses the first row, so the best name comes before the most
+            // recent one.
+            if picker {
+                name_rank(&entry.summary.display_name, folded_query.trim())
             } else {
-                None
-            }),
+                0
+            },
+            Reverse(entry.last_used_at_ms.filter(|_| picker)),
             fold_for_search(&catalog_group_label(entry, grouping)),
             Reverse(entry.summary.favorite),
             Reverse(entry.last_used_at_ms),
@@ -482,7 +507,7 @@ fn fold_for_search(value: &str) -> String {
 fn catalog_entry_matches(
     entry: &ConnectionCatalogEntry,
     query: &ConnectionCatalogQuery,
-    folded_query: &str,
+    words: &[&str],
 ) -> bool {
     if query.favorites_only && !entry.summary.favorite {
         return false;
@@ -502,16 +527,54 @@ fn catalog_entry_matches(
             return false;
         }
     }
-    folded_query.is_empty()
-        || [
-            entry.summary.id.as_str(),
-            entry.summary.display_name.as_str(),
-            entry.summary.target.as_str(),
-            entry.summary.environment.as_str(),
-        ]
-        .into_iter()
-        .chain(entry.tags.iter().map(String::as_str))
-        .any(|candidate| fold_for_search(candidate).contains(folded_query))
+    words.iter().all(|word| {
+        word.is_empty()
+            || [
+                entry.summary.display_name.as_str(),
+                entry.summary.target.as_str(),
+                entry.summary.environment.as_str(),
+            ]
+            .into_iter()
+            .chain(configured_alias(entry))
+            .chain(entry.tags.iter().map(String::as_str))
+            .any(|candidate| fold_for_search(candidate).contains(word))
+    })
+}
+
+/// The name an OpenSSH file gives a host, which its display name may hide. The
+/// identifier of a saved connection is a digest, and letters typed into a search
+/// must not match it by chance.
+fn configured_alias(entry: &ConnectionCatalogEntry) -> Option<&str> {
+    match entry.source {
+        HubCatalogSource::OpenSshUser | HubCatalogSource::OpenSshSystem => entry
+            .summary
+            .id
+            .split_once(':')
+            .map(|(_, alias)| alias)
+            .or(Some(entry.summary.id.as_str())),
+        HubCatalogSource::SavedProfile | HubCatalogSource::ImportedProfile => None,
+    }
+}
+
+/// How well a name fits what was typed: the whole name, its start, the start of
+/// a word in it, or anything else.
+fn name_rank(name: &str, folded_query: &str) -> u8 {
+    if folded_query.is_empty() {
+        return 0;
+    }
+    let name = fold_for_search(name);
+    if name == folded_query {
+        0
+    } else if name.starts_with(folded_query) {
+        1
+    } else if name
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| word.starts_with(folded_query))
+    {
+        2
+    } else {
+        3
+    }
 }
 
 fn catalog_group_label(
@@ -673,6 +736,9 @@ pub struct HubProjectionRequest<'a> {
     pub live_announcement: Option<&'a str>,
     pub literal_destination_entry: bool,
     pub literal_destination_valid: bool,
+    /// The search field stays in place whatever the content state is. The SSH
+    /// picker takes an address even when nothing is saved yet.
+    pub always_searchable: bool,
 }
 
 fn provider_label(provider: ProviderKind) -> &'static str {
@@ -820,7 +886,8 @@ pub fn project_connection_hub(request: HubProjectionRequest<'_>) -> ConnectionHu
         })
         .collect::<Vec<_>>();
 
-    let catalog_controls_visible = hub_catalog_controls_visible(request.content_state)
+    let catalog_controls_visible = (request.always_searchable
+        || hub_catalog_controls_visible(request.content_state))
         && !request.literal_destination_entry;
     let mut accessibility_tree = Vec::with_capacity(rows.len() + 9);
     let mut dialog = AccessibilityNode::new(

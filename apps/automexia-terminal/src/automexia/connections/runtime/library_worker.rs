@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::automexia::connections::library::{preview_library_edit, LibraryEdit};
+use crate::automexia::connections::saved_servers::mark_used;
 
 const LIBRARY_EDIT_DIAGNOSTIC: &str = "connection-library-edit-rejected";
 
@@ -79,6 +80,77 @@ impl ConnectionHubRuntime {
             lock(&self.inner.data).reload_queued = false;
         }
     }
+
+    /// Remember when a connection was last used, so the lists start with the
+    /// ones in use. The worker writes it. Like a reload it owns no request and
+    /// cancels nothing; when the queue is full or the file cannot be written the
+    /// order of a list is all that is lost.
+    pub fn record_use(
+        &self,
+        entry: &ConnectionCatalogEntry,
+        now_ms: u64,
+        wake: CompletionWake,
+    ) {
+        let Some(sender) = lock(&self.inner.sender).as_ref().cloned() else {
+            return;
+        };
+        let request = {
+            let data = lock(&self.inner.data);
+            if data.shutdown || !data.initialized {
+                return;
+            }
+            data.requested
+        };
+        let _ = sender.try_send(WorkRequest {
+            request,
+            work: Work::RecordUse(ConnectionUse {
+                connection_id: entry.summary.id.clone(),
+                tags: entry.tags.clone(),
+                favorite: entry.summary.favorite,
+                now_ms,
+            }),
+            wake: Some(wake),
+        });
+    }
+}
+
+/// One use of a connection, with the marks a new record has to keep.
+pub(super) struct ConnectionUse {
+    connection_id: String,
+    tags: Vec<String>,
+    favorite: bool,
+    now_ms: u64,
+}
+
+pub(super) fn complete_use(
+    inner: &RuntimeInner,
+    used: &ConnectionUse,
+    stores: Option<&WorkerStores>,
+) -> bool {
+    const ATTEMPTS: usize = 3;
+    let Some(metadata) = stores.map(|stores| &stores.metadata) else {
+        return false;
+    };
+    // Another process may write in between; then its version is marked instead.
+    for _ in 0..ATTEMPTS {
+        let Ok(mut document) = metadata.load() else {
+            return false;
+        };
+        mark_used(
+            &mut document,
+            &used.connection_id,
+            &used.tags,
+            used.favorite,
+            used.now_ms,
+        );
+        if metadata
+            .compare_and_swap(document.revision, &document)
+            .is_ok()
+        {
+            return reload(inner, stores);
+        }
+    }
+    false
 }
 
 pub(super) fn complete_edit(

@@ -307,9 +307,9 @@ pub(super) fn hit_test(
 /// One sentence under the form about the field that has focus.
 fn field_hint(focus: Focus) -> &'static str {
     match focus {
-        Focus::Name => "A label for the list, such as Staging database. It is only for you.",
+        Focus::Name => "A label for the list, such as Staging database. Leave it empty to use the start of the host name.",
         Focus::Host => {
-            "A host name, an alias from your ssh config, an IP address, or a pasted user@host:port."
+            "A host name, an alias from your ssh config, an IP address, or a whole ssh command, pasted."
         }
         Focus::User => "Leave empty to let ssh choose the user.",
         Focus::Port => "Leave empty to let ssh choose the port, usually 22.",
@@ -502,7 +502,9 @@ pub(super) fn render(
             (layout.card.width - 32.0).max(0.0),
             32.0,
         ],
-        if editor.draft.is_some() || editor.confirming_remove {
+        if editor.text_focused() {
+            "Tab: next | Enter: save | Esc: back"
+        } else if editor.draft.is_some() || editor.confirming_remove {
             "Tab: next | Enter: select | Esc: back"
         } else {
             "N: add | Enter: edit | D: duplicate | Del: remove | Esc: back"
@@ -683,9 +685,9 @@ mod tests {
         assert!(fields[..5]
             .iter()
             .all(|control| !control.placeholder.is_empty()));
-        // No name was given, so only the name field is marked.
+        // Only the host is needed, so only the host field is marked.
         assert_eq!(fields.iter().filter(|control| control.problem).count(), 1);
-        assert!(fields[0].problem);
+        assert!(fields[1].problem);
         // There is room below the form for the three lines of the longest hint.
         assert!(layout.note_y + 3.0 * 17.0 <= layout.bottom);
     }

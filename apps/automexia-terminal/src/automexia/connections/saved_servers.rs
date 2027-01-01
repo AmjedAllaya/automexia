@@ -9,7 +9,7 @@ use automexia_connectivity::connections::{
     ConnectionProfileV1, EnvironmentKind, OpaqueReference, SourceKind,
     TunnelDefinitionV1, MAX_PROFILES,
 };
-use automexia_devops_ssh::MetadataDocument;
+use automexia_devops_ssh::{ConnectionMetadata, MetadataDocument};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The longest name, in bytes; the Connection Hub's form has the same limit.
@@ -86,6 +86,46 @@ fn is_production(profile: &ConnectionProfileV1, tags: &[String]) -> bool {
         || tags
             .iter()
             .any(|tag| tag.eq_ignore_ascii_case("production"))
+}
+
+/// Set when a connection was last used. Nothing else about it changes.
+pub(super) fn mark_used(
+    document: &mut MetadataDocument,
+    id: &str,
+    tags: &[String],
+    favorite: bool,
+    now_ms: u64,
+) {
+    if let Some(item) = document
+        .connections
+        .iter_mut()
+        .find(|item| item.connection_id == id)
+    {
+        item.last_used_at_ms = Some(now_ms);
+        return;
+    }
+    // A record hides the profile's own marks, so it starts as a copy of them.
+    document.connections.push(ConnectionMetadata {
+        connection_id: id.to_owned(),
+        display_name: None,
+        tags: tags.to_vec(),
+        favorite,
+        last_used_at_ms: Some(now_ms),
+    });
+    document
+        .connections
+        .sort_by(|left, right| left.connection_id.cmp(&right.connection_id));
+}
+
+/// A name for a server that was given none: the first part of its host name, or
+/// the whole host when that is an address or the first part is not `free`.
+pub(super) fn suggested_name(host: &str, free: impl Fn(&str) -> bool) -> Option<&str> {
+    let first = host
+        .split('.')
+        .next()
+        .filter(|_| host.parse::<std::net::IpAddr>().is_err())
+        .unwrap_or(host);
+    [first, host].into_iter().find(|name| free(name))
 }
 
 /// What a typed name stands for.
