@@ -257,6 +257,9 @@ impl Route<'_> {
             .renderer
             .assistant
             .set_error(error.to_owned());
+        // No terminal text changed, so a plain redraw would draw nothing while
+        // the new dialog already takes every key.
+        self.request_overlay_redraw();
     }
 
     #[inline]
