@@ -2052,7 +2052,7 @@ $wallpaperConfig
                 for ($index = 0; $index -lt 5; $index++) { Send-MenuKey 0x28 }
                 $null = Wait-TagState { param($s) $s.palette_selected_index -eq 5 }
                 Send-MenuKey 0x0D
-                $null = Wait-TagState { param($s) $s.palette_enabled -and $s.palette_total_results -eq 2 -and $s.palette_selected_index -eq 1 }
+                $null = Wait-TagState { param($s) $s.palette_enabled -and $s.palette_total_results -eq 4 -and $s.palette_selected_index -eq 1 }
                 foreach ($back in @('Backspace', 'AltLeft', 'Escape', 'Backspace')) {
                     $script:testStage = "first Enter opens customizations before $back"
                     Send-MenuKey 0x0D $false $true
@@ -2064,7 +2064,7 @@ $wallpaperConfig
                         'Escape' { Send-MenuKey 0x1B }
                     }
                     $script:testStage = "one-level $back restores selected command"
-                    $null = Wait-TagState { param($s) -not $s.settings.ready -and $s.palette_enabled -and $s.palette_selected_index -eq 1 -and $s.palette_total_results -eq 2 }
+                    $null = Wait-TagState { param($s) -not $s.settings.ready -and $s.palette_enabled -and $s.palette_selected_index -eq 1 -and $s.palette_total_results -eq 4 }
                     Write-Host "Menu re-entry: $back returned to its selected command"
                 }
                 $script:testStage = 'final first Enter reopens customizations'
@@ -2223,6 +2223,9 @@ $wallpaperConfig
             Send-AutomexiaTestControl 'open-customizations:inventory-retry'
             $reopenedPreview = Wait-TagState { param($s) $s.settings.ready -and $s.settings.can_restore_customizations -and -not $s.settings.tags_enabled -and $s.settings.package_inventory_ready -and $s.settings.package_settings_notice -eq 'none' }
             Click-TagBounds ($reopenedPreview.settings.controls | Where-Object id -eq 'tags.enabled').bounds
+            $category = Wait-TagState { param($s) $s.settings.ready -and $s.settings.active_category -eq 'tags.enabled' }
+            # With tags off the preview lists no tags; turn them on first.
+            Click-TagBounds ($category.settings.controls | Where-Object id -eq 'tags.enabled').bounds
             $editedPreview = Wait-TagState { param($s) $s.settings.ready -and @($s.settings.targets | Where-Object roster).Count -ge 13 }
             $script:testStage = 'repeat feature reset and save another edit'
             $null = Wait-TagState { param($s) -not $s.settings.save_pending }
@@ -2692,6 +2695,9 @@ $wallpaperConfig
             if (-not [AutomexiaResizeDriver]::SendModifiedKeyTap($window, 0x09, $false, $false, $false)) { throw 'Could not move between saved connection fields' }
             $saved = Read-AutomexiaSnapshot -AfterSequence ([int64]$saved.sequence)
         }
+        # Port forwards sits between Port and the credential source; leave it empty.
+        if (-not [AutomexiaResizeDriver]::SendModifiedKeyTap($window, 0x09, $false, $false, $false)) { throw 'Could not move past port forwards' }
+        $saved = Read-AutomexiaSnapshot -AfterSequence ([int64]$saved.sequence)
         # Source is focused. Choose the external source just added, then Save.
         if (-not [AutomexiaResizeDriver]::SendModifiedKeyTap($window, 0x27, $true, $false, $false)) { throw 'Could not select the saved credential source' }
         $saved = Read-AutomexiaSnapshot -AfterSequence ([int64]$saved.sequence)
@@ -5648,7 +5654,7 @@ $wallpaperConfig
     $paletteCategoryPanel = Get-ActiveAutomexiaPanel $palettePresented
     if (-not [bool]$palettePresented.palette_enabled -or
         -not ([string]$palettePresented.palette_accessibility_summary).StartsWith('Panes & Sessions;') -or
-        [int]$palettePresented.palette_total_results -ne 12 -or
+        [int]$palettePresented.palette_total_results -ne 15 -or
         [int64]$paletteCategoryPanel.route_id -ne [int64]$paletteRootPanel.route_id -or
         [int]$palettePresented.display_offset -ne [int]$paletteRoot.display_offset -or
         [int]$palettePresented.cursor_column -ne [int]$paletteRoot.cursor_column -or

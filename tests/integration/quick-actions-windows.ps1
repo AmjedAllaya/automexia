@@ -53,10 +53,21 @@ function Open-ActionCenter {
     Send-AutomexiaTestControl ('open-quick-actions:actions-' + [guid]::NewGuid().ToString('N'))
     $null = Wait-ActionFrame { param($f) $f.palette_enabled -and [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'open actions'
 }
+# Saving from the manager shows the saved action's page, two Backs from the actions.
+function Close-SavedPage {
+    param([string]$Name)
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like "$Name;*" } "saved $Name"
+    Action-Key 0x1B
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'list after save'
+    Action-Key 0x1B
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'actions after save'
+}
 $script:actionFrame = $initial
 $originalPrompt = $initial.latest_prompt_id
 Open-ActionCenter
 Action-Key 0x4E $true
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'What do you want to make?;*' } 'choose a kind'
+Action-Key 0x0D
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create action'
 Action-Field 'Name' 'Fixture Insert'
 Action-Field 'Command' 'Write-Output ACTION_INSERT_ONLY'
@@ -120,7 +131,7 @@ $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -l
 Action-Choose 'Edit or delete actions'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage actions'
 Action-Choose 'Fixture Workflow'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit saved workflow'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Fixture Workflow;*' } 'open saved workflow'
 Action-Choose 'Duplicate'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'duplicate workflow'
 Action-Field 'Name' 'Fixture Failure'
@@ -130,7 +141,7 @@ Action-Field 'Command' 'Write-Error "Fixture expected failure" -ErrorAction Stop
 Action-Key 0x1B
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'back after failure edit'
 Action-Key 0x53 $true
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save failure workflow'
+Close-SavedPage 'Fixture Failure'
 Action-Choose 'Fixture Failure'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Review: Fixture Failure;*' } 'review failure workflow'
 Action-Choose 'Run workflow'
@@ -147,6 +158,8 @@ $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -l
 Action-Choose 'Edit or delete actions'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage failure action'
 Action-Choose 'Fixture Failure'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Fixture Failure;*' } 'open failure workflow'
+Action-Choose 'Edit'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit for pause'
 Action-Field 'Name' 'Fixture Pause'
 Action-Choose 'Step 1'
@@ -159,7 +172,7 @@ $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -l
 Action-Key 0x1B
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'back after pause edit'
 Action-Key 0x53 $true
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save pause workflow'
+Close-SavedPage 'Fixture Pause'
 Action-Choose 'Fixture Pause'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Review: Fixture Pause;*' } 'review pause workflow'
 Action-Choose 'Run workflow'
@@ -178,15 +191,17 @@ $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -l
 Action-Choose 'Edit or delete actions'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage deletion'
 Action-Choose 'Fixture Pause'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit before deletion'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Fixture Pause;*' } 'open before deletion'
 Action-Choose 'Delete'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Delete this saved action?*' } 'delete confirmation'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Delete this action?;*' } 'delete confirmation'
 Action-Key 0x1B
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'cancel deletion'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Fixture Pause;*' } 'cancel deletion'
 Action-Choose 'Delete'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Delete this saved action?*' } 'repeat deletion'
-Action-Choose 'Delete action'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'delete confirmed'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Delete this action?;*' } 'repeat deletion'
+Action-Choose 'Delete'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'delete confirmed'
+Action-Key 0x1B
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'actions after deletion'
 # Returning from Save or Discard must retain the invoking command-menu query,
 # and consume that return location once. Repeated Back cannot edit or execute.
 foreach ($saveDraft in @($false, $true)) {
@@ -196,6 +211,8 @@ foreach ($saveDraft in @($false, $true)) {
     $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'open actions from menu'
     $promptBeforeBack = $script:actionFrame.latest_prompt_id
     Action-Key 0x4E $true
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'What do you want to make?;*' } 'choose navigation kind'
+    Action-Key 0x0D
     $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create navigation draft'
     Action-Field 'Name' 'Back fixture'
     Action-Field 'Command' 'Write-Output back-fixture'
