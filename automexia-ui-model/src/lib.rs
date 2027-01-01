@@ -19,6 +19,7 @@ pub mod os_brand;
 pub mod output_structure;
 pub mod quick_action_manager;
 pub mod quick_actions;
+pub mod quick_save;
 pub mod semantic_table;
 pub mod settings;
 

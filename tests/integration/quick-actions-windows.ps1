@@ -30,7 +30,10 @@ function Action-Choose {
     param([string]$Label)
     # Search the real palette, then activate its selected native row.
     Action-Text $Label
-    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like "*; $Label*" } "choose $Label"
+    # Match the highlighted row's own title: the row that offers to save the
+    # search repeats the typed text beside its title.
+    $selected = '; selected \d+; ' + [regex]::Escape($Label)
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -match $selected } "choose $Label"
     Action-Key 0x0D
 }
 function Action-Field {
@@ -65,13 +68,15 @@ function Close-SavedPage {
 $script:actionFrame = $initial
 $originalPrompt = $initial.latest_prompt_id
 Open-ActionCenter
+# A new action is its command, Enter, its name, Enter. The suggested name is
+# selected, so typing replaces it.
 Action-Key 0x4E $true
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'What do you want to make?;*' } 'choose a kind'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Type the command to save;*' } 'ask for a command'
+Action-Text 'Write-Output ACTION_INSERT_ONLY'
 Action-Key 0x0D
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create action'
-Action-Field 'Name' 'Fixture Insert'
-Action-Field 'Command' 'Write-Output ACTION_INSERT_ONLY'
-Action-Key 0x53 $true
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Name this Quick Action;*' } 'ask for a name'
+Action-Text 'Fixture Insert'
+Action-Key 0x0D
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save action'
 Action-Choose 'Fixture Insert'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Review Quick Action;*' } 'review insertion'
@@ -211,11 +216,16 @@ foreach ($saveDraft in @($false, $true)) {
     $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'open actions from menu'
     $promptBeforeBack = $script:actionFrame.latest_prompt_id
     Action-Key 0x4E $true
-    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'What do you want to make?;*' } 'choose navigation kind'
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Type the command to save;*' } 'ask for navigation command'
+    Action-Text 'Write-Output back-fixture'
+    Action-Key 0x0D
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Name this Quick Action;*' } 'ask for navigation name'
+    Action-Key 0x28
+    Action-Key 0x28
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like '*; More options;*' } 'highlight more options'
     Action-Key 0x0D
     $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create navigation draft'
     Action-Field 'Name' 'Back fixture'
-    Action-Field 'Command' 'Write-Output back-fixture'
     if ($saveDraft) {
         Action-Key 0x53 $true
     } else {

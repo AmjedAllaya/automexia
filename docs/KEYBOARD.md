@@ -93,6 +93,7 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
 | `Ctrl+Shift+O` | Open Quick Actions: saved commands you review before use. |
+| `Ctrl+Shift+E` | Save the last command as a Quick Action: shows it, suggests a name, Enter saves. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
 | `Ctrl+Alt+Space` | Toggle the quake window on Windows. |
@@ -207,7 +208,7 @@ forwarded to the shell. Search and Vi mode retain their own input ownership.
 
 **Last-command actions** is under **Search & History** and global palette search.
 Arrow keys choose Copy command, Copy output, Select output, Reinsert command,
-Jump to start, or Send to agent; Enter activates only that choice. Reinsertion leaves execution to
+Jump to start, Send to agent, or Save as Quick Action; Enter activates only that choice. Reinsertion leaves execution to
 a separate Enter in the shell. `Ctrl+Shift+F8` opens the submenu directly in
 the Automexia binding profile; its configurable action is `LastCommandActions`.
 Use the palette's shortcut editor to change it. See the
@@ -461,7 +462,7 @@ SelectNextSplit, SelectPrevSplit, SelectPaneLeft, SelectPaneRight,
 SelectPaneUp, SelectPaneDown, JumpToWaitingPane, SelectNextSplitOrTab,
 SelectPrevSplitOrTab, MoveDividerUp, MoveDividerDown, MoveDividerLeft,
 MoveDividerRight, ToggleViMode, ToggleAppearanceTheme, ToggleFullscreen,
-OpenCommandPalette, OpenConnectionHub, OpenActionCenter,
+OpenCommandPalette, OpenConnectionHub, OpenActionCenter, SaveLastCommand,
 OpenExtensionMarketplace, OpenFontBrowser, PreviewSelectedImage, ReceiveChar,
 ReviewApproval, None
 ```
@@ -542,6 +543,15 @@ custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
 its existing shell behavior. Enter puts a command at the prompt and never runs it;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).
+
+## Save the last command
+
+The classic profile adds `Ctrl+Shift+E` (Windows/Linux/BSD) or `Cmd+Shift+E`
+(macOS) for **Save Last Command as Quick Action**, also in the command palette.
+`SaveLastCommand` is a configurable action. It is inactive in alternate-screen,
+search and Vi modes. It reads the command that finished last in the pane, asks for
+a name and saves it; nothing runs and nothing is written to the pane. See
+[Save a command in two keys](user-guide/quick-actions.md#save-a-command-in-two-keys).
 
 ## Git screen command
 

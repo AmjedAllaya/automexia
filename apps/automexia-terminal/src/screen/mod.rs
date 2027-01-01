@@ -3130,6 +3130,11 @@ impl Screen<'_> {
                     }
                     Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
+                    Act::SaveLastCommand => {
+                        if !key.repeat {
+                            self.save_last_command();
+                        }
+                    }
                     Act::OpenActionCenter => self.open_action_center(),
                     Act::OpenExtensionMarketplace => self.open_extension_marketplace(),
                     Act::OpenFontBrowser => self.open_font_browser(),
@@ -4327,11 +4332,19 @@ impl Screen<'_> {
     /// results cannot fall through into command execution or PTY input.
     pub fn activate_palette_selection(&mut self, clipboard: &mut Clipboard) {
         use crate::renderer::command_palette::PaletteAction;
+        use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
         if self.renderer.command_palette.activate_navigation() {
             return;
         }
         if self.renderer.command_palette.is_action_text() {
-            self.submit_action_field(self.renderer.command_palette.query.clone());
+            match self.renderer.command_palette.selected_action_control() {
+                Some(control) if control != ACCEPT_TEXT_CONTROL_ID => {
+                    self.quick_action_control(&control);
+                }
+                _ => {
+                    self.submit_action_field(self.renderer.command_palette.query.clone())
+                }
+            }
             return;
         }
         if let Some(control) = self.renderer.command_palette.selected_action_control() {
@@ -6646,6 +6659,7 @@ impl Screen<'_> {
             PaletteAction::EqualizeSplits => self.equalize_splits(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
+            PaletteAction::SaveLastCommand => self.save_last_command(),
             PaletteAction::ClearScreen => {
                 let mut terminal = self.context_manager.current_mut().terminal.lock();
                 terminal.clear_screen_and_history();

@@ -12,18 +12,16 @@ use automexia_command_productivity::actions::{
 };
 use automexia_ui_model::quick_actions::{
     blank_question_label, blanks_summary, column_for, column_name_problem,
-    command_display_rows, command_with_blanks_line, create_choice_controls,
-    export_done_controls, find_starter, help_controls, hidden_after_save,
-    import_done_controls, import_listing_controls, import_review_controls,
-    is_starter_copy, new_draft_hint, parse_command_with_blanks, parse_required_columns,
-    preview_body, preview_controls, prune_table_row, risk_hint, risk_label, sample_value,
-    save_problem_message, saved_controls, share_menu_controls, shell_hint, shell_name,
-    ssh_host_editor_controls, starter_action_controls, starter_added_line,
-    starter_pack_controls, starter_review_controls, table_row_controls,
-    table_row_summary, template_command_preview, with_column, wrap_guidance,
-    ExportSummary, ImportItem, ImportSummary, NewActionKind, PreviewInput,
+    command_display_rows, command_with_blanks_line, export_done_controls, find_starter,
+    help_controls, hidden_after_save, import_done_controls, import_listing_controls,
+    import_review_controls, is_starter_copy, new_draft_hint, parse_command_with_blanks,
+    parse_required_columns, preview_body, preview_controls, prune_table_row, risk_hint,
+    risk_label, sample_value, save_problem_message, saved_controls, share_menu_controls,
+    shell_hint, shell_name, ssh_host_editor_controls, starter_action_controls,
+    starter_added_line, starter_pack_controls, starter_review_controls,
+    table_row_controls, table_row_summary, template_command_preview, with_column,
+    wrap_guidance, ExportSummary, ImportItem, ImportSummary, NewActionKind, PreviewInput,
     QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
-    CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
     CREATE_SSH_CONTROL_ID, CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE,
     PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE,
     SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID, SHARE_EXPORT_CONTROL_ID,
@@ -36,8 +34,10 @@ use automexia_ui_model::quick_actions::{
     TABLE_ROW_PAGE_TITLE,
 };
 use automexia_ui_model::quick_actions::{SshHostChoice, SshHostSelection};
+use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
 
 pub(super) mod manager;
+mod quick_save;
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -74,6 +74,8 @@ pub(super) struct Editor {
     starter_return: Option<(String, String)>,
     /// Whether the pending change removes the action instead of saving it.
     deleting: bool,
+    /// The command being saved in two steps, if this is that and not the editor.
+    quick: Option<quick_save::QuickSave>,
 }
 
 /// Import and export state. Only the view and the file the person chose are
@@ -134,6 +136,9 @@ enum Field {
     TableColumn(usize),
     /// Further columns a table must have before the action is offered on it.
     TableRequires,
+    /// The command, then the name, of a command saved in two steps.
+    QuickCommand,
+    QuickName,
 }
 
 impl Field {
@@ -153,6 +158,7 @@ impl Field {
             Self::ImportPath => SHARE_IMPORT_CONTROL_ID.into(),
             Self::TableColumn(index) => format!("{TABLE_COLUMN_PREFIX}{index}"),
             Self::TableRequires => TABLE_REQUIRES_CONTROL_ID.into(),
+            Self::QuickCommand | Self::QuickName => ACCEPT_TEXT_CONTROL_ID.into(),
         }
     }
 }
@@ -165,6 +171,32 @@ fn fresh_id() -> String {
         SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
 }
+
+/// A new action of the person's own, with the settings every new one starts with.
+fn fresh_action(
+    template: ActionTemplate,
+    shells: Vec<ShellKind>,
+    execution: ExecutionMode,
+) -> QuickAction {
+    QuickAction {
+        id: fresh_id(),
+        display_name: String::new(),
+        description: String::new(),
+        tags: vec![],
+        scope: ActionScope::GlobalUser,
+        shells,
+        template,
+        placeholders: vec![],
+        working_directory_policy: WorkingDirectoryPolicy::Inherit,
+        risk: RiskClass::Mutating,
+        execution,
+        provenance: ActionProvenance::User,
+        enabled: true,
+        alias_projection: None,
+        table_row: None,
+    }
+}
+
 pub(super) fn shell_label(shell: ShellKind) -> &'static str {
     shell_name(shell)
 }
@@ -347,7 +379,10 @@ impl Screen<'_> {
             true
         } else if self.action_surface.editor.draft.is_some() {
             self.action_surface.editor.field = None;
-            self.show_quick_action_editor();
+            self.show_current_draft_page();
+            true
+        } else if self.action_surface.editor.quick.is_some() {
+            self.show_quick_save();
             true
         } else {
             false
@@ -368,7 +403,7 @@ impl Screen<'_> {
         {
             return;
         }
-        if self.manager_control(control) {
+        if self.manager_control(control) || self.quick_save_control(control) {
             self.mark_dirty();
             return;
         }
@@ -377,9 +412,6 @@ impl Screen<'_> {
             BACK_TO_LIST_CONTROL_ID => self.return_to_action_center(),
             STARTERS_CONTROL_ID => self.show_starter_packs(),
             STARTER_UP_CONTROL_ID => self.starter_up(),
-            "new-action" => self.show_create_choices(),
-            CREATE_COMMAND_CONTROL_ID => self.new_quick_action(NewActionKind::Command),
-            CREATE_BLANKS_CONTROL_ID => self.new_quick_action(NewActionKind::Blanks),
             CREATE_STEPS_CONTROL_ID | "new-workflow" => {
                 self.new_quick_action(NewActionKind::Steps)
             }
@@ -717,8 +749,21 @@ impl Screen<'_> {
                 if modifiers.shift_key() {
                     self.new_quick_action(NewActionKind::Steps);
                 } else {
-                    self.show_create_choices();
+                    self.quick_action_control("new-action");
                 }
+            }
+            return true;
+        }
+        if command
+            && value.eq_ignore_ascii_case("s")
+            && self.renderer.command_palette.is_action_text()
+            && self.action_surface.editor.quick.is_some()
+        {
+            // The same as Enter: go on from the command, save from the name.
+            if !repeat {
+                let typed = self.renderer.command_palette.query.clone();
+                self.submit_action_field(typed);
+                self.mark_dirty();
             }
             return true;
         }
@@ -735,20 +780,7 @@ impl Screen<'_> {
         false
     }
 
-    /// Asks what to make before opening an editor, so every kind of Quick Action
-    /// is one step away and each is explained where it is chosen.
-    fn show_create_choices(&mut self) {
-        self.manager_hands_over();
-        self.action_surface.editor = Editor::default();
-        self.renderer
-            .command_palette
-            .enter_action_page(CREATE_PAGE_TITLE.into(), create_choice_controls());
-        self.renderer.command_palette.focus_action_control(None);
-    }
-
     fn new_quick_action(&mut self, kind: NewActionKind) {
-        let workflow = kind == NewActionKind::Steps;
-        let blanks = kind == NewActionKind::Blanks;
         let ssh = kind == NewActionKind::SshHost;
         let shell = self.current_action_context().shell;
         let revision = self
@@ -756,23 +788,8 @@ impl Screen<'_> {
             .runtime
             .service()
             .map_or(0, |s| s.snapshot().revision());
-        let draft = QuickAction {
-            id: fresh_id(),
-            display_name: String::new(),
-            description: String::new(),
-            tags: vec![],
-            scope: ActionScope::GlobalUser,
-            shells: if blanks || ssh {
-                EVERY_SHELL.to_vec()
-            } else {
-                vec![shell]
-            },
-            template: if ssh {
-                ActionTemplate::SshHost {
-                    host: None,
-                    remote_command: None,
-                }
-            } else if workflow {
+        let draft = match kind {
+            NewActionKind::Steps => fresh_action(
                 ActionTemplate::Workflow {
                     version: WORKFLOW_VERSION,
                     steps: vec![WorkflowStep {
@@ -781,30 +798,18 @@ impl Screen<'_> {
                         completion: WorkflowCompletion::Success,
                         timeout_seconds: 300,
                     }],
-                }
-            } else if blanks {
-                ActionTemplate::TypedArgv {
-                    executable_id: String::new(),
-                    arguments: vec![],
-                }
-            } else {
-                ActionTemplate::RawInsertOnly {
-                    shell,
-                    text: String::new(),
-                }
-            },
-            placeholders: vec![],
-            working_directory_policy: WorkingDirectoryPolicy::Inherit,
-            risk: RiskClass::Mutating,
-            execution: if workflow {
-                ExecutionMode::RunWorkflow
-            } else {
-                ExecutionMode::Insert
-            },
-            provenance: ActionProvenance::User,
-            enabled: true,
-            alias_projection: None,
-            table_row: None,
+                },
+                vec![shell],
+                ExecutionMode::RunWorkflow,
+            ),
+            NewActionKind::SshHost => fresh_action(
+                ActionTemplate::SshHost {
+                    host: None,
+                    remote_command: None,
+                },
+                EVERY_SHELL.to_vec(),
+                ExecutionMode::Insert,
+            ),
         };
         self.action_surface.editor = Editor {
             revision,
@@ -818,11 +823,7 @@ impl Screen<'_> {
             draft: Some(draft),
             ..Editor::default()
         };
-        if blanks {
-            // A command with blanks is nothing without its command, so ask for it
-            // first. Escape leaves a draft that still shows what is missing.
-            self.edit_action_field(Field::Command);
-        } else if ssh {
+        if ssh {
             // A shortcut is nothing without its host, so ask for it first. Escape
             // leaves a draft that asks for the host each time.
             self.show_ssh_host_choices();
@@ -880,6 +881,8 @@ impl Screen<'_> {
     fn show_quick_action_editor(&mut self) {
         let host_value = self.ssh_host_value();
         let editor = &mut self.action_surface.editor;
+        // From here the draft is an ordinary one: leaving it asks first.
+        editor.quick = None;
         let Some(action) = editor.draft.as_mut() else {
             self.open_manager();
             return;
@@ -1105,7 +1108,9 @@ impl Screen<'_> {
     /// Shows whichever page of the draft the person is on: the editor, or the
     /// preview they opened from it.
     fn show_current_draft_page(&mut self) {
-        if self.action_surface.editor.share.is_some() {
+        if self.action_surface.editor.quick.is_some() {
+            self.show_quick_save();
+        } else if self.action_surface.editor.share.is_some() {
             self.show_share_page();
         } else if self.action_surface.editor.preview {
             self.show_preview();
@@ -1711,7 +1716,10 @@ impl Screen<'_> {
                 _ => return,
             },
             Field::AddArgument => ("New argument value", String::new()),
-            Field::ExportPath | Field::ImportPath => return,
+            Field::ExportPath
+            | Field::ImportPath
+            | Field::QuickCommand
+            | Field::QuickName => return,
             Field::TableColumn(i) => match action.placeholders.get(i) {
                 Some(placeholder) => (
                     "Table column name · empty to ask each time",
@@ -1803,6 +1811,11 @@ impl Screen<'_> {
             self.submit_share_path(matches!(field, Field::ExportPath), value);
             return;
         }
+        match field {
+            Field::QuickCommand => return self.submit_quick_command(value),
+            Field::QuickName => return self.submit_quick_name(value),
+            _ => {}
+        }
         let Some(action) = editor.draft.as_mut() else {
             return;
         };
@@ -1836,7 +1849,10 @@ impl Screen<'_> {
                     placeholder.prompt = value;
                 }
             }
-            Field::ExportPath | Field::ImportPath => {}
+            Field::ExportPath
+            | Field::ImportPath
+            | Field::QuickCommand
+            | Field::QuickName => {}
             Field::TableColumn(i) => {
                 if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
                     if let Some(problem) = column_name_problem(&value) {
@@ -1995,6 +2011,7 @@ impl Screen<'_> {
             Ok(_) => {
                 let saved = self.action_surface.editor.draft.take();
                 let original = self.action_surface.editor.original.take();
+                let quick = self.action_surface.editor.quick.take();
                 self.action_surface.editor = Editor::default();
                 if !self.renderer.command_palette.is_action_page() {
                     return;
@@ -2002,6 +2019,10 @@ impl Screen<'_> {
                 if starter.is_none() && self.action_surface.manager.is_open() {
                     // The manager opened this editor, so it shows what happened.
                     self.manager_after_edit(saved, original, deleting);
+                    return;
+                }
+                if let (Some(quick), Some(saved)) = (&quick, &saved) {
+                    self.finish_quick_save(quick, saved);
                     return;
                 }
                 // Saved actions show only for the shell they are for and while
@@ -2090,7 +2111,11 @@ impl Screen<'_> {
         }
         if self.renderer.command_palette.is_action_text() {
             self.action_surface.editor.field = None;
-            self.show_current_draft_page();
+            if let Some(quick) = self.action_surface.editor.quick.take() {
+                self.leave_quick_save(quick);
+            } else {
+                self.show_current_draft_page();
+            }
             return true;
         }
         if !self.renderer.command_palette.is_action_page() {
