@@ -49,6 +49,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI, first-alpha build or release train rehearsal run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence, started by hand or each Thursday by the [release train](#release-train-deep-assurance) |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
+| `.github/workflows/application-measurements.yml` | Manual measurement of the real application on hosted Linux and Windows runners; reports sizes and gates nothing, see [application measurements on hosted runners](TESTING.md#application-measurements-on-hosted-runners) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |

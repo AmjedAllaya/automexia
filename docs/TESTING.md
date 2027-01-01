@@ -151,6 +151,23 @@ measurements; pinned cohorts; raw JSON; and unavailable or noisy results.
 Debug diagnostic runs do not establish release baselines. Existing S2 release
 activation and regression policy remain independent.
 
+### Application measurements on hosted runners
+
+The controlled campaign needs its own pinned machines. To see how large startup
+time, typing delay, memory, and idle and minimized work are without one, run the
+"Application measurements (manual)" workflow, or
+`gh workflow run application-measurements.yml --ref <branch>`. It builds the
+release executable with `application-benchmarks` on hosted Linux and Windows
+runners, runs `tools/renderer-benchmarks/application/hosted.py` five times per
+scenario with the bundled fonts, and puts a table of p50 and p95 in the job
+summary; the raw evidence is kept as an artifact for 30 days.
+
+Read the numbers as sizes. A hosted runner is shared, has no display hardware
+(Linux draws with a software Vulkan driver on a virtual X server) and differs
+from the next one, so nothing is compared or gated, and memory in particular is
+not what a machine with a graphics card uses. To compare a change, run the
+workflow on both branches and treat small differences as noise.
+
 `cargo dev` and `cargo automexia` build with the launch policy in
 `tools/xtask/src/launch_profile.rs`: dependencies and engine crates at
 `opt-level = 2`, the application crate at `opt-level = 1`, passed as `--config`

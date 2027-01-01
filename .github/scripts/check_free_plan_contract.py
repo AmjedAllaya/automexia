@@ -50,7 +50,7 @@ except (OSError, ValueError, KeyError, TypeError):
     minimum = None
     errors.append('MSRV authority must be a regular bounded Cargo.toml with an exact version')
 
-compiler_workflows = ('ci.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml')
+compiler_workflows = ('ci.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml', 'application-measurements.yml')
 for workflow_name in compiler_workflows:
     workflow_text = (wf / workflow_name).read_text(encoding='utf-8')
     selectors = re.findall(r'(?m)^[ \t]*RUSTUP_TOOLCHAIN:[^\n]*$', workflow_text)
@@ -91,6 +91,7 @@ for workflow_name, cache_jobs in compiler_cache_jobs.items():
 
 EXPECTED_WORKFLOWS = {
     'accessibility-native.yml',
+    'application-measurements.yml',
     'ci.yml',
     'dependency-watch.yml',
     'f5-openssh-assurance.yml',

@@ -1074,9 +1074,13 @@ impl<'a> RouteWindow<'a> {
     /// X11 answers the question only with a round trip to the server, and
     /// Wayland does not say that a window is minimized.
     pub fn is_out_of_sight(&self) -> bool {
-        cfg!(target_os = "windows")
-            && self.initial_frame_rendered
-            && self.winit_window.is_minimized() == Some(true)
+        #[cfg(target_os = "windows")]
+        {
+            if self.initial_frame_rendered {
+                return self.winit_window.is_minimized() == Some(true);
+            }
+        }
+        false
     }
 
     /// Whether new output should wait for a later frame: the window is
