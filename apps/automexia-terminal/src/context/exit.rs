@@ -44,8 +44,13 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
         else {
             return;
         };
-        // A failed installation closes, and its own dialog reports it.
-        if context.received_input || context.launch_descriptor.is_wsl_setup_install() {
+        // A failed installation closes, and its own dialog reports it. A program
+        // that Windows handed over closes too, as its console window would:
+        // one that fails in the background must not leave a window behind.
+        if context.handed_over
+            || context.received_input
+            || context.launch_descriptor.is_wsl_setup_install()
+        {
             return;
         }
         context.held = true;
@@ -143,6 +148,16 @@ mod tests {
         manager.hold_failed_exit(route + 1_000, exited(1));
         assert!(!manager.current().held);
         manager.current_mut().received_input = true;
+        manager.hold_failed_exit(route, exited(1));
+        assert!(!manager.current().held);
+        assert!(!screen(&manager).contains("Press Enter"));
+    }
+
+    #[test]
+    fn a_handed_over_program_closes_even_when_it_fails() {
+        let mut manager = manager();
+        let route = manager.current().route_id;
+        manager.current_mut().handed_over = true;
         manager.hold_failed_exit(route, exited(1));
         assert!(!manager.current().held);
         assert!(!screen(&manager).contains("Press Enter"));

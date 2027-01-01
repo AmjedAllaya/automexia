@@ -2905,6 +2905,17 @@ impl Screen<'_> {
                             ignore_chars = Some(false);
                         }
                     }
+                    Act::SetDefaultTerminal | Act::RestoreDefaultTerminal => {
+                        if crate::automexia::default_terminal::SUPPORTED {
+                            self.context_manager.set_default_terminal(matches!(
+                                action,
+                                Act::SetDefaultTerminal
+                            ));
+                        } else {
+                            // The terminal program keeps the key.
+                            ignore_chars = Some(false);
+                        }
+                    }
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
                         self.resize_top_or_bottom_line();
@@ -6548,6 +6559,12 @@ impl Screen<'_> {
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
             PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
             PaletteAction::OpenAsAdministrator => self.open_as_administrator(clipboard),
+            PaletteAction::SetDefaultTerminal => {
+                self.context_manager.set_default_terminal(true)
+            }
+            PaletteAction::RestoreDefaultTerminal => {
+                self.context_manager.set_default_terminal(false)
+            }
             PaletteAction::OpenTerminalAppearance => {
                 self.context_manager.open_terminal_appearance()
             }

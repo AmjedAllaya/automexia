@@ -20,6 +20,8 @@ fn every_classic_palette_action_has_a_real_shortcut_without_source_badges() {
                     | PaletteAction::ToggleSplitZoom
                     | PaletteAction::EqualizeSplits
                     | PaletteAction::OpenAsAdministrator
+                    | PaletteAction::SetDefaultTerminal
+                    | PaletteAction::RestoreDefaultTerminal
             ) || (platform != Windows
                 && matches!(
                     command.action,
@@ -67,6 +69,7 @@ fn palette_only_shortcuts_offer_enter_without_recreating_removed_bindings() {
     palette.has_adaptive_theme = true;
     palette.offers_updates = true;
     palette.offers_administrator = true;
+    palette.offers_default_terminal = true;
     palette.set_effective_bindings(&[], None);
     palette.set_enabled(true);
     for command in COMMANDS {
@@ -503,6 +506,7 @@ fn categories_cover_every_enabled_command_once_and_back_restores_root() {
         palette.has_adaptive_theme = adaptive;
         palette.offers_updates = true;
         palette.offers_administrator = true;
+        palette.offers_default_terminal = true;
         palette.set_enabled(true);
         let mut seen = Vec::new();
         for index in 0..Category::ALL.len() {

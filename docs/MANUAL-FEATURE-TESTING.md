@@ -112,6 +112,20 @@ Administrators group as enabled. The second request opens a tab, not a window.
 The first window is unchanged and still restores the session at its next start
 ([ADR 0132](adr/0132-administrator-windows.md)).
 
+### SESSION-06 — default terminal (Windows)
+
+With Windows Terminal 1.22 or later installed, note the "Default terminal
+application" in Windows Settings. Run `automexia default-terminal enable`, then
+press `Win+R`, run `cmd`, run a script that prints a line and waits, and run a
+program as administrator. Resize the window and close it while a program runs.
+Finally run `automexia default-terminal disable`.
+
+Expected result: each ordinary program opens in a new Automexia window with its
+output, accepts input, follows the window size and ends with the window. The
+administrator program opens in the Windows console. After disabling, programs
+open as they did before and Settings shows the earlier choice
+([ADR 0133](adr/0133-default-terminal.md)).
+
 ## Search, selection, and clipboard
 
 ### INPUT-01 — search scopes

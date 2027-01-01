@@ -231,6 +231,22 @@ fn execute_cli_command(
         CliCommand::Workspaces(command) => {
             automexia::connections::execute_workspaces_command(command)
         }
+        CliCommand::DefaultTerminal(command) => {
+            use automexia::default_terminal::{self, Action};
+            let action = match command.action {
+                cli::DefaultTerminalAction::Enable => Action::Enable,
+                cli::DefaultTerminalAction::Disable => Action::Disable,
+                cli::DefaultTerminalAction::Status => Action::Status,
+            };
+            match default_terminal::perform(action) {
+                Ok(message) => println!("{message}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+            Ok(())
+        }
         CliCommand::Update(command) => {
             let code = automexia::update_check::execute(command)?;
             if code != 0 {
@@ -627,6 +643,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     panic::attach_handler();
 
+    // As the default terminal, Automexia is started by Windows to show a
+    // program that already runs (ADR 0133).
+    let handed_over =
+        match automexia::default_terminal::receive_launch(std::env::args_os()) {
+            automexia::default_terminal::Launch::Ordinary => false,
+            automexia::default_terminal::Launch::Handoff => true,
+            // Windows shows the program in its own console window instead.
+            automexia::default_terminal::Launch::Abandoned => return Ok(()),
+        };
+    if handed_over {
+        // Windows starts it in the system folder; new tabs start at home.
+        if let Some(home) = dirs::home_dir() {
+            let _ = std::env::set_current_dir(home);
+        }
+    }
+
     // When linked with the windows subsystem windows won't automatically attach
     // to the console of the parent process, so we do it explicitly. This fails
     // silently if the parent has no console.
@@ -649,8 +681,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Load command line options.
-    let args = match cli::Cli::try_parse() {
+    // Load command line options. A handed-over launch has none.
+    let parsed = if handed_over {
+        <cli::Cli as clap::Parser>::try_parse_from(["automexia"])
+    } else {
+        cli::Cli::try_parse()
+    };
+    let args = match parsed {
         Ok(args) => args,
         Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {
             cli::write_display_help(&error)?;
@@ -699,6 +736,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let (mut config, config_error) = automexia::theme::load_config_or_default();
+    let config_error =
+        automexia::default_terminal::startup_error(handed_over, config_error);
 
     // Read platform property and overwrite values per OS
     //

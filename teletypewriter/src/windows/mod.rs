@@ -1,5 +1,6 @@
 mod child;
 mod conpty;
+pub use conpty::{console_handoff_available, ConsoleHandoff, ConsoleHandoffPipes};
 mod foreground;
 pub use foreground::foreground;
 mod pipes;

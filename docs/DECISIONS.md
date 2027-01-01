@@ -85,6 +85,7 @@ listed or summarized here.
 | [0130](adr/0130-alerts-for-panes-nobody-is-looking-at.md) | Panes nobody is looking at are marked, and the desktop is told only from the background |
 | [0131](adr/0131-vertical-tabs.md) | Vertical tabs with the panes that report |
 | [0132](adr/0132-administrator-windows.md) | Open as Administrator opens a marked, separate Windows window |
+| [0133](adr/0133-default-terminal.md) | Automexia can be the Windows default terminal, through Windows Terminal's console host |
 
 ## When an ADR is required
 

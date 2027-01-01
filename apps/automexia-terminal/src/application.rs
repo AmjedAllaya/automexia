@@ -39,6 +39,7 @@ mod administrator;
 mod alerts;
 mod color_preview;
 mod decisions;
+mod default_terminal;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -254,6 +255,13 @@ fn close_requires_confirmation(intent: CloseIntent, enabled: bool) -> bool {
         }
 }
 
+/// Whether this window leaves the ordinary session's services alone: it has
+/// administrator rights, or it shows a program that Windows handed over.
+fn runs_apart() -> bool {
+    crate::automexia::elevation::is_administrator_window()
+        || crate::automexia::default_terminal::hosts_handoff()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WheelEventTarget {
     Blocked,
@@ -424,9 +432,10 @@ impl Application<'_> {
 
         rio_notifier::request_authorization();
 
-        // An administrator window runs beside the ordinary ones. It leaves
-        // their session, updates, global hotkey and warm WSL to them.
-        let apart = crate::automexia::elevation::is_administrator_window();
+        // An administrator window, or one that shows a program Windows handed
+        // over, runs beside the ordinary ones. It leaves their session,
+        // updates, global hotkey and warm WSL to them.
+        let apart = runs_apart();
 
         let mut application = Application {
             recovery: recovery::Recovery::new(&config, event_proxy.clone(), apart),
@@ -837,7 +846,7 @@ impl Application<'_> {
     /// global hotkey API, the compositor keybinding + a regular
     /// binding cover it there.
     fn setup_quake_hotkey(&mut self) {
-        if crate::automexia::elevation::is_administrator_window() {
+        if runs_apart() {
             return;
         }
         let typed_triggers = crate::bindings::registry::build(&self.config)
@@ -860,7 +869,7 @@ impl Application<'_> {
         keys: &[rio_backend::config::bindings::KeyBinding],
         typed_triggers: &[String],
     ) -> Result<(), String> {
-        if crate::automexia::elevation::is_administrator_window() {
+        if runs_apart() {
             return Ok(());
         }
         if let Some(hotkeys) = self.global_hotkey.as_mut() {
@@ -1069,13 +1078,22 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         startup_config.defer_initial_pty = (cause == StartCause::Init
             && self.recovery.defers_startup())
             || (cause == StartCause::MacOSReopen && self.recovery.reopen());
-        self.router.create_window(
+        let window_id = self.router.create_window(
             event_loop,
             self.event_proxy.clone(),
             &startup_config,
             None,
             self.app_id.as_deref(),
         );
+        // Windows gives a process that it starts for another program no right
+        // to come to the front, yet the person has just started that program.
+        if cause == StartCause::Init
+            && crate::automexia::default_terminal::hosts_handoff()
+        {
+            if let Some(route) = self.router.routes.get(&window_id) {
+                route.window.winit_window.focus_window();
+            }
+        }
         if startup_config.defer_initial_pty {
             self.recovery.window = self.router.routes.keys().next().copied();
             if let Some(route) = self
@@ -2005,6 +2023,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             }
             RioEventType::Rio(RioEvent::OpenAsAdministrator) => {
                 self.open_administrator_window(window_id);
+            }
+            RioEventType::Rio(RioEvent::SetDefaultTerminal(set)) => {
+                self.change_default_terminal(set, window_id);
             }
             RioEventType::Rio(RioEvent::Notice(text)) => {
                 updates::banner_in(&mut self.router, window_id, text);

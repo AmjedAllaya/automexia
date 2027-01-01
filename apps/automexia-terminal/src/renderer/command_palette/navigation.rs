@@ -104,9 +104,20 @@ impl Category {
             OpenSettings | OpenCustomizations | OpenTerminalAppearance => {
                 Self::Customizations
             }
-            ConfigEditor | PreviewSelectedImage | ViewTableOutput | CopyTableOutput
-            | OpenMarket | OpenConnections | OpenSshPicker | OpenGitScreen
-            | OpenReviews | ReviewApproval | OpenActions | CheckForUpdates => Self::Tools,
+            ConfigEditor
+            | PreviewSelectedImage
+            | ViewTableOutput
+            | CopyTableOutput
+            | OpenMarket
+            | OpenConnections
+            | OpenSshPicker
+            | OpenGitScreen
+            | OpenReviews
+            | ReviewApproval
+            | OpenActions
+            | CheckForUpdates
+            | SetDefaultTerminal
+            | RestoreDefaultTerminal => Self::Tools,
         }
     }
 }

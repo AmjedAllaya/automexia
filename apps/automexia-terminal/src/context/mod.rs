@@ -208,6 +208,8 @@ pub struct Context<T: EventListener> {
     pub(crate) received_input: bool,
     /// Its program failed before any input, and the pane stays open to show it.
     pub(crate) held: bool,
+    /// Windows handed this program over, so its pane closes when it ends.
+    pub(crate) handed_over: bool,
     /// The shell this pane was asked to run, before Automexia adds its own
     /// arguments, so that an administrator window can start it again.
     pub(crate) requested_shell: Option<Shell>,
@@ -237,6 +239,16 @@ impl<T: rio_backend::event::EventListener> Drop for Context<T> {
 }
 
 impl<T: EventListener> Context<T> {
+    /// This pane shows a program that was started elsewhere. The configured
+    /// shell's launch says nothing about what it is or where it runs.
+    pub(crate) fn mark_handed_over(&mut self) {
+        self.handed_over = true;
+        self.requested_shell = None;
+        self.launch_descriptor =
+            SessionLaunchDescriptor::new(None, Vec::new(), Vec::new(), None, None);
+        self.environment_capsule.cwd = None;
+    }
+
     /// Both tab strips consume the same route-owned snapshot, never OSC titles
     /// or a blocking terminal lock. Shell startup text is not OS identity.
     pub fn tab_profile_identity(&self) -> Option<String> {
@@ -539,6 +551,7 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         is_app_screen: false,
         received_input: false,
         held: false,
+        handed_over: false,
         requested_shell: None,
     }
 }
@@ -729,6 +742,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             is_app_screen: false,
             received_input: false,
             held: false,
+            handed_over: false,
             requested_shell: None,
         })
     }
@@ -993,9 +1007,17 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             return Ok(context);
         }
 
+        // The first tab of a handed-over launch shows the program that Windows
+        // gave this process instead of starting one (ADR 0133).
+        let handed_over = crate::automexia::default_terminal::take_session();
+        let started_here = handed_over.is_none();
+
         // No process can start in a folder that is not there. The session then
         // starts as if none had been asked for.
-        if let Some(directory) = launch_descriptor.starting_directory() {
+        if let Some(directory) = launch_descriptor
+            .starting_directory()
+            .filter(|_| started_here)
+        {
             if !working_dir::is_usable(directory) {
                 start_folder::explain(directory, &event_proxy, window_id);
                 launch_descriptor.clear_starting_directory();
@@ -1030,8 +1052,17 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }
         // Installing WSL reports its own progress; a distribution that has to
         // boot first leaves the pane empty.
-        if launch_descriptor.is_wsl() && !launch_descriptor.is_wsl_setup_install() {
+        if started_here
+            && launch_descriptor.is_wsl()
+            && !launch_descriptor.is_wsl_setup_install()
+        {
             terminal.expect_wsl_start();
+        }
+        if let Some(title) = handed_over.as_ref().and_then(|session| session.title()) {
+            rio_backend::performer::handler::Handler::set_title(
+                &mut terminal,
+                Some(title.into()),
+            );
         }
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
@@ -1094,17 +1125,21 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
 
         #[cfg(target_os = "windows")]
         {
-            pty = match create_pty(
-                launch_descriptor.program(),
-                launch_descriptor.args().to_vec(),
-                &launch_descriptor
-                    .starting_directory()
-                    .map(ToOwned::to_owned),
-                (!launch_descriptor.environment().is_empty())
-                    .then(|| launch_descriptor.environment().to_vec()),
-                cols,
-                rows,
-            ) {
+            let session = match handed_over {
+                Some(session) => session.attach(cols, rows),
+                None => create_pty(
+                    launch_descriptor.program(),
+                    launch_descriptor.args().to_vec(),
+                    &launch_descriptor
+                        .starting_directory()
+                        .map(ToOwned::to_owned),
+                    (!launch_descriptor.environment().is_empty())
+                        .then(|| launch_descriptor.environment().to_vec()),
+                    cols,
+                    rows,
+                ),
+            };
+            pty = match session {
                 Ok(created_pty) => created_pty,
                 Err(err) => {
                     tracing::error!("{err:?}");
@@ -1118,7 +1153,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 .map(std::num::NonZeroU32::get)
                 .unwrap_or(0);
             // A WSL profile, split, clone or recovered session counts as WSL use.
-            if launch_descriptor.is_wsl() {
+            if started_here && launch_descriptor.is_wsl() {
                 use crate::automexia::wsl::keep_warm;
                 if let Some(target) = keep_warm::Target::from_launch(
                     launch_descriptor.args(),
@@ -1141,7 +1176,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
 
         let messenger = Messenger::new(channel);
 
-        Ok(Context {
+        let mut context = Context {
             route_id,
             #[cfg(not(target_os = "windows"))]
             main_fd,
@@ -1167,8 +1202,13 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             is_app_screen: false,
             received_input: false,
             held: false,
+            handed_over: false,
             requested_shell: Some(config.shell.clone()),
-        })
+        };
+        if !started_here {
+            context.mark_handed_over();
+        }
+        Ok(context)
     }
 
     #[inline]
@@ -1733,6 +1773,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     pub fn open_as_administrator(&self) {
         self.event_proxy
             .send_event(RioEvent::OpenAsAdministrator, self.window_id);
+    }
+
+    pub fn set_default_terminal(&self, set: bool) {
+        self.event_proxy
+            .send_event(RioEvent::SetDefaultTerminal(set), self.window_id);
     }
 
     /// What "Open as Administrator" starts for the selected pane.
@@ -3009,13 +3054,19 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         };
 
         let mut cloned_config = self.config.clone();
-        cloned_config.shell = Shell {
-            program: launch.program().map(ToOwned::to_owned),
-            args: launch.args().to_vec(),
-        };
-        cloned_config.environment = launch.environment().to_vec();
-        cloned_config.profile_identity = launch.profile_identity().map(ToOwned::to_owned);
-        cloned_config.working_dir = launch.starting_directory().map(ToOwned::to_owned);
+        // A program that was started elsewhere has no launch to repeat, so its
+        // pane is cloned with the configured shell, as a new tab starts.
+        if !self.current().handed_over {
+            cloned_config.shell = Shell {
+                program: launch.program().map(ToOwned::to_owned),
+                args: launch.args().to_vec(),
+            };
+            cloned_config.environment = launch.environment().to_vec();
+            cloned_config.profile_identity =
+                launch.profile_identity().map(ToOwned::to_owned);
+            cloned_config.working_dir =
+                launch.starting_directory().map(ToOwned::to_owned);
+        }
         #[cfg(not(target_os = "windows"))]
         {
             // Spawn is required for a per-clone working directory and explicit
@@ -3034,7 +3085,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         .map_err(|error| format!("Could not create the independent session: {error}"))?;
         // Display-only inheritance survives rapid clone chains without admitting
         // incomplete shell metadata as launch, directory or credential authority.
-        new_context.renderable_content.initial_os_brand = brand;
+        new_context.renderable_content.initial_os_brand =
+            brand.filter(|_| !self.current().handed_over);
         new_context.profile_colors = self.current().profile_colors;
         new_context.profile_icon = self.current().profile_icon.clone();
         // Seed chrome only; the terminal grid, scrollback and input queue stay
@@ -4431,6 +4483,36 @@ pub mod test {
             context_manager.tab_profile_identity(0).as_deref(),
             Some("Ubuntu-24.04")
         );
+    }
+
+    #[test]
+    fn a_handed_over_pane_is_not_taken_for_the_configured_shell() {
+        let mut manager =
+            ContextManager::start_with_capacity(2, VoidListener {}, WindowId::from(84))
+                .unwrap();
+        manager.config.shell.program = Some("powershell".to_string());
+        manager.current_mut().launch_descriptor = SessionLaunchDescriptor::new(
+            Some("powershell".to_string()),
+            Vec::new(),
+            Vec::new(),
+            Some("work".to_string()),
+            Some("C:/configured".to_string()),
+        );
+
+        manager.current_mut().mark_handed_over();
+
+        // The tab then shows the program's own title.
+        assert_eq!(manager.tab_profile_identity(0), None);
+        assert_eq!(manager.current().launch_descriptor.program(), None);
+        assert_eq!(
+            manager.current().launch_descriptor.starting_directory(),
+            None
+        );
+        assert!(manager.current().requested_shell.is_none());
+        // A split or new tab starts the configured shell.
+        let cloned = manager.create_cloned_context(next_rich_text_id()).unwrap();
+        assert_eq!(cloned.launch_descriptor.program(), Some("powershell"));
+        assert!(!cloned.handed_over);
     }
 
     #[test]

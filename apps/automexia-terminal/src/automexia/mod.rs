@@ -13,6 +13,8 @@ pub(crate) mod command_preferences;
 pub mod config_check;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod connections;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod default_terminal;
 pub mod desktop_open;
 mod desktop_path;
 pub mod directory_open;

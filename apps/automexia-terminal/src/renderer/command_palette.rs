@@ -315,6 +315,8 @@ enum CommandIcon {
     ConfigFile,
     WindowAdd,
     Shield,
+    DefaultTerminal,
+    RestoreDefaultTerminal,
     FontIncrease,
     FontDecrease,
     FontReset,
@@ -606,6 +608,14 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         OpenAsAdministrator => RowPresentation {
             icon: CommandIcon::Shield,
             accent: UiAccent::Warning,
+        },
+        SetDefaultTerminal => RowPresentation {
+            icon: CommandIcon::DefaultTerminal,
+            accent: UiAccent::Success,
+        },
+        RestoreDefaultTerminal => RowPresentation {
+            icon: CommandIcon::RestoreDefaultTerminal,
+            accent: UiAccent::Blue,
         },
         IncreaseFontSize => RowPresentation {
             icon: CommandIcon::FontIncrease,
@@ -972,6 +982,16 @@ const COMMANDS: &[Command] = &[
         title: "Open as Administrator",
         shortcut: "Enter",
         action: PaletteAction::OpenAsAdministrator,
+    },
+    Command {
+        title: "Set as Default Terminal",
+        shortcut: "Enter",
+        action: PaletteAction::SetDefaultTerminal,
+    },
+    Command {
+        title: "Restore Previous Default Terminal",
+        shortcut: "Enter",
+        action: PaletteAction::RestoreDefaultTerminal,
     },
     Command {
         title: "Increase Font Size",
@@ -2259,6 +2279,20 @@ fn draw_command_icon(
             canvas.line(7.0, 11.0, 15.0, 11.0);
             canvas.line(7.0, 15.0, 13.0, 15.0);
         }
+        CommandIcon::DefaultTerminal => {
+            canvas.outline(1.5, 2.5, 19.0, 17.0, 3.5);
+            canvas.line(5.0, 8.0, 8.0, 11.0);
+            canvas.line(8.0, 11.0, 5.0, 14.0);
+            canvas.line(10.0, 12.0, 12.5, 15.0);
+            canvas.line(12.5, 15.0, 17.5, 8.0);
+        }
+        CommandIcon::RestoreDefaultTerminal => {
+            canvas.outline(1.5, 2.5, 19.0, 17.0, 3.5);
+            canvas.line(6.0, 10.0, 16.0, 10.0);
+            canvas.line(6.0, 10.0, 9.0, 7.0);
+            canvas.line(6.0, 10.0, 9.0, 13.0);
+            canvas.line(16.0, 10.0, 16.0, 15.0);
+        }
         CommandIcon::Shield => {
             canvas.line(11.0, 2.0, 3.5, 5.0);
             canvas.line(11.0, 2.0, 18.5, 5.0);
@@ -2579,6 +2613,8 @@ pub struct CommandPalette {
     pub offers_updates: bool,
     /// Whether this system asks before giving administrator rights.
     pub offers_administrator: bool,
+    /// Whether this system has a default terminal Automexia can set.
+    pub offers_default_terminal: bool,
     /// Effective labels built at construction/reload, never on the input path.
     /// The immutable typed registry and legacy adapter remain the only owners.
     registry_shortcuts: Vec<(PaletteAction, String)>,
@@ -2616,6 +2652,7 @@ impl Default for CommandPalette {
             has_adaptive_theme: false,
             offers_updates: crate::automexia::update_background::switched_on(),
             offers_administrator: crate::automexia::elevation::SUPPORTED,
+            offers_default_terminal: crate::automexia::default_terminal::SUPPORTED,
             registry_shortcuts: Vec::new(),
             shortcut_editor: None,
             shortcut_change: None,
@@ -3785,6 +3822,7 @@ impl CommandPalette {
                 let has_adaptive = self.has_adaptive_theme;
                 let updates = self.offers_updates;
                 let administrator = self.offers_administrator;
+                let default_terminal = self.offers_default_terminal;
                 COMMANDS
                     .iter()
                     .filter(|cmd| {
@@ -3803,6 +3841,13 @@ impl CommandPalette {
                         }
                         if cmd.action == PaletteAction::OpenAsAdministrator {
                             return administrator;
+                        }
+                        if matches!(
+                            cmd.action,
+                            PaletteAction::SetDefaultTerminal
+                                | PaletteAction::RestoreDefaultTerminal
+                        ) {
+                            return default_terminal;
                         }
                         true
                     })
@@ -5048,6 +5093,8 @@ mod tests {
             PaletteAction::ConfigEditor,
             PaletteAction::WindowCreateNew,
             PaletteAction::OpenAsAdministrator,
+            PaletteAction::SetDefaultTerminal,
+            PaletteAction::RestoreDefaultTerminal,
             PaletteAction::ToggleFullscreen,
             PaletteAction::ToggleAppearanceTheme,
             PaletteAction::OpenConnections,
@@ -5416,6 +5463,34 @@ mod tests {
     }
 
     #[test]
+    fn default_terminal_commands_are_listed_only_on_windows() {
+        let mut palette = CommandPalette::new();
+        assert_eq!(
+            palette.offers_default_terminal,
+            crate::automexia::default_terminal::SUPPORTED
+        );
+        palette.set_enabled(true);
+        for offered in [false, true] {
+            palette.offers_default_terminal = offered;
+            palette.set_query("default terminal".into());
+            let listed = palette
+                .filtered_rows()
+                .iter()
+                .filter(|(_, row)| {
+                    matches!(
+                        row.action(),
+                        Some(
+                            PaletteAction::SetDefaultTerminal
+                                | PaletteAction::RestoreDefaultTerminal
+                        )
+                    )
+                })
+                .count();
+            assert_eq!(listed, if offered { 2 } else { 0 });
+        }
+    }
+
+    #[test]
     fn tab_and_pane_commands_are_offered_and_keep_their_own_names() {
         use PaletteAction::*;
         let palette = CommandPalette::new();
@@ -5472,6 +5547,8 @@ mod tests {
                         | PaletteAction::OpenProfiles
                         | PaletteAction::CheckForUpdates
                         | PaletteAction::OpenAsAdministrator
+                        | PaletteAction::SetDefaultTerminal
+                        | PaletteAction::RestoreDefaultTerminal
                         | PaletteAction::ReopenClosedTab
                         | PaletteAction::RenameTab
                         | PaletteAction::MoveTabLeft

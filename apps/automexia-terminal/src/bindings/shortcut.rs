@@ -60,6 +60,8 @@ pub(crate) fn palette_binding_target(
         | OpenProfiles
         | CheckForUpdates
         | OpenAsAdministrator
+        | SetDefaultTerminal
+        | RestoreDefaultTerminal
         | OpenMarket
         | OpenConnections
         | OpenSshPicker
@@ -115,6 +117,8 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         OpenProfiles => Action::OpenProfiles,
         CheckForUpdates => Action::CheckForUpdates,
         OpenAsAdministrator => Action::OpenAsAdministrator,
+        SetDefaultTerminal => Action::SetDefaultTerminal,
+        RestoreDefaultTerminal => Action::RestoreDefaultTerminal,
         WindowCreateNew => Action::WindowCreateNew,
         IncreaseFontSize => Action::IncreaseFontSize,
         DecreaseFontSize => Action::DecreaseFontSize,

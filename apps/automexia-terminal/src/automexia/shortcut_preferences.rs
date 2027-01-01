@@ -43,6 +43,8 @@ pub enum PaletteAction {
     /// Look for a newer release now, and offer it.
     CheckForUpdates,
     OpenAsAdministrator,
+    SetDefaultTerminal,
+    RestoreDefaultTerminal,
     WindowCreateNew,
     IncreaseFontSize,
     DecreaseFontSize,

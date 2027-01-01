@@ -209,7 +209,41 @@ windows keep doing that ([ADR 0132](../adr/0132-administrator-windows.md)).
 To give it a key, bind the `OpenAsAdministrator` action
 ([custom bindings](../KEYBOARD.md#custom-bindings)).
 
-## 10. What to learn next
+## 10. Make Automexia the default terminal on Windows
+
+When Automexia is the default terminal, console programs that you start outside
+it, such as a script you double-click or a shortcut to PowerShell, open in an
+Automexia window instead of the Windows console window.
+
+Open the command palette (`Ctrl+Shift+P`) and choose **Set as Default Terminal**,
+or run:
+
+```text
+automexia default-terminal enable
+automexia default-terminal status
+```
+
+To undo it, choose **Restore Previous Default Terminal** or run
+`automexia default-terminal disable`. The terminal you used before comes back.
+Do this before removing Automexia.
+
+What you need and what to expect:
+
+- Windows 11, or Windows 10 22H2 with its May 2023 update or later.
+- Windows Terminal 1.22 or later must be installed, because Windows passes
+  programs on through its console host. It is not opened. Windows lets no other
+  program load its files where they are, so Automexia keeps a checked copy of one
+  small library in the `state\handoff` folder of its data folder.
+- Programs that run as administrator still open in the Windows console window.
+- The window closes when its program ends, even if the program fails, as the
+  Windows console window does.
+- Windows Settings shows "Let Windows decide" while Automexia is chosen. Choosing
+  another terminal there also turns this off.
+- A window opened this way neither restores nor saves your session, does not
+  check for updates and does not register your system-wide hotkey. Its new tabs
+  start in your home folder ([ADR 0133](../adr/0133-default-terminal.md)).
+
+## 11. What to learn next
 
 Read [Workspaces, tabs, and panes](workspace.md) to arrange sessions and choose
 between fresh and cloned splits.

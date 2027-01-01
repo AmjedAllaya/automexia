@@ -183,6 +183,24 @@ pub enum CliCommand {
     Config(ConfigCommand),
     /// See whether a newer Automexia release is published.
     Update(UpdateCommand),
+    /// Windows: open new console programs in Automexia, or undo that.
+    DefaultTerminal(DefaultTerminalCommand),
+}
+
+#[derive(Args, Debug)]
+pub struct DefaultTerminalCommand {
+    #[clap(subcommand)]
+    pub action: DefaultTerminalAction,
+}
+
+#[derive(Subcommand, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultTerminalAction {
+    /// Make Automexia the default terminal.
+    Enable,
+    /// Put the earlier default terminal back.
+    Disable,
+    /// Say whether Automexia is the default terminal.
+    Status,
 }
 
 #[derive(Args, Debug)]
