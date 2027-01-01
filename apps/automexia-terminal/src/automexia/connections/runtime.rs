@@ -306,6 +306,7 @@ enum Work {
     },
     FlushReceipts,
     ReloadSaved,
+    RecordUse(library_worker::ConnectionUse),
     #[cfg(test)]
     TestBarrier {
         started: mpsc::Sender<()>,
@@ -1111,7 +1112,7 @@ fn worker_loop(inner: Weak<RuntimeInner>, receiver: mpsc::Receiver<WorkRequest>)
         } = work_request;
         let is_initialization = matches!(&work, Work::Initialize(_));
         let is_receipt_flush = matches!(&work, Work::FlushReceipts);
-        let is_reload = matches!(&work, Work::ReloadSaved);
+        let is_reload = matches!(&work, Work::ReloadSaved | Work::RecordUse(_));
         if !is_initialization
             && !is_receipt_flush
             && !is_reload
@@ -1156,6 +1157,9 @@ fn worker_loop(inner: Weak<RuntimeInner>, receiver: mpsc::Receiver<WorkRequest>)
             Work::FlushReceipts => flush_pending_receipts(&runtime, stores.as_ref()),
             Work::ReloadSaved => {
                 library_worker::complete_reload(&runtime, stores.as_ref())
+            }
+            Work::RecordUse(used) => {
+                library_worker::complete_use(&runtime, &used, stores.as_ref())
             }
             #[cfg(test)]
             Work::TestBarrier { started, release } => {
@@ -2143,6 +2147,17 @@ mod tests {
         reload();
         wakes.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(runtime.catalog()[0].last_used_at_ms, Some(7));
+
+        // A use is written next to what is on disk now, not over it.
+        runtime.record_use(&runtime.catalog()[0], 9, {
+            let woken = woken.clone();
+            Box::new(move || woken.send(()).unwrap())
+        });
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(runtime.catalog()[0].last_used_at_ms, Some(9));
+        let stored = metadata.load().unwrap();
+        assert_eq!(stored.connections.len(), 1);
+        assert_eq!(stored.connections[0].last_used_at_ms, Some(9));
 
         // A file that cannot be read keeps the last good list.
         settled();

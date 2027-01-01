@@ -15,6 +15,7 @@ mod runtime;
 mod saved_servers;
 mod scan_notes;
 mod ssh_line;
+mod typed_server;
 mod wheel;
 mod workspaces;
 mod workspaces_cli;
@@ -28,6 +29,7 @@ pub use credential_editor::{
 };
 #[doc(hidden)]
 pub use direct_openssh::{CurrentDirectOpenSshReview, CurrentDirectOpenSshReviewError};
+use profile_editor::ProfileDraftSeed;
 pub use profile_editor::{
     ProfileAction, ProfileDraft, ProfileEditor, ProfileEffect, ProfileFocus,
 };
@@ -67,6 +69,7 @@ pub use runtime::{
 #[doc(hidden)]
 pub use saved_servers::{find, saved_servers, NameMatch, SavedServer};
 pub use scan_notes::{ScanNote, ScanNotes, MAX_SCAN_NOTE_KINDS};
+pub use typed_server::{TypedServer, TYPED_SERVER_ID};
 pub use workspaces::{
     m6_activation_readiness, review_library_broadcast, review_library_recipe,
     review_library_workspace_restore, M6ActivationBlocker, M6ActivationReadiness,
