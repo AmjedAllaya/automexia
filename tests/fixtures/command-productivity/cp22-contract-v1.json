@@ -30,8 +30,9 @@
   "workspace_activation": "disabled-until-exact-trust",
   "secret_expansion": "disabled-until-secret-broker",
   "execution": {
-    "insert": "explicit-reviewed-bracketed-paste-without-enter",
-    "copy": "explicit-reviewed-clipboard-write",
+    "insert": "explicit-bracketed-paste-without-enter",
+    "copy": "explicit-clipboard-write",
+    "review": "required-unless-own-ordinary-action",
     "exact_launch": "disabled-until-D3"
   },
   "platforms": {
@@ -67,8 +68,8 @@
     "implicit_execution": false,
     "exact_launch": false,
     "secret_read": false,
-    "clipboard_write_after_review": true,
-    "pty_insert_after_review": true
+    "clipboard_write_on_choice": true,
+    "pty_insert_on_choice": true
   },
   "model_files": [
     "automexia-command-productivity/src/actions/activation.rs",

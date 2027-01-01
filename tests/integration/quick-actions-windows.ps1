@@ -78,10 +78,8 @@ $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -l
 Action-Text 'Fixture Insert'
 Action-Key 0x0D
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save action'
+# An ordinary action of the person's own goes straight to the prompt, without Enter.
 Action-Choose 'Fixture Insert'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Review Quick Action;*' } 'review insertion'
-if ($script:actionFrame.latest_prompt_id -ne $originalPrompt) { throw 'Review executed a command' }
-Action-Key 0x0D
 $inserted = Wait-ActionFrame { param($f)
     -not $f.palette_enabled -and [string](Get-ActiveAutomexiaPanel $f).raw_cursor_line_text -like '*ACTION_INSERT_ONLY*'
 } 'insert without execution'
