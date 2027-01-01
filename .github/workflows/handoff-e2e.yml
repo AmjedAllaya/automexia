@@ -54,7 +54,8 @@ jobs:
           path: ${{ runner.temp }}/handoff
           retention-days: 3
   macos:
-    runs-on: macos-26
+    # Apple silicon runners are short of capacity; the Intel ones are not.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: '1.96.1'
@@ -69,14 +70,14 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: target
-          key: macos-e2e-v1-${{ hashFiles('Cargo.lock') }}
+          key: macos-intel-e2e-v1-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            macos-compile-v1-ARM64-${{ env.RUSTUP_TOOLCHAIN }}-
+            macos-compile-v1-X64-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo build -p automexia-terminal --bin automexia --locked
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: target
-          key: macos-e2e-v1-${{ hashFiles('Cargo.lock') }}
+          key: macos-intel-e2e-v1-${{ hashFiles('Cargo.lock') }}
       - timeout-minutes: 15
         run: bash scratch-e2e/offer-macos.sh
       - if: always()

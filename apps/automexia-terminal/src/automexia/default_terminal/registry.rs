@@ -169,24 +169,24 @@ pub(super) fn apply(
                 io::Error::new(io::ErrorKind::Unsupported, blocker.message())
             })?;
             enable(registry, program, console)?;
-            "Automexia is now the default terminal. Programs run as administrator \
+            "Automexia is now your default terminal. Programs run as administrator \
              still open in the Windows console."
                 .into()
         }
         Action::Disable => {
             if disable(registry)? {
-                "Windows uses your earlier default terminal again.".into()
+                "Your earlier default terminal is back.".into()
             } else {
-                "Automexia was not the default terminal, so nothing changed.".into()
+                "Automexia was not your default terminal, so nothing changed.".into()
             }
         }
         Action::Status => match state(registry, program)? {
-            State::Active => "Automexia is the default terminal.".into(),
+            State::Active => "Automexia is your default terminal.".into(),
             State::OtherCopy(command) => format!(
-                "Another copy of Automexia is the default terminal: {command}. Set \
+                "Another copy of Automexia is your default terminal: {command}. Set \
                  this one as the default terminal to replace it."
             ),
-            State::Inactive => "Automexia is not the default terminal.".into(),
+            State::Inactive => "Automexia is not your default terminal.".into(),
         },
     })
 }
