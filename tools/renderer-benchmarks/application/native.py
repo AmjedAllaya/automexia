@@ -12,6 +12,7 @@ import sys
 import time
 
 from benchmark_model import BenchmarkError
+from precise_clock import monotonic_ns
 
 
 class Resources:
@@ -68,7 +69,7 @@ class Resources:
         if self.identity is not None and self.identity != identity:
             raise BenchmarkError('native process identity changed')
         self.identity = identity
-        return rss, cpu, time.monotonic_ns()
+        return rss, cpu, monotonic_ns()
 
 
 class NvidiaGpu:

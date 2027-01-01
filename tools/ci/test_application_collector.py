@@ -13,6 +13,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'renderer-benchmarks/application'))
 import collector
 import native
+import observation
+import precise_clock
 from macos_driver import MacDriver
 import workload
 from benchmark_model import BenchmarkError, METRICS
@@ -1068,6 +1070,16 @@ class CollectorTests(unittest.TestCase):
         with patch.object(native.os, 'name', 'posix'), patch.object(native.sys, 'platform', 'unsupported'):
             with self.assertRaises(BenchmarkError):
                 native.driver(object())
+
+
+class PreciseClockTests(unittest.TestCase):
+    def test_wall_and_monotonic_clocks_agree_within_the_evidence_tolerance(self):
+        for _ in range(5):
+            wall, mono = precise_clock.wall_ns(), precise_clock.monotonic_ns()
+            time.sleep(.02)
+            observation.clocks(dict(wall_start_ns=wall, wall_end_ns=precise_clock.wall_ns(),
+                                    duration_ns=precise_clock.monotonic_ns() - mono))
+        self.assertLess(abs(precise_clock.wall_ns() - time.time_ns()), 100_000_000)
 
 
 if __name__ == '__main__':

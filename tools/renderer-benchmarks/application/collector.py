@@ -15,6 +15,7 @@ import time
 from benchmark_model import BenchmarkError, METRICS, validate_evidence, validate_profile, write
 from observation import clocks, durations, fixture_duration, frames_between, read, startup, validate_trace
 import native
+from precise_clock import monotonic_ns, wall_ns
 import qa_process
 import qa
 from workload import SEARCH_QUERY
@@ -130,7 +131,7 @@ def run_worker(args):
                            workload=json.dumps(str(HERE / 'workload.py')), mode=json.dumps(mode),
                            seconds=json.dumps({'idle': '12', 'stream': '15'}.get(mode, '45')))
     (directory / 'config.toml').write_text(config, encoding='utf-8')
-    start_wall, start_mono = time.time_ns(), time.monotonic_ns()
+    start_wall, start_mono = wall_ns(), monotonic_ns()
     # This worker and all descendants are contained by the existing qa_process
     # supervisor. A worker exception/timeout is retired by that same owner.
     process = subprocess.Popen([args.binary], cwd=directory, env=environment(directory, mode),
@@ -152,7 +153,7 @@ def run_worker(args):
                     driver.key(key); time.sleep(.5)
                 time.sleep(4)
                 metrics['four_pane_rss'] = [counter.sample()[0]]
-            phase = time.time_ns()
+            phase = wall_ns()
             if args.scenario in ('input', 'four-pane'):
                 for _ in range(50):
                     driver.key('x'); time.sleep(.15)
@@ -179,17 +180,17 @@ def run_worker(args):
             driver.minimize()
             time.sleep(1)  # Let the frames already queued reach the window.
             before = counter.sample()
-            window_start = time.time_ns()
+            window_start = wall_ns()
             time.sleep(5)
             after = counter.sample()
-            window_end = time.time_ns()
+            window_end = wall_ns()
             metrics['minimized_cpu'] = [(after[1] - before[1]) / (after[2] - before[2]) * 100]
-            restored = time.time_ns()
+            restored = wall_ns()
             driver.restore()
         elif args.scenario == 'idle':
             time.sleep(5)
             before = counter.sample()
-            window_start = time.time_ns()
+            window_start = wall_ns()
             resident, utilization = [], []
             for _ in range(20):
                 time.sleep(.25)
@@ -200,7 +201,7 @@ def run_worker(args):
                     except OSError:
                         gpu.close(); gpu = None; utilization.clear()
             after = counter.sample()
-            window_end = time.time_ns()
+            window_end = wall_ns()
             metrics['idle_rss'] = resident
             metrics['idle_cpu'] = [(after[1] - before[1]) / (after[2] - before[2]) * 100]
             if utilization:
@@ -220,7 +221,7 @@ def run_worker(args):
             gpu.close()
     if process.returncode != 0:
         raise BenchmarkError('application did not exit successfully')
-    finish_wall, finish_mono = time.time_ns(), time.monotonic_ns()
+    finish_wall, finish_mono = wall_ns(), monotonic_ns()
     clocks(dict(wall_start_ns=start_wall, wall_end_ns=finish_wall, duration_ns=finish_mono-start_mono))
     trace = validate_trace(read(directory / 'trace.json'))
     if trace['optimized'] is not (not args.diagnostic):
