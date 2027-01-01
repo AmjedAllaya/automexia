@@ -240,6 +240,9 @@ short sentence about it under the form. When Save is refused, the field to chang
 turns red and takes the cursor, and editing it clears the mark; nothing you typed
 is lost.
 
+An on-screen keyboard, dictation, or a password manager that types for you can
+fill these fields too.
+
 The host field takes the same names, aliases, IPv6 addresses and pasted
 destinations as the single-host review. Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
 source. Focus **Save** and press Enter to save; saving never launches a process.
