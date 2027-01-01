@@ -1,36 +1,19 @@
 name: Default terminal probe
+
 on:
   push:
     branches: [scratch/handoff-probe]
+
 permissions:
   contents: read
+
 jobs:
-  probe:
+  acl:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Facts about this runner
-        shell: pwsh
-        run: |
-          [System.Environment]::OSVersion.Version
-          "session id: " + [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-          "user interactive: " + [System.Environment]::UserInteractive
-          query session
-          "UAC: " + (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
-          whoami /groups | Select-String 'Mandatory Label'
-          Get-AppxPackage -AllUsers *WindowsTerminal* | Select-Object Name, Version
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class Station {
-            [StructLayout(LayoutKind.Sequential)] public struct Flags { public int inherit; public int reserved; public uint flags; }
-            [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
-            [DllImport("user32.dll", SetLastError = true)] static extern bool GetUserObjectInformationW(IntPtr handle, int index, ref Flags value, int length, out int needed);
-            public static string Read() {
-              var value = new Flags(); int needed;
-              bool ok = GetUserObjectInformationW(GetProcessWindowStation(), 1, ref value, Marshal.SizeOf(typeof(Flags)), out needed);
-              return ok ? ("window station flags " + value.flags) : "unreadable";
-            }
-          }
-          '@
-          [Station]::Read()
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./scratch-acl/run.ps1
