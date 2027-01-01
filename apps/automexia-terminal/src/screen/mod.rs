@@ -14,6 +14,7 @@ mod compatibility;
 mod connection_hub;
 mod context_menu;
 mod decision_card;
+mod every_pane;
 mod file_link;
 mod git_screen;
 mod grid_lifecycle;
@@ -31,7 +32,6 @@ pub mod touch;
 #[cfg(windows)]
 mod wsl_setup;
 
-use crate::bindings::kitty_keyboard::build_key_sequence;
 use crate::bindings::{
     Action as Act, BindingKey, BindingMode, FontSizeAction, MouseBinding, SearchAction,
     ViAction,
@@ -60,6 +60,7 @@ use crate::renderer::search::{
 use crate::renderer::session_footer;
 use crate::renderer::tab_sidebar;
 use crate::renderer::{utils::padding_top_from_config, Renderer};
+use crate::screen::every_pane::PromptKey;
 use crate::screen::hint::{visible_regex_match_iter, HintMatches};
 use crate::selection::{Anchor, Selection, SelectionMotion, SelectionType};
 use core::fmt::Debug;
@@ -957,6 +958,9 @@ pub struct Screen<'screen> {
     pub modifiers: Modifiers,
     #[cfg(windows)]
     consumed_win32_key_releases: ConsumedWin32KeyReleases,
+    /// What the key being handled means at a shell prompt, for the other panes
+    /// that get it too.
+    prompt_key: Option<PromptKey>,
     pub mouse: Mouse,
     pub touchpurpose: TouchPurpose,
     pub search_state: SearchState,
@@ -1313,6 +1317,7 @@ impl Screen<'_> {
             modifiers: Modifiers::default(),
             #[cfg(windows)]
             consumed_win32_key_releases: ConsumedWin32KeyReleases::default(),
+            prompt_key: None,
             context_manager,
             sugarloaf,
             mouse: Mouse::new(config.scroll.multiplier, config.scroll.divider),
@@ -2135,20 +2140,6 @@ impl Screen<'_> {
     }
 
     #[inline]
-    pub fn scroll_bottom_when_cursor_not_visible(&mut self) {
-        self.ctx_mut()
-            .current_mut()
-            .renderable_content
-            .command_rows
-            .follow();
-        let mut terminal = self.ctx_mut().current_mut().terminal.lock();
-        if !terminal.following_active_cursor() {
-            terminal.scroll_display(Scroll::Bottom);
-        }
-        drop(terminal);
-    }
-
-    #[inline]
     pub fn mouse_mode(&self) -> bool {
         let mode = self.get_mode();
         mode.intersects(Mode::MOUSE_MODE) && !mode.contains(Mode::VI)
@@ -2237,6 +2228,7 @@ impl Screen<'_> {
 
         let mode = self.get_mode();
         let mods = self.modifiers.state();
+        self.prompt_key = None;
 
         if key.state == ElementState::Released {
             #[cfg(windows)]
@@ -2258,46 +2250,17 @@ impl Screen<'_> {
                 return;
             }
 
-            #[cfg(windows)]
-            if mode.contains(Mode::WIN32_INPUT)
-                && !mode.contains(Mode::VI)
-                && !self.search_active()
-                && !self.hint_state.is_active()
-            {
-                if let Some(bytes) = build_win32_key_sequence(key) {
-                    self.ctx_mut().current_mut().messenger.send_write(bytes);
-                }
-                return;
-            }
-
-            if !mode.contains(Mode::REPORT_EVENT_TYPES)
-                || mode.contains(Mode::VI)
+            if mode.contains(Mode::VI)
                 || self.search_active()
                 || self.hint_state.is_active()
             {
                 return;
             }
 
-            // Mask `Alt` modifier from input when we won't send esc.
-            let text = key.text_with_all_modifiers().unwrap_or_default();
-            let mods = if self.alt_send_esc(key, text) {
-                mods
-            } else {
-                mods & !ModifiersState::ALT
-            };
-
-            let bytes = match key.logical_key.as_ref() {
-                Key::Named(NamedKey::Enter)
-                | Key::Named(NamedKey::Tab)
-                | Key::Named(NamedKey::Backspace)
-                    if !mode.contains(Mode::REPORT_ALL_KEYS_AS_ESC) =>
-                {
-                    return
-                }
-                _ => build_key_sequence(key, mods, mode),
-            };
-
-            self.ctx_mut().current_mut().messenger.send_write(bytes);
+            if let Some(bytes) = self.encode_released_key_event(key, mode, mods) {
+                self.ctx_mut().current_mut().messenger.send_write(bytes);
+            }
+            self.release_key_in_other_panes(key, mods);
 
             return;
         }
@@ -2365,66 +2328,6 @@ impl Screen<'_> {
         if !bytes.is_empty() {
             self.forward_pressed_key(key, mods, bytes);
         }
-    }
-
-    fn forward_pressed_key(
-        &mut self,
-        key: &rio_window::event::KeyEvent,
-        mods: ModifiersState,
-        bytes: Vec<u8>,
-    ) {
-        // A held pane has no program to type into. Enter closes it; other keys
-        // leave its text and selection as they are.
-        if self.ctx().current().held {
-            if matches!(key.logical_key, Key::Named(NamedKey::Enter))
-                && !key.repeat
-                && self.context_manager.dismiss_held()
-            {
-                // Keeps the key's release away from the pane that gets focus.
-                self.retain_overlay_key(key);
-            }
-            return;
-        }
-        self.ctx_mut().current_mut().received_input = true;
-        self.scroll_bottom_when_cursor_not_visible();
-        self.clear_selection();
-        let current = self.ctx().current();
-
-        #[cfg(windows)]
-        if matches!(key.logical_key, Key::Named(NamedKey::Enter))
-            && matches!(
-                key.physical_key,
-                PhysicalKey::Code(
-                    rio_window::keyboard::KeyCode::Enter
-                        | rio_window::keyboard::KeyCode::NumpadEnter
-                )
-            )
-            && !key.repeat
-            && mods.is_empty()
-            && !current.renderable_content.remote_session.active()
-            && current.launch_descriptor.program().is_some_and(|program| {
-                let executable = program.rsplit(['/', '\\']).next().unwrap_or(program);
-                [
-                    "cmd",
-                    "cmd.exe",
-                    "powershell",
-                    "powershell.exe",
-                    "pwsh",
-                    "pwsh.exe",
-                ]
-                .iter()
-                .any(|shell| executable.eq_ignore_ascii_case(shell))
-            })
-        {
-            let _ = current
-                .messenger
-                .channel
-                .send(crate::event::Msg::HostEnter(bytes.into()));
-            return;
-        }
-        #[cfg(not(windows))]
-        let _ = (key, mods);
-        current.messenger.send_write(bytes);
     }
 
     /// Encode one pressed key exactly as the current PTY would receive it.
@@ -2585,82 +2488,23 @@ impl Screen<'_> {
                     Act::Esc(s) => {
                         self.paste(s, false);
                     }
-                    Act::ShellClearScreen => {
-                        let native_cmd = {
-                            let current = self.context_manager.current();
-                            cfg!(windows)
-                                && cmd_host_clear_allowed(*mode, self.search_active())
-                                && current
-                                    .launch_descriptor
-                                    .is_native_command_prompt_active(
-                                        current.renderable_content.shell_name.as_deref(),
-                                    )
-                        };
-                        let host_cleared = native_cmd && {
-                            let current = self.context_manager.current_mut();
-                            let mut terminal = current.terminal.lock();
-                            if terminal.host_clear_input_prompt_active() {
-                                let first = terminal.clear_window_preserving_input();
-                                drop(terminal);
-                                current.renderable_content.command_rows.follow();
-                                current
-                                    .renderable_content
-                                    .command_rows
-                                    .clear_before(first);
-                                current
-                                    .renderable_content
-                                    .pending_update
-                                    .set_terminal_damage(
-                                        rio_backend::event::TerminalDamage::Full,
-                                    );
-                                current.set_selection(None);
-                                true
-                            } else {
-                                false
+                    Act::ShellClearScreen | Act::ShellWordDelete { .. } => {
+                        let prompt_key = match action {
+                            Act::ShellWordDelete { forward } => {
+                                PromptKey::DeleteWord { forward }
                             }
+                            _ => PromptKey::ClearScreen,
                         };
-                        if host_cleared {
-                            self.mark_dirty();
-                        } else {
-                            // Other shells and foreground programs retain
-                            // ownership of their normal form-feed input.
-                            // The shell may erase and repaint the live prompt.
-                            // Suppress only stale prompt restoration during
-                            // that bounded repaint; the shell still receives
-                            // the ordinary control byte.
-                            if cmd_host_clear_allowed(*mode, self.search_active()) {
-                                let current = self.context_manager.current_mut();
-                                current.terminal.lock().begin_shell_clear();
-                            }
-                            // Preserve the original key record (including Win32
-                            // modifiers and release). Pasting a control byte can
-                            // insert ^L in a native console editor instead.
-                            ignore_chars = Some(false);
-                        }
-                    }
-                    Act::ShellWordDelete { forward } => {
+                        // The other panes of the tab decide for themselves.
+                        self.prompt_key = Some(prompt_key);
+                        let searching = self.search_active();
                         let current = self.context_manager.current_mut();
-                        let terminal = current.terminal.lock();
-                        if let Some(sequence) =
-                            terminal.shell_word_delete_sequence(*forward)
-                        {
-                            current.messenger.send_write(sequence.as_bytes());
-                        } else if cfg!(windows)
-                            && *forward
-                            && current.launch_descriptor.is_native_command_prompt_active(
-                                current.renderable_content.shell_name.as_deref(),
-                            )
-                        {
-                            if let Some(receipt) = terminal.cmd_word_delete_receipt() {
-                                let _ = current.messenger.channel.send(
-                                    rio_backend::event::Msg::CmdWordDelete(receipt),
-                                );
-                            } else {
-                                ignore_chars = Some(false);
+                        if prompt_key.act_in(current, *mode, searching) {
+                            self.press_key_in_other_panes(key, mods);
+                            if prompt_key == PromptKey::ClearScreen {
+                                self.mark_dirty();
                             }
                         } else {
-                            // Preserve the original Win32/Kitty key, modifiers
-                            // and release for native editors and applications.
                             ignore_chars = Some(false);
                         }
                     }
@@ -2898,6 +2742,7 @@ impl Screen<'_> {
                     Act::RenameTab => self.open_current_tab_rename(),
                     Act::ReopenClosedTab => self.reopen_closed_tab(clipboard),
                     Act::ToggleSplitZoom => self.toggle_split_zoom(),
+                    Act::TypeIntoEveryPane => self.toggle_type_into_every_pane(),
                     Act::EqualizeSplits => self.equalize_splits(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
                     Act::CheckForUpdates => {
@@ -6675,6 +6520,7 @@ impl Screen<'_> {
             PaletteAction::MoveTabRight => self.move_current_tab(true, clipboard),
             PaletteAction::ReopenClosedTab => self.reopen_closed_tab(clipboard),
             PaletteAction::ToggleSplitZoom => self.toggle_split_zoom(),
+            PaletteAction::TypeIntoEveryPane => self.toggle_type_into_every_pane(),
             PaletteAction::EqualizeSplits => self.equalize_splits(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),

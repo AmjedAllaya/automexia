@@ -6,6 +6,7 @@
 
 use super::ui_theme::{color_u8, UiTheme};
 use crate::context::ContextManager;
+use crate::layout::every_pane::PaneTyping;
 use crate::renderer::responsive::elide_end;
 use crate::renderer::search::SearchRect;
 use rio_backend::config::presentation::FooterAppearance;
@@ -227,6 +228,7 @@ impl SessionFooter {
                 is_active,
                 compatibility: self.compatibility.get(&context.route_id),
                 notice: notice.map(|(text, _)| text),
+                typing: grid.pane_typing(&key),
             };
             draw_footer_with_appearance(
                 sugarloaf,
@@ -264,6 +266,7 @@ struct FooterRenderState<'a> {
     is_active: bool,
     compatibility: Option<&'a CompatibilityIndicator>,
     notice: Option<&'a str>,
+    typing: Option<PaneTyping>,
 }
 
 fn history_indicator_offset(
@@ -496,6 +499,22 @@ fn draw_footer_with_appearance(
         color: color_u8(theme.muted_text),
         ..DrawOpts::default()
     };
+    // First, and not one of the parts that can be turned off: it says where keys go.
+    if let Some(typing) = state.typing {
+        let opts = match typing {
+            PaneTyping::Gets { .. } => DrawOpts {
+                color: color_u8(theme.warning),
+                bold: true,
+                ..quiet_opts
+            },
+            PaneTyping::LeftOut => quiet_opts,
+        };
+        let room = (left_limit - left_x).max(0.0);
+        let label = typing.label();
+        let label = elide_end(sugarloaf, &label, room, &opts);
+        let _ =
+            draw_left_status(sugarloaf, &mut left_x, left_limit, text_y, &label, opts);
+    }
     if let Some(notice) = state.notice {
         let opts = DrawOpts {
             color: color_u8(theme.accent),

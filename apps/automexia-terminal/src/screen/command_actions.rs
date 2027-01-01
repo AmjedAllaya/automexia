@@ -200,7 +200,7 @@ impl Screen<'_> {
         };
         let pasted = bracketed
             && matches!(
-                self.context_manager.deliver_paste_request(target, paste),
+                self.context_manager.deliver_paste_to_pane(target, paste),
                 Ok(true)
             );
         if pasted {
