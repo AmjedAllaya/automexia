@@ -1384,8 +1384,47 @@ pub(crate) fn full_catalog_with_palette(
         preferences,
     )?);
     entries.extend(crate::settings_configuration::descriptors(base)?);
+    if crate::automexia::default_terminal::SUPPORTED {
+        // First, so that they head their section.
+        entries.splice(0..0, default_terminal_entries()?);
+    }
     entries.sort_by_key(|row| row.section.order());
     Catalog::new(revision, entries)
+}
+
+/// The Settings buttons that make Automexia the default terminal and undo it.
+pub(crate) const SET_DEFAULT_TERMINAL: &str = "default-terminal.set";
+pub(crate) const RESTORE_DEFAULT_TERMINAL: &str = "default-terminal.restore";
+
+fn default_terminal_entries() -> Result<[settings::SettingDescriptor; 2], SettingsError> {
+    let button = |id: &str, label: &str, help: &str| {
+        Ok::<_, SettingsError>(settings::SettingDescriptor {
+            id: settings::SettingId::new(id)?,
+            owner: settings::SettingOwner::Core,
+            section: settings::Section::Terminal,
+            label: label.into(),
+            description: help.into(),
+            keywords: vec!["default terminal system open".into()],
+            kind: settings::SettingKind::Action,
+            value: SettingValue::Action,
+            default: SettingValue::Action,
+            origin: ValueOrigin::Default,
+            availability: settings::Availability::Available,
+            scope: settings::ChangeScope::Immediate,
+        })
+    };
+    Ok([
+        button(
+            SET_DEFAULT_TERMINAL,
+            "Set as default terminal",
+            "Your computer will use Automexia to open terminals.",
+        )?,
+        button(
+            RESTORE_DEFAULT_TERMINAL,
+            "Restore previous default terminal",
+            "Go back to the terminal your computer used before.",
+        )?,
+    ])
 }
 
 /// Every color setting of the settings pages, for tests that must cover all of

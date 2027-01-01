@@ -126,6 +126,31 @@ administrator program opens in the Windows console. After disabling, programs
 open as they did before and Settings shows the earlier choice
 ([ADR 0133](adr/0133-default-terminal.md)).
 
+### SESSION-07 — default terminal (Linux)
+
+On a fresh account with Automexia installed and GNOME, KDE Plasma or Xfce, note
+the terminal that the desktop shortcut opens. Start Automexia and wait for the
+question; choose **Set as default**. Press the desktop shortcut. Then choose
+**Restore previous default terminal** in Settings and press it again. Repeat the
+first part and remove the package without restoring.
+
+Expected result: the shortcut opens Automexia, then the earlier terminal, and the
+earlier terminal again after the package is removed
+([ADR 0134](adr/0134-offer-default-terminal.md)).
+
+### SESSION-08 — default terminal (macOS)
+
+With Automexia in Applications, choose **Set as default** from the question, then
+**Use “Automexia Terminal”** in both windows that macOS shows. Double-click a
+`.command` script and one downloaded with a browser. Choose
+**Cancel**, then run it again with **Run**. Then run
+`automexia default-terminal disable`, confirm both windows, and double-click the
+script once more.
+
+Expected result: Automexia names the file and asks before running it, says when it
+was downloaded, and runs it only after **Run**. After restoring, Terminal opens
+it ([ADR 0134](adr/0134-offer-default-terminal.md)).
+
 ## Search, selection, and clipboard
 
 ### INPUT-01 — search scopes

@@ -86,7 +86,8 @@ listed or summarized here.
 | [0131](adr/0131-vertical-tabs.md) | Vertical tabs with the panes that report |
 | [0132](adr/0132-administrator-windows.md) | Open as Administrator opens a marked, separate Windows window |
 | [0133](adr/0133-default-terminal.md) | Automexia can be the Windows default terminal, through Windows Terminal's console host |
-| [0134](adr/0134-servers-from-the-prompt.md) | `amx connect` opens and saves servers from the prompt; the person runs it, so the managed launch stays off |
+| [0134](adr/0134-offer-default-terminal.md) | Automexia asks to be the default terminal, and can be it on Linux and macOS as well |
+| [0135](adr/0135-servers-from-the-prompt.md) | `amx connect` opens and saves servers from the prompt; the person runs it, so the managed launch stays off |
 
 ## When an ADR is required
 

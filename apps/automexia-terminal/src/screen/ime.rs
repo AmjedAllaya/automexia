@@ -9,6 +9,16 @@ impl Screen<'_> {
         &mut self,
         event: &rio_window::event::WindowEvent,
     ) -> bool {
+        // Typing through an input method closes the default terminal question
+        // too, so that it reaches the terminal.
+        if matches!(
+            event,
+            rio_window::event::WindowEvent::Ime(Ime::Preedit(text, _) | Ime::Commit(text))
+                if !text.is_empty()
+        ) && self.renderer.confirm_quit.set_aside()
+        {
+            self.mark_dirty();
+        }
         if self.composition_owner.route().is_some_and(|route| {
             route != self.context_manager.current_route()
                 || !self.composition_is_visible()
@@ -106,6 +116,14 @@ impl Screen<'_> {
             return false;
         }
         self.renderer.is_window_focused && self.terminal_input_is_visible()
+    }
+
+    /// Whether nothing is shown over the terminal and nothing was typed yet, so
+    /// that a question would not interrupt.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.terminal_input_is_visible()
+            && !self.renderer.context_menu.is_open()
+            && !self.context_manager.current().received_input
     }
 
     fn terminal_input_is_visible(&self) -> bool {
