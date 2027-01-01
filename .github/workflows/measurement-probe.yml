@@ -5,20 +5,16 @@ on:
 permissions:
   contents: read
 env:
-  CARGO_INCREMENTAL: '0'
-  CARGO_PROFILE_RELEASE_DEBUG: '0'
-  CARGO_BUILD_JOBS: '4'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  CARGO_BUILD_JOBS: 4
   RUSTUP_TOOLCHAIN: '1.96.1'
 jobs:
-  measure:
-    name: ${{ matrix.variant }} on ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-2025]
-        variant: [main, fix]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+  compare:
+    name: main and fix on one windows-2025 machine
+    runs-on: windows-2025
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,30 +24,20 @@ jobs:
           python-version: '3.12'
       - shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - if: runner.os == 'Linux'
-        run: >-
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
-          libwayland-dev libx11-xcb-dev xvfb xauth xdotool x11-utils openbox
-          mesa-vulkan-drivers libxkbcommon-x11-0
-      - if: matrix.variant == 'main'
-        shell: bash
-        run: |
-          git fetch --depth=1 origin main
-          git checkout FETCH_HEAD -- apps
       - shell: bash
-        run: cargo build --release --locked -p automexia-terminal --bin automexia --features application-benchmarks
-      - if: runner.os == 'Linux'
-        shell: bash
         run: |
-          xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -c 'openbox >/dev/null 2>&1 & sleep 2; python3 tools/renderer-benchmarks/application/hosted.py --binary target/release/automexia --output target/performance/hosted --summary "$GITHUB_STEP_SUMMARY"'
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: python tools/renderer-benchmarks/application/hosted.py --binary target/release/automexia.exe --output target/performance/hosted --summary $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: measurements-${{ matrix.runner }}-${{ matrix.variant }}
-          path: target/performance/hosted
-          if-no-files-found: warn
-          retention-days: 5
+          set -euo pipefail
+          for variant in main fix/minimized-window-drawing; do
+            git fetch --depth=1 origin "$variant"
+            git checkout FETCH_HEAD -- apps
+            cargo build --release --locked -p automexia-terminal --bin automexia --features application-benchmarks
+            cp target/release/automexia.exe "$RUNNER_TEMP/$(basename "$variant").exe"
+          done
+      - shell: pwsh
+        run: |
+          foreach ($round in 1, 2, 3) {
+            foreach ($variant in 'main', 'minimized-window-drawing') {
+              Write-Host "=== round $round $variant"
+              python tools/renderer-benchmarks/application/hosted.py --binary "$env:RUNNER_TEMP\$variant.exe" --output "target/performance/$variant-$round" --scenario output --scenario input --scenario idle
+            }
+          }
