@@ -100,7 +100,40 @@ ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteComma
 $ automexia connect sh
 exit Some(1)
 stderr:
-Error: that is short for shop, which is marked production; type its full name
+Error: shop is marked production; type its full name, or add --yes to open it from a short one
+
+
+$ automexia connect list --tag production
+exit Some(0)
+shop  shop.example.com  production
+
+$ automexia connect --print web-01,tag:production
+exit Some(0)
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no other.example.com
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no shop.example.com
+
+$ automexia connect web-01,db
+exit Some(1)
+stderr:
+Error: several servers need a command to run, such as: amx connect web-01,web-02 uptime
+
+
+$ automexia connect web,db uptime
+exit Some(1)
+stderr:
+Error: in a list each name is written in full; web fits web-01
+
+
+$ automexia connect tag:web uptime
+exit Some(1)
+stderr:
+Error: no saved server has the tag web; tags in use: production
+
+
+$ automexia connect db,shop uptime
+exit Some(1)
+stderr:
+Error: nothing was run, because shop is marked production; add --yes to run it without being asked
 
 
 $ automexia connect remove db
