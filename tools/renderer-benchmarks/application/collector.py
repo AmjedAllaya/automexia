@@ -237,7 +237,7 @@ def run_worker(args):
     elif args.scenario == 'minimized':
         metrics['minimized_frames'] = [frames_between(trace, window_start, window_end)]
         # Drawing nothing is only right if the restored window draws again.
-        if not frames_between(trace, restored, trace['wall_start_ns'] + trace['duration_ns']):
+        if not frames_between(trace, restored, trace['wall_end_ns']):
             raise BenchmarkError('restored window never drew a frame')
     elif args.scenario in INTERACTIVE:
         trace['events'] = [e for e in trace['events'] if trace['wall_start_ns'] + e['at_ns'] >= phase]
