@@ -22,7 +22,7 @@ jobs:
           python-version: '3.12'
       - shell: pwsh
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: target
           key: windows-e2e-v1-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
@@ -32,6 +32,10 @@ jobs:
         run: |
           cargo build -p automexia-terminal --bin automexia --locked
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target
+          key: windows-e2e-v1-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
       - shell: pwsh
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'conpty-x64'

@@ -26,7 +26,7 @@ function Shot($name) {
         $graphics.Dispose(); $bitmap.Dispose()
     } catch { Say "screenshot failed: $_" }
 }
-function Cli($arguments) {
+function Invoke-Automexia($arguments) {
     $stdout = Join-Path $Out 'cli.out'
     $stderr = Join-Path $Out 'cli.err'
     $process = Start-Process -FilePath $App -ArgumentList $arguments -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
@@ -66,8 +66,8 @@ try {
     $root = Join-Path $env:LOCALAPPDATA 'Automexia\Terminal'
     Say "configuration exists before: $(Test-Path (Join-Path $root 'config.toml'))"
 
-    Check 'status before' ((Cli @('default-terminal', 'status')) -eq 0)
-    Check 'enable' ((Cli @('default-terminal', 'enable')) -eq 0)
+    Check 'status before' ((Invoke-Automexia @('default-terminal', 'status')) -eq 0)
+    Check 'enable' ((Invoke-Automexia @('default-terminal', 'enable')) -eq 0)
     Dump (reg query 'HKCU\Console\%%Startup')
     Dump (reg query 'HKCU\Software\Classes\CLSID\{5B4EB763-E18D-4EAC-A009-54EB2F24AC02}' /s)
 
@@ -110,7 +110,7 @@ try {
     Check 'both windows close' (Wait-For 30 { (Terminals).Count -eq 0 })
     Copy-Item (Join-Path $root 'logs\automexia.log') (Join-Path $Out 'automexia.log') -ErrorAction SilentlyContinue
 
-    Check 'disable' ((Cli @('default-terminal', 'disable')) -eq 0)
+    Check 'disable' ((Invoke-Automexia @('default-terminal', 'disable')) -eq 0)
     Dump (reg query 'HKCU\Console\%%Startup')
     $after = (Get-ItemProperty -LiteralPath 'HKCU:\Console\%%Startup' -ErrorAction SilentlyContinue)
     Check 'the earlier choice is back' (($after.DelegationConsole -eq $before.DelegationConsole) -and ($after.DelegationTerminal -eq $before.DelegationTerminal))

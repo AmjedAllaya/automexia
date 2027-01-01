@@ -17,5 +17,20 @@ for ($i = 0; $i -lt 150 -and -not (Test-Path $done); $i++) { Start-Sleep 4 }
 Get-ScheduledTaskInfo -TaskName handoff-e2e | Format-List LastTaskResult
 Get-Content (Join-Path $out 'scenario.log') -ErrorAction SilentlyContinue
 Get-ChildItem $out | Format-Table Name, Length
+Get-Content (Join-Path $out 'automexia.log') -ErrorAction SilentlyContinue
+# The artifact store is not always reachable from where the results are read,
+# so small copies of the screenshots go into this log too.
+Add-Type -AssemblyName System.Drawing
+foreach ($shot in Get-ChildItem $out -Filter *.png) {
+    $image = [System.Drawing.Image]::FromFile($shot.FullName)
+    $small = New-Object System.Drawing.Bitmap $image, ([int]($image.Width * 0.6)), ([int]($image.Height * 0.6))
+    $stream = New-Object System.IO.MemoryStream
+    $small.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+    $text = [Convert]::ToBase64String($stream.ToArray())
+    for ($at = 0; $at -lt $text.Length; $at += 2000) {
+        "SHOT $($shot.Name) $($text.Substring($at, [Math]::Min(2000, $text.Length - $at)))"
+    }
+    $image.Dispose(); $small.Dispose(); $stream.Dispose()
+}
 if (-not (Test-Path $done)) { throw 'the scenario did not finish' }
 if ((Get-Content $done) -ne 'passed') { throw "scenario: $(Get-Content $done)" }
