@@ -175,6 +175,19 @@ It closes the selected local tab, split, or window-level tab, depending on focus
 and layout. Quit closes the whole application. Use a pane's or tab's visible
 close control or the command palette if the scope is unclear.
 
+### When a program fails to start
+
+A pane normally closes when its program ends. If the program fails before you
+have typed or pasted anything into the pane, the pane stays open instead, so
+that you can read why: a shell or profile with a wrong path or option, a WSL
+distribution that cannot start, or a command given with `-e` that fails. Below
+the program's own message it says how the program ended, for example
+`[The program ended with exit code 1. Press Enter to close this pane.]`.
+**Enter** closes it, and so do the usual close controls.
+
+A program that ends with exit code 0, or ends after you have typed into it,
+closes its pane as before.
+
 ### Closing something that is still running
 
 When what you are closing is still running something, Automexia asks first and

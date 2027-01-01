@@ -1542,6 +1542,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         notification.body,
                     );
                 }
+                // Before the CloseTerminal that follows for the same session.
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    let manager = &mut route.window.screen.context_manager;
+                    manager.hold_failed_exit(route_id, raw_status);
+                }
             }
             RioEventType::Rio(RioEvent::CloseTerminal(route_id)) => {
                 let should_close_window =

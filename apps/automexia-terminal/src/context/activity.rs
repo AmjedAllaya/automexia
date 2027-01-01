@@ -106,7 +106,8 @@ impl<T: EventListener> Context<T> {
     /// The work closing this session would interrupt. This asks the system
     /// about processes, so call it for a close request only.
     pub(crate) fn running_work(&self) -> Option<Work> {
-        if self.is_app_screen {
+        // A held pane's program has already ended.
+        if self.is_app_screen || self.held {
             return None;
         }
         #[cfg(unix)]
