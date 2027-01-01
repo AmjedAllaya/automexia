@@ -305,6 +305,14 @@ notes = """
 Security update for RUSTSEC-2026-0724 and RUSTSEC-2026-0740, from the crates.io archives. Reviewed the changed socket reading path (bounded buffer growth, file descriptor checks, invalid and unknown messages), the handshake limits, socket shutdown and the unixexec child process changes. No added unsafe code, build script, filesystem access or new network destination. The remaining parsing and documentation changes were scanned, not read line by line. With Automexia's async-io feature set, the change of precedence between async-io and tokio does not apply.
 """
 
+[[audits.zbus]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "5.19.2 -> 5.19.3"
+notes = """
+Security update for RUSTSEC-2026-0752, from the crates.io archives checked against the Cargo.lock checksums. The object server was reworked so that reading properties no longer holds its lock. Reviewed the changed signal emission path, the new owned lock guard and the property retry bounds; the rest of the object server rework was scanned, not read line by line. No added unsafe code, build script, dependency, filesystem, process, environment or network access.
+"""
+
 [[audits.zbus-lockstep]]
 who = "Automexia automated source review"
 criteria = "safe-to-deploy"
@@ -327,6 +335,14 @@ criteria = "safe-to-deploy"
 delta = "5.19.0 -> 5.19.2"
 notes = """
 The only code change carries a signal's doc comments onto the generated method, or writes a default one. Compile-time token generation; no new I/O or unsafe code.
+"""
+
+[[audits.zbus_macros]]
+who = "Automexia automated source review"
+criteria = "safe-to-deploy"
+delta = "5.19.2 -> 5.19.3"
+notes = """
+Released with zbus 5.19.3 for RUSTSEC-2026-0752. Only documentation comments and the version changed.
 """
 
 [[audits.zbus_xml]]
