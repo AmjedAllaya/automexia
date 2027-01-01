@@ -26,7 +26,7 @@ shot() {
 }
 
 clang -fobjc-arc -framework Cocoa -framework CoreGraphics scratch-e2e/click.m -o /tmp/click || exit 1
-answer() { sleep 5; limit 60 /tmp/click "$(echo "$1" | tr 'A-Z' 'a-z')"; sleep 4; }
+answer() { pgrep -fl "CoreServicesUIAgent|lsd" || echo "no agent"; limit 90 /tmp/click "$(echo "$1" | tr 'A-Z' 'a-z')"; sleep 4; }
 
 echo "=== before"; limit 60 /tmp/probe show before
 echo "=== choose Automexia"; limit 60 /tmp/probe set-all "$ours"; shot asked

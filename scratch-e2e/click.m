@@ -5,6 +5,8 @@
 int main(int argc, char **argv) {
     @autoreleasepool {
         BOOL use = strcmp(argv[1], "use") == 0;
+        int waited = 0;
+        int clicks = 0;
         for (int turn = 0; turn < 12; turn++) {
             NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
@@ -14,7 +16,7 @@ int main(int argc, char **argv) {
                 CGRect bounds;
                 CGRectMakeWithDictionaryRepresentation(
                     (__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &bounds);
-                if (turn == 0 && bounds.size.width > 150 && bounds.size.height > 150) {
+                if (waited % 10 == 0) {
                     printf("window of %s %.0fx%.0f at %.0f,%.0f\n", owner.UTF8String,
                            bounds.size.width, bounds.size.height, bounds.origin.x, bounds.origin.y);
                 }
@@ -23,7 +25,12 @@ int main(int argc, char **argv) {
                     found = bounds;
                 }
             }
-            if (CGRectIsEmpty(found)) break;
+            if (CGRectIsEmpty(found)) {
+                // The question can take a while to appear the first time.
+                if (clicks == 0 && waited < 40) { waited++; turn--; sleep(1); continue; }
+                break;
+            }
+            clicks++;
             CGPoint point = CGPointMake(CGRectGetMidX(found), CGRectGetMaxY(found) - (use ? 64 : 30));
             CGEventType kinds[] = { kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp };
             for (int i = 0; i < 3; i++) {
