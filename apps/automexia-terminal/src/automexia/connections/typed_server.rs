@@ -4,7 +4,7 @@
 //! or as an `ssh` command; then it is also a server that can be used or saved as
 //! it stands. Pure: nothing here resolves a name or starts anything.
 use super::direct_openssh::{
-    prepare_literal_direct_openssh_typed, split_literal_destination,
+    prepare_literal_server, split_literal_destination, LiteralServer,
 };
 use super::ssh_line::{parse_words, split_words, without_program, SshLine, SshLineError};
 use automexia_connectivity::connections::{
@@ -36,6 +36,25 @@ impl TypedServer {
         &self.line
     }
 
+    /// The jump hosts it goes through, first one first.
+    pub fn jumps(&self) -> &[String] {
+        &self.line.jumps
+    }
+
+    /// Whether a saved connection with this address and way to sign in is the
+    /// same one. Its route is not in the lists, so one that is typed is new.
+    pub(super) fn is(&self, saved: &ConnectionSummary) -> bool {
+        self.line.jumps.is_empty()
+            && self
+                .line
+                .key_file
+                .as_ref()
+                .is_none_or(|path| *path == saved.identity)
+            && [&saved.target, &saved.display_name]
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&self.address))
+    }
+
     /// Options of a pasted command that neither the prepared command nor a saved
     /// connection keeps, by name.
     pub fn left_out(&self) -> Vec<String> {
@@ -61,7 +80,11 @@ impl TypedServer {
             display_name: self.address.clone(),
             provider: ProviderKind::Ssh,
             target: self.address.clone(),
-            identity: "OpenSSH agent or default identity".into(),
+            identity: self
+                .line
+                .key_file
+                .clone()
+                .unwrap_or_else(|| "OpenSSH agent or default identity".into()),
             environment: UNCLASSIFIED_ENVIRONMENT.into(),
             risk: EnvironmentRisk::Production,
             auth_state: AuthState::Unknown,
@@ -71,11 +94,13 @@ impl TypedServer {
 }
 
 fn prepare(line: &SshLine) -> Result<DirectOpenSshPreparation, SshLineError> {
-    prepare_literal_direct_openssh_typed(
-        &line.host,
-        line.user.as_deref().unwrap_or_default(),
-        &line.port.map(|port| port.to_string()).unwrap_or_default(),
-    )
+    prepare_literal_server(&LiteralServer {
+        host: &line.host,
+        user: line.user.as_deref().unwrap_or_default(),
+        port: &line.port.map(|port| port.to_string()).unwrap_or_default(),
+        jumps: &line.jumps,
+        key_file: line.key_file.as_deref(),
+    })
     .map_err(SshLineError::Destination)
 }
 
@@ -187,8 +212,8 @@ mod tests {
     #[test]
     fn only_a_whole_command_reports_a_problem() {
         assert_eq!(
-            read("ssh -J bastion web").unwrap(),
-            Err(SshLineError::JumpHost)
+            read("ssh -W web:22 bastion").unwrap(),
+            Err(SshLineError::ProxyCommand)
         );
         assert_eq!(read("ssh 'web").unwrap(), Err(SshLineError::UnclosedQuote));
         assert_eq!(read("ssh -p").unwrap(), Err(SshLineError::MissingValue));
@@ -197,10 +222,23 @@ mod tests {
     #[test]
     fn what_the_command_loses_is_named() {
         assert_eq!(
-            server("ssh -i key.pem -L 8080:db:80 ec2-user@web.example.com").left_out(),
-            ["-i", "port forwards"]
+            server("ssh -C -L 8080:db:80 ec2-user@web.example.com").left_out(),
+            ["-C", "port forwards"]
         );
         assert!(server("ssh web").left_out().is_empty());
+    }
+
+    #[test]
+    fn a_jump_host_and_a_key_file_are_used_as_they_stand() {
+        // The pane's folder is the one the command was meant for.
+        let typed = server("ssh -i \"web.pem\" -J bastion ec2-user@web.example.com");
+        assert!(typed.left_out().is_empty());
+        assert_eq!(typed.jumps(), ["bastion"]);
+        assert_eq!(typed.summary().identity, "web.pem");
+        let command = typed.prepare().unwrap().user_owned_command();
+        assert!(command.ends_with(
+            " -l ec2-user -J bastion -oIdentitiesOnly=yes -i web.pem web.example.com"
+        ));
     }
 
     #[test]

@@ -125,6 +125,45 @@ fn the_connection_name_is_shown_but_never_printed_or_serialized() {
 }
 
 #[test]
+fn a_route_says_how_many_jump_hosts_it_has_and_never_which() {
+    let summary = |typed: bool, jumps: &[&str]| {
+        let mut profile = fixture_profile();
+        let proxy_jump = jumps.iter().map(|jump| (*jump).to_owned()).collect();
+        if typed {
+            profile.source.kind = SourceKind::User;
+            profile.public_target = "web.example.invalid".into();
+            profile.transport = TransportDescriptor::OpenSshExplicit {
+                host: "web.example.invalid".into(),
+                port: None,
+                user: None,
+                proxy_jump,
+            };
+        } else if let TransportDescriptor::OpenSshAlias {
+            proxy_jump: route, ..
+        } = &mut profile.transport
+        {
+            *route = proxy_jump;
+        }
+        let view = project_direct_openssh_preparation(
+            &prepare_direct_openssh(&profile).unwrap(),
+            Viewport::new(1_600.0, 900.0, 1.0),
+        );
+        assert!(!format!("{view:?}").contains("edge"));
+        view.sections
+            .into_iter()
+            .find(|section| section.id == "transport")
+            .unwrap()
+            .summary
+    };
+    assert_eq!(summary(true, &[]), DIRECT_ROUTE_SUMMARY);
+    assert_eq!(summary(true, &["edge"]), "Through 1 jump host");
+    assert_eq!(
+        summary(false, &["edge-a", "edge-b"]),
+        "Through 2 jump hosts from your ssh config"
+    );
+}
+
+#[test]
 fn pending_preparation_is_redacted_gated_actionable_and_responsive() {
     let prepared = prepare_direct_openssh(&fixture_profile()).unwrap();
     for (viewport, expected_layout) in [

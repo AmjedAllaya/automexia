@@ -1050,7 +1050,7 @@ impl ConnectionHub {
             if !layout.compact {
                 let detail = match &presentation.typed_server {
                     Some(server) if is_typed_server(row) => {
-                        typed_server_detail(&server.left_out())
+                        typed_server_detail(server.jumps(), &server.left_out())
                     }
                     _ => row_detail(row),
                 };
@@ -1999,13 +1999,14 @@ fn is_typed_server(row: &ConnectionRowView) -> bool {
     row.id == TYPED_SERVER_ID
 }
 
-fn typed_server_detail(left_out: &[String]) -> String {
-    let save = concat!("Not saved · ", chord!("N"), " saves it");
-    if left_out.is_empty() {
-        save.to_owned()
-    } else {
-        format!("{save} · without {}", left_out.join(", "))
+fn typed_server_detail(jumps: &[String], left_out: &[String]) -> String {
+    let mut detail = concat!("Not saved · ", chord!("N"), " saves it").to_owned();
+    for (word, parts) in [("through", jumps), ("without", left_out)] {
+        if !parts.is_empty() {
+            detail.push_str(&format!(" · {word} {}", parts.join(", ")));
+        }
     }
+    detail
 }
 
 /// What the picker says when it lists nothing: a heading and what to do. Only
@@ -5347,11 +5348,12 @@ mod tests {
         assert_eq!(hit(layout.review_host), Some(ConnectionHubHit::NewServer));
 
         assert_eq!(
-            typed_server_detail(&[]),
+            typed_server_detail(&[], &[]),
             concat!("Not saved · ", chord!("N"), " saves it")
         );
         assert!(
-            typed_server_detail(&["-i".into(), "-A".into()]).ends_with("without -i, -A")
+            typed_server_detail(&["bastion".into()], &["-C".into(), "-A".into()])
+                .ends_with(" saves it · through bastion · without -C, -A")
         );
     }
 

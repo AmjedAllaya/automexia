@@ -14,6 +14,7 @@ mod receipts;
 mod runtime;
 mod saved_servers;
 mod scan_notes;
+mod server_access;
 mod ssh_line;
 mod typed_server;
 mod wheel;

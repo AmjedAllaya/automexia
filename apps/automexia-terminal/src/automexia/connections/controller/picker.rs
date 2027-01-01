@@ -61,13 +61,10 @@ pub(super) fn project(
     let projection =
         project_ssh_connection_picker(catalog, by_address.as_ref().unwrap_or(query))?;
     let row = server.and_then(|server| {
-        let known = projection.indices.iter().any(|index| {
-            let connection = &catalog[*index].summary;
-            connection.target.eq_ignore_ascii_case(server.address())
-                || connection
-                    .display_name
-                    .eq_ignore_ascii_case(server.address())
-        });
+        let known = projection
+            .indices
+            .iter()
+            .any(|index| server.is(&catalog[*index].summary));
         let count = projection.indices.len();
         if known {
             None
@@ -222,12 +219,18 @@ impl ConnectionHubController {
             } else if node.id == typed_row {
                 if let Some(server) = self.typed.server() {
                     node.name = format!("{}, not saved", server.address());
+                    let mut said = Vec::new();
+                    if !server.jumps().is_empty() {
+                        said.push(format!("Goes through {}", server.jumps().join(", ")));
+                    }
                     let left_out = server.left_out();
-                    node.description = if left_out.is_empty() {
-                        String::new()
-                    } else {
-                        format!("Left out of the command: {}", left_out.join(", "))
-                    };
+                    if !left_out.is_empty() {
+                        said.push(format!(
+                            "Left out of the command: {}",
+                            left_out.join(", ")
+                        ));
+                    }
+                    node.description = said.join(". ");
                     node.actions.retain(|action| action != "toggle-favorite");
                 }
             }

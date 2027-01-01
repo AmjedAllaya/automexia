@@ -13,14 +13,12 @@ $ automexia connect add web-01 deploy@web.example.com:2222
 exit Some(0)
 Saved web-01 (deploy@web.example.com:2222). Open it with: amx connect web-01
 
-$ automexia connect add ssh -A -i key -p 22 ops@db.example.com
+$ automexia connect add ssh -A -i ~/.ssh/db -p 22 ops@db.example.com
 exit Some(0)
-Saved db (ops@db.example.com:22). Open it with: amx connect db
+Saved db (ops@db.example.com:22, key file ~/.ssh/db). Open it with: amx connect db
 stderr:
 Not kept: -A.
-The key file was not kept. To use it here, add it to your OpenSSH configuration:
-  Host db.example.com
-    IdentityFile PATH_TO_THE_KEY
+There is no file at ~/.ssh/db yet, so ssh will use its other keys.
 
 
 $ automexia connect add --tag production shop shop.example.com
@@ -37,14 +35,22 @@ $ automexia connect add --replace web-01 other.example.com
 exit Some(0)
 Saved web-01 (other.example.com). Open it with: amx connect web-01
 
-$ automexia connect add ssh -J bastion app
+$ automexia connect add app -J db,edge app.example.com
+exit Some(0)
+Saved app (app.example.com, through ops@db.example.com:22, edge). Open it with: amx connect app
+stderr:
+ssh does not use the jump host's own key file here. Load that key with ssh-add.
+
+
+$ automexia connect add ssh -o ProxyCommand=nc app
 exit Some(1)
 stderr:
-Error: That line goes through a jump host or proxy, which a saved server cannot hold yet. Give it a Host block in your OpenSSH configuration and open it by that name.
+Error: That line goes through a proxy command, which a saved server cannot hold. Use a jump host with -J, or give it a Host block in your OpenSSH configuration and open it by that name.
 
 
 $ automexia connect list
 exit Some(0)
+app     app.example.com
 db      ops@db.example.com:22
 shop    shop.example.com       production
 web-01  other.example.com
@@ -52,9 +58,18 @@ web-01  other.example.com
 $ automexia connect list --json
 exit Some(0)
 {
-  "library_revision": 4,
+  "library_revision": 5,
   "schema_version": 1,
   "servers": [
+    {
+      "address": "app.example.com",
+      "favorite": false,
+      "id": "saved-profile-d8013a77fc1422942dedddad287b5b4b38ff2a430504c102e373594ac50c2254",
+      "last_used_at_ms": null,
+      "name": "app",
+      "production": false,
+      "tags": []
+    },
     {
       "address": "ops@db.example.com:22",
       "favorite": false,
@@ -89,13 +104,14 @@ exit Some(0)
 
 $ automexia connect list --names
 exit Some(0)
+app
 db
 shop
 web-01
 
 $ automexia connect db --print
 exit Some(0)
-ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no -l ops -p 22 db.example.com
+ssh "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain" -oAddKeysToAgent=no -oClearAllForwardings=yes -oControlMaster=no -oControlPath=none -oControlPersist=no -oEnableEscapeCommandline=no -oForkAfterAuthentication=no -oForwardAgent=no -oForwardX11=no -oGSSAPIDelegateCredentials=no -oPermitLocalCommand=no -oProxyCommand=none -oProxyJump=none -oRemoteCommand=none -oStdinNull=no -oStrictHostKeyChecking=ask -oTunnel=no -l ops -p 22 -oIdentitiesOnly=yes -i ~/.ssh/db db.example.com
 
 $ automexia connect sh
 exit Some(1)
@@ -152,10 +168,10 @@ files in the profile:
 --- connections/library.previous.v1.json
 {
   "schema_version": 3,
-  "revision": 4,
+  "revision": 5,
   "profiles": {
     "schema_version": 1,
-    "revision": 4,
+    "revision": 5,
     "profiles": [
       {
         "schema_version": 1,
@@ -229,10 +245,10 @@ files in the profile:
         "public_target": "ops@db.example.com:22",
         "jump_profile_references": [],
         "identity": {
-          "kind": "agent",
-          "reference": "literal-openssh-8c67c21091876788e13594ffd3638971482c32c54e8a0bbe1cd7a39e19d19c03-identity",
-          "public_label": "OpenSSH agent or default identity",
-          "owner": "open-ssh"
+          "kind": "encrypted-file",
+          "reference": "open-ssh-key-file",
+          "public_label": "~/.ssh/db",
+          "owner": "open-ssh-key-file"
         },
         "capsule": {
           "revision": 1,
@@ -302,17 +318,68 @@ files in the profile:
         "created_at_ms": 0,
         "updated_at_ms": 0,
         "last_used_at_ms": null
+      },
+      {
+        "schema_version": 1,
+        "id": "saved-4-0",
+        "revision": 1,
+        "display_name": "app",
+        "description": "",
+        "tags": [],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "app.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": [
+            "ops@db.example.com:22",
+            "edge"
+          ]
+        },
+        "public_target": "app.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-59321a66d15283d64213475471907d2326c6f0f19c6c6acd5dca552f3d153eeb-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "1"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
       }
     ]
   },
   "recipes": {
     "schema_version": 1,
-    "revision": 4,
+    "revision": 5,
     "recipes": []
   },
   "workspaces": {
     "schema_version": 1,
-    "revision": 4,
+    "revision": 5,
     "workspaces": []
   },
   "preferences": {
@@ -330,10 +397,10 @@ files in the profile:
 --- connections/library.v1.json
 {
   "schema_version": 3,
-  "revision": 5,
+  "revision": 6,
   "profiles": {
     "schema_version": 1,
-    "revision": 5,
+    "revision": 6,
     "profiles": [
       {
         "schema_version": 1,
@@ -432,17 +499,68 @@ files in the profile:
         "created_at_ms": 0,
         "updated_at_ms": 0,
         "last_used_at_ms": null
+      },
+      {
+        "schema_version": 1,
+        "id": "saved-4-0",
+        "revision": 1,
+        "display_name": "app",
+        "description": "",
+        "tags": [],
+        "favorite": false,
+        "environment": {
+          "kind": "custom",
+          "label": "Unclassified",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-explicit",
+          "host": "app.example.com",
+          "port": null,
+          "user": null,
+          "proxy_jump": [
+            "ops@db.example.com:22",
+            "edge"
+          ]
+        },
+        "public_target": "app.example.com",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "literal-openssh-59321a66d15283d64213475471907d2326c6f0f19c6c6acd5dca552f3d153eeb-identity",
+          "public_label": "OpenSSH agent or default identity",
+          "owner": "open-ssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [],
+        "tunnels": [],
+        "destination_preference": "pane-tab",
+        "source": {
+          "kind": "user",
+          "reference": "user-library",
+          "revision": "1"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 0,
+        "updated_at_ms": 0,
+        "last_used_at_ms": null
       }
     ]
   },
   "recipes": {
     "schema_version": 1,
-    "revision": 5,
+    "revision": 6,
     "recipes": []
   },
   "workspaces": {
     "schema_version": 1,
-    "revision": 5,
+    "revision": 6,
     "workspaces": []
   },
   "preferences": {

@@ -323,7 +323,11 @@ fn saving_listing_and_removing_servers() {
     let mut session = Session::new();
     session.run(&["connect"]);
     session.run(&["connect", "add", "web-01", "deploy@web.example.com:2222"]);
-    session.run(&["connect", "add", "ssh -A -i key -p 22 ops@db.example.com"]);
+    session.run(&[
+        "connect",
+        "add",
+        "ssh -A -i ~/.ssh/db -p 22 ops@db.example.com",
+    ]);
     session.run(&[
         "connect",
         "add",
@@ -334,7 +338,8 @@ fn saving_listing_and_removing_servers() {
     ]);
     session.run(&["connect", "add", "web-01", "other.example.com"]);
     session.run(&["connect", "add", "--replace", "web-01", "other.example.com"]);
-    session.run(&["connect", "add", "ssh", "-J", "bastion", "app"]);
+    session.run(&["connect", "add", "app", "-J", "db,edge", "app.example.com"]);
+    session.run(&["connect", "add", "ssh -o ProxyCommand=nc app"]);
     session.run(&["connect", "list"]);
     session.run(&["connect", "list", "--json"]);
     session.run(&["connect", "list", "--names"]);
