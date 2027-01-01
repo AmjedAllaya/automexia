@@ -2,6 +2,7 @@ pub mod activity;
 pub(crate) mod attention;
 mod closing_routes;
 pub(crate) mod command_actions;
+mod exit;
 pub mod external_tool_runner;
 mod focus;
 pub mod launch;
@@ -203,6 +204,12 @@ pub struct Context<T: EventListener> {
     shutdown_requested: AtomicBool,
     /// Runs one of Automexia's own screens, which is closed without asking.
     pub(crate) is_app_screen: bool,
+    /// Something was typed or pasted into this session.
+    pub(crate) received_input: bool,
+    /// Its program failed before any input, and the pane stays open to show it.
+    pub(crate) held: bool,
+    /// Windows handed this program over, so its pane closes when it ends.
+    pub(crate) handed_over: bool,
     /// The shell this pane was asked to run, before Automexia adds its own
     /// arguments, so that an administrator window can start it again.
     pub(crate) requested_shell: Option<Shell>,
@@ -532,6 +539,9 @@ pub fn create_dead_context<T: rio_backend::event::EventListener>(
         _io_thread: None,
         shutdown_requested: AtomicBool::new(false),
         is_app_screen: false,
+        received_input: false,
+        held: false,
+        handed_over: false,
         requested_shell: None,
     }
 }
@@ -720,6 +730,9 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
             is_app_screen: false,
+            received_input: false,
+            held: false,
+            handed_over: false,
             requested_shell: None,
         })
     }
@@ -1177,6 +1190,9 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             _io_thread: io_thread,
             shutdown_requested: AtomicBool::new(false),
             is_app_screen: false,
+            received_input: false,
+            held: false,
+            handed_over: !started_here,
             requested_shell: started_here.then(|| config.shell.clone()),
         })
     }
@@ -1384,6 +1400,14 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }) else {
             return self.contexts.is_empty();
         };
+
+        // A failed program's pane stays until it is dismissed.
+        if self.contexts[grid_index]
+            .get_by_route_id(route_id)
+            .is_some_and(|context| context.held)
+        {
+            return false;
+        }
 
         let local_tab_count = self.contexts[grid_index]
             .tab_count_for_route(route_id)
