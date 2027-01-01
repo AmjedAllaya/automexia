@@ -1528,7 +1528,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         .context_manager
                         .get_by_route_id(route_id)
                     {
-                        context.messenger.send_bytes(resp.into_bytes());
+                        context.messenger.send_reply(resp.into_bytes());
                     }
                 }
             }
@@ -1782,7 +1782,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         .context_manager
                         .get_by_route_id(route_id)
                     {
-                        context.messenger.send_bytes(text.into_bytes());
+                        context.messenger.send_reply(text.into_bytes());
                     }
                 }
             }
@@ -1798,7 +1798,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         let text = format(crate::renderer::utils::terminal_dimensions(
                             &dimension,
                         ));
-                        context.messenger.send_bytes(text.into_bytes());
+                        context.messenger.send_reply(text.into_bytes());
                     }
                 }
             }
@@ -1812,7 +1812,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         .context_manager
                         .get_by_route_id(route_id)
                     {
-                        context.messenger.send_write(scheme.report().as_bytes());
+                        context.messenger.send_reply(scheme.report().as_bytes());
                     }
                 }
             }
@@ -1846,7 +1846,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     };
                     drop(terminal);
 
-                    context.messenger.send_bytes(format(color).into_bytes());
+                    context.messenger.send_reply(format(color).into_bytes());
                 }
             }
             RioEventType::Rio(RioEvent::CreateWindow) => {

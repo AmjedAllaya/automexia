@@ -200,7 +200,7 @@ impl Listener {
             RioEvent::PtyWrite(_, text) => {
                 #[cfg(feature = "pty")]
                 if let Some(channel) = self.pty_writer.lock().unwrap().as_ref() {
-                    let _ = channel.send(Msg::Input(Cow::Owned(text.into_bytes())));
+                    let _ = channel.send(Msg::Reply(Cow::Owned(text.into_bytes())));
                 }
                 #[cfg(not(feature = "pty"))]
                 self.delegate.output(self.surface_id, text.as_bytes());

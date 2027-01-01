@@ -171,9 +171,10 @@ fn coalesce_channel_messages(messages: impl IntoIterator<Item = Msg>) -> Vec<Msg
                 coalesced.push(Msg::Shutdown);
                 break;
             }
-            input @ (Msg::Input(_) | Msg::Paste(_) | Msg::CmdWordDelete(_)) => {
-                coalesced.push(input)
-            }
+            input @ (Msg::Input(_)
+            | Msg::Reply(_)
+            | Msg::Paste(_)
+            | Msg::CmdWordDelete(_)) => coalesced.push(input),
             #[cfg(windows)]
             input @ Msg::HostEnter(_) => coalesced.push(input),
         }
@@ -205,6 +206,7 @@ fn next_channel_batch(
 trait PtyMessageSink {
     fn resize(&mut self, size: crate::event::WindowSize) -> io::Result<()>;
     fn input(&mut self, input: Cow<'static, [u8]>, check_wsl_prompt: bool);
+    fn reply(&mut self, reply: Cow<'static, [u8]>);
     fn paste(&mut self, paste: PasteRequest);
     fn word_delete(
         &mut self,
@@ -266,6 +268,13 @@ impl<T: teletypewriter::EventedPty, U: EventListener> PtyMessageSink
         }
     }
 
+    // A query reply is not user input: noting it would pause a running workflow.
+    fn reply(&mut self, reply: Cow<'static, [u8]>) {
+        if !reply.is_empty() {
+            self.write_list.push_back(reply);
+        }
+    }
+
     fn paste(&mut self, paste: PasteRequest) {
         if paste.reviewed_submission.is_none() && paste.review_destination.is_none() {
             self.terminal.lock().note_interactive_input();
@@ -302,6 +311,7 @@ fn deliver_channel_messages(
     for msg in coalesce_channel_messages(messages) {
         match msg {
             Msg::Input(input) => sink.input(input, false),
+            Msg::Reply(reply) => sink.reply(reply),
             #[cfg(windows)]
             Msg::HostEnter(input) => sink.input(input, true),
             Msg::Paste(paste) => sink.paste(paste),
@@ -1203,7 +1213,7 @@ mod tests {
                 ResizeQueueModelOutput::Resize(window_size.cols, window_size.rows)
             }
             Msg::Input(input) => ResizeQueueModelOutput::Input(input[0]),
-            Msg::Paste(_) | Msg::CmdWordDelete(_) => {
+            Msg::Reply(_) | Msg::Paste(_) | Msg::CmdWordDelete(_) => {
                 unreachable!("model generates only input, resize, and shutdown")
             }
             #[cfg(windows)]
@@ -1239,6 +1249,10 @@ mod tests {
         fn input(&mut self, input: Cow<'static, [u8]>, _: bool) {
             self.events
                 .push(RecordedPtyEvent::Input(input.into_owned()));
+        }
+
+        fn reply(&mut self, _: Cow<'static, [u8]>) {
+            unreachable!("this recording fixture does not send replies");
         }
 
         fn paste(&mut self, _: PasteRequest) {

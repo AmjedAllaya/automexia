@@ -133,6 +133,10 @@ pub enum Msg {
     /// Data that should be written to the PTY.
     Input(Cow<'static, [u8]>),
 
+    /// What the terminal answers a program's query with, or reports by itself.
+    /// Written like input, but nobody typed it.
+    Reply(Cow<'static, [u8]>),
+
     /// Physical Enter on a Windows host shell, eligible for an advisory WSL check.
     #[cfg(windows)]
     HostEnter(Cow<'static, [u8]>),
