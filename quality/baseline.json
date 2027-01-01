@@ -460,7 +460,7 @@
       "expect": 125,
       "long_files": 3,
       "long_functions": 47,
-      "os_cfg": 290,
+      "os_cfg": 293,
       "panic": 9,
       "print_calls": 9,
       "unsafe_keywords": 263,
