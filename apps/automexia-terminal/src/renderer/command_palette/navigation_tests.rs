@@ -632,6 +632,21 @@ fn menu_back_restores_invoking_query_once_then_continues_outward() {
 }
 
 #[test]
+fn action_page_semantics_name_its_status_line() {
+    let mut palette = CommandPalette::new();
+    palette.enter_action_page(
+        "Workflow: fixture".into(),
+        vec![automexia_ui_model::quick_actions::QuickActionControl::new(
+            "",
+            "Workflow complete.",
+            "",
+        )],
+    );
+    let summary = palette.accessibility_summary().unwrap();
+    assert!(summary.contains("; status Workflow complete.; query focused"));
+}
+
+#[test]
 fn menu_back_action_editor_stays_with_its_controller_and_has_a_pointer_target() {
     let mut palette = CommandPalette::new();
     palette.set_enabled(true);

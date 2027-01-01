@@ -3346,7 +3346,16 @@ impl CommandPalette {
             let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::WhatsNew(_)) {
                 self.filtered_rows().get(self.selected_index).filter(|(_, row)| row.is_interactive()).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
             } else { String::new() };
-            format!("{scope}; {count} results; selected {}; {selected}; query focused; Enter opens; Alt+Left or empty-query Backspace back; Escape back or closes root", if count == 0 { 0 } else { self.selected_index.min(count - 1) + 1 })
+            // An action page's status line, such as a workflow's progress.
+            let status = match &self.mode {
+                PaletteMode::QuickActionPage { controls, .. } => controls
+                    .iter()
+                    .find(|control| !control.is_interactive())
+                    .map(|control| format!("status {}; ", control.label))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            format!("{scope}; {count} results; selected {}; {selected}; {status}query focused; Enter opens; Alt+Left or empty-query Backspace back; Escape back or closes root", if count == 0 { 0 } else { self.selected_index.min(count - 1) + 1 })
         })
     }
 
