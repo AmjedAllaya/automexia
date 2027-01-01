@@ -603,14 +603,12 @@ impl PartialKeyEventInfo {
 
         let preliminary_logical_key =
             layout.get_key(mods_without_ctrl, num_lock_on, vkey, &physical_key);
+        let key_is_text = logical_key_follows_text(vkey, &preliminary_logical_key);
         let is_pressed = state == ElementState::Pressed;
 
         let logical_key = if let Some(key) = code_as_key.clone() {
             PartialLogicalKey::This(key)
-        } else if is_pressed
-            && logical_key_follows_text(vkey, &preliminary_logical_key)
-            && !mods.contains(WindowsModifiers::CONTROL)
-        {
+        } else if is_pressed && key_is_text && !mods.contains(WindowsModifiers::CONTROL) {
             // In some cases we want to use the UNICHAR text for logical_key in order to allow
             // dead keys to have an effect on the character reported by `logical_key`.
             PartialLogicalKey::TextOr(preliminary_logical_key)
