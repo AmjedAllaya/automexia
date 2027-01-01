@@ -174,9 +174,7 @@ fn coalesce_channel_messages(messages: impl IntoIterator<Item = Msg>) -> Vec<Msg
             input @ (Msg::Input(_)
             | Msg::Reply(_)
             | Msg::Paste(_)
-            | Msg::CmdWordDelete(_)) => {
-                coalesced.push(input)
-            }
+            | Msg::CmdWordDelete(_)) => coalesced.push(input),
             #[cfg(windows)]
             input @ Msg::HostEnter(_) => coalesced.push(input),
         }
@@ -1254,7 +1252,7 @@ mod tests {
         }
 
         fn reply(&mut self, _: Cow<'static, [u8]>) {
-            panic!("this recording fixture does not send replies");
+            unreachable!("this recording fixture does not send replies");
         }
 
         fn paste(&mut self, _: PasteRequest) {
