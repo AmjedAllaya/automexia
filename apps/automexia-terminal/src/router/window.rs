@@ -32,7 +32,10 @@ pub fn create_window_builder(
     quake: bool,
 ) -> WindowAttributes {
     let mut window_builder = WindowAttributes::default()
-        .with_title(title)
+        .with_title(crate::automexia::elevation::window_title(
+            title,
+            crate::automexia::elevation::is_administrator_window(),
+        ))
         .with_min_inner_size(rio_window::dpi::LogicalSize {
             width: DEFAULT_MINIMUM_WINDOW_WIDTH,
             height: DEFAULT_MINIMUM_WINDOW_HEIGHT,
@@ -326,7 +329,10 @@ pub fn configure_window(winit_window: &Window, config: &Config) {
         }
     }
     if let Some(title) = &config.title.placeholder {
-        winit_window.set_title(title);
+        winit_window.set_title(&crate::automexia::elevation::window_title(
+            title,
+            crate::automexia::elevation::is_administrator_window(),
+        ));
     }
 
     // macOS-only: stash the opacity value before set_blur so the

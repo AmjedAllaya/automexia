@@ -39,7 +39,13 @@ pub(super) struct Recovery {
     reload: bool,
 }
 impl Recovery {
-    pub fn new(config: &rio_backend::config::Config, proxy: EventProxy) -> Self {
+    /// `apart` is an administrator window, which neither restores nor records
+    /// the person's ordinary session.
+    pub fn new(
+        config: &rio_backend::config::Config,
+        proxy: EventProxy,
+        apart: bool,
+    ) -> Self {
         let wake = std::sync::Arc::new(move || {
             proxy.send_event(
                 RioEventType::Rio(RioEvent::PreferencesWritten),
@@ -48,7 +54,8 @@ impl Recovery {
         });
         let mut service =
             RecoveryService::new(rio_backend::config::config_dir_path(), wake);
-        let phase = if config.session_recovery.enabled
+        let phase = if !apart
+            && config.session_recovery.enabled
             && model::configured_shell_is_interactive(
                 config.shell.program.as_deref(),
                 &config.shell.args,

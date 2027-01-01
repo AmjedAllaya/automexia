@@ -168,7 +168,7 @@ fn banner(router: &mut Router, text: impl Into<String>) {
     }
 }
 
-fn banner_in(router: &mut Router, id: WindowId, text: impl Into<String>) {
+pub(super) fn banner_in(router: &mut Router, id: WindowId, text: impl Into<String>) {
     if let Some(route) = router.routes.get_mut(&id) {
         route
             .window
@@ -184,6 +184,13 @@ impl Application<'_> {
     /// "Update Automexia": say at once that it was heard, then what was found.
     pub(super) fn look_for_update_now(&mut self, window: WindowId) {
         let Some(checks) = &mut self.update_checks else {
+            if crate::automexia::elevation::is_administrator_window() {
+                banner_in(
+                    &mut self.router,
+                    window,
+                    "Check for updates in a window without administrator rights.",
+                );
+            }
             return;
         };
         let said = if checks.installing {

@@ -1024,10 +1024,7 @@ impl Island {
         let current = context_manager.current_index();
         (0..context_manager.len())
             .map(|index| TabEntry {
-                title: normalized_profile_title(
-                    &self.get_title_for_tab(context_manager, index),
-                )
-                .into_owned(),
+                title: self.shown_title(context_manager, index),
                 color: context_manager.custom_color(index),
                 marker: context_manager.tab_marker(index),
                 current: index == current,
@@ -1879,8 +1876,7 @@ impl Island {
             // Get title for this tab, then truncate with a trailing
             // ellipsis so overflowing titles can't bleed into the next
             // tab or past the left edge (issue #1508).
-            let raw_title = self.get_title_for_tab(context_manager, tab_index);
-            let raw_title = normalized_profile_title(&raw_title);
+            let raw_title = self.shown_title(context_manager, tab_index);
             let brand = context_manager.tab_os_brand(tab_index);
             if raw_title.is_empty() {
                 x_position += tab_width;
@@ -2229,8 +2225,7 @@ impl Island {
                 );
             }
 
-            let raw_title = self.get_title_for_tab(context_manager, drag_idx);
-            let raw_title = normalized_profile_title(&raw_title);
+            let raw_title = self.shown_title(context_manager, drag_idx);
             if !raw_title.is_empty() {
                 let max_text_width = tab_title_budget(&layout);
                 let title = fit_title_to_width(
@@ -2741,6 +2736,19 @@ impl Island {
         self.color_picker_tab.is_some()
     }
 
+    /// The label a tab shows, marked in an administrator window.
+    fn shown_title(
+        &self,
+        context_manager: &ContextManager<EventProxy>,
+        tab_index: usize,
+    ) -> String {
+        crate::automexia::elevation::tab_title(
+            normalized_profile_title(&self.get_title_for_tab(context_manager, tab_index)),
+            crate::automexia::elevation::is_administrator_window(),
+        )
+        .into_owned()
+    }
+
     /// Get the title text for a specific tab index
     fn get_title_for_tab(
         &self,
@@ -2808,10 +2816,7 @@ impl Island {
         context_manager: &ContextManager<EventProxy>,
     ) -> Vec<String> {
         (0..context_manager.len())
-            .map(|index| {
-                normalized_profile_title(&self.get_title_for_tab(context_manager, index))
-                    .into_owned()
-            })
+            .map(|index| self.shown_title(context_manager, index))
             .collect()
     }
 }

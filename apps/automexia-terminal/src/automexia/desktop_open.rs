@@ -84,7 +84,9 @@ fn directory_command(target: &str, macos: bool) -> std::process::Command {
 }
 
 #[cfg(windows)]
-fn with_com_apartment<T>(operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn with_com_apartment<T>(
+    operation: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
     };

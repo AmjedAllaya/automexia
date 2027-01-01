@@ -59,6 +59,7 @@ pub(crate) fn palette_binding_target(
         | OpenThemeGallery
         | OpenProfiles
         | CheckForUpdates
+        | OpenAsAdministrator
         | OpenMarket
         | OpenConnections
         | OpenSshPicker
@@ -113,6 +114,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         RestorePreviousSession => Action::RestorePreviousSession,
         OpenProfiles => Action::OpenProfiles,
         CheckForUpdates => Action::CheckForUpdates,
+        OpenAsAdministrator => Action::OpenAsAdministrator,
         WindowCreateNew => Action::WindowCreateNew,
         IncreaseFontSize => Action::IncreaseFontSize,
         DecreaseFontSize => Action::DecreaseFontSize,

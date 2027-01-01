@@ -2884,6 +2884,14 @@ impl Screen<'_> {
                             ignore_chars = Some(false);
                         }
                     }
+                    Act::OpenAsAdministrator => {
+                        if crate::automexia::elevation::SUPPORTED {
+                            self.open_as_administrator(clipboard);
+                        } else {
+                            // The terminal program keeps the key.
+                            ignore_chars = Some(false);
+                        }
+                    }
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
                         self.resize_top_or_bottom_line();
@@ -3362,6 +3370,16 @@ impl Screen<'_> {
             .move_divider_right(amount, &mut self.sugarloaf)
         {
             self.mark_dirty();
+        }
+    }
+
+    /// "Open as Administrator". A window that already has the rights opens a
+    /// tab; otherwise Windows asks before starting an administrator window.
+    pub fn open_as_administrator(&mut self, clipboard: &mut Clipboard) {
+        if crate::automexia::elevation::has_administrator_rights() {
+            self.create_tab(clipboard);
+        } else {
+            self.context_manager.open_as_administrator();
         }
     }
 
@@ -6516,6 +6534,7 @@ impl Screen<'_> {
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
             PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
+            PaletteAction::OpenAsAdministrator => self.open_as_administrator(clipboard),
             PaletteAction::OpenTerminalAppearance => {
                 self.context_manager.open_terminal_appearance()
             }

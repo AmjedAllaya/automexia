@@ -84,6 +84,7 @@ listed or summarized here.
 | [0129](adr/0129-approval-cards-in-the-window.md) | Approval cards inside the window through one generic decision hosting point |
 | [0130](adr/0130-alerts-for-panes-nobody-is-looking-at.md) | Panes nobody is looking at are marked, and the desktop is told only from the background |
 | [0131](adr/0131-vertical-tabs.md) | Vertical tabs with the panes that report |
+| [0132](adr/0132-administrator-windows.md) | Open as Administrator opens a marked, separate Windows window |
 
 ## When an ADR is required
 

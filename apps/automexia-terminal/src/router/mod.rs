@@ -235,7 +235,12 @@ impl Route<'_> {
 
     #[inline]
     pub fn set_window_title(&mut self, title: &str) {
-        self.window.winit_window.set_title(title);
+        self.window
+            .winit_window
+            .set_title(&crate::automexia::elevation::window_title(
+                title,
+                crate::automexia::elevation::is_administrator_window(),
+            ));
     }
 
     #[inline]

@@ -513,6 +513,12 @@ pub enum RioEvent {
     /// The person asked to look for an update now.
     CheckForUpdates,
 
+    /// The person asked for a window with administrator rights.
+    OpenAsAdministrator,
+
+    /// Say one short line to the person in this window.
+    Notice(String),
+
     /// Shutdown request.
     Exit,
 
@@ -619,6 +625,8 @@ impl Debug for RioEvent {
             }
             RioEvent::UpdateCheckTick => write!(f, "UpdateCheckTick"),
             RioEvent::CheckForUpdates => write!(f, "CheckForUpdates"),
+            RioEvent::OpenAsAdministrator => write!(f, "OpenAsAdministrator"),
+            RioEvent::Notice(_) => write!(f, "Notice"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),
             RioEvent::CloseTerminal(route) => write!(f, "CloseTerminal {route}"),

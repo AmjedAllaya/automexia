@@ -314,6 +314,7 @@ enum CommandIcon {
     Toolbox,
     ConfigFile,
     WindowAdd,
+    Shield,
     FontIncrease,
     FontDecrease,
     FontReset,
@@ -601,6 +602,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         WindowCreateNew => RowPresentation {
             icon: CommandIcon::WindowAdd,
             accent: UiAccent::Cyan,
+        },
+        OpenAsAdministrator => RowPresentation {
+            icon: CommandIcon::Shield,
+            accent: UiAccent::Warning,
         },
         IncreaseFontSize => RowPresentation {
             icon: CommandIcon::FontIncrease,
@@ -962,6 +967,11 @@ const COMMANDS: &[Command] = &[
         title: "New Window",
         shortcut: SHORTCUT_NEW_WINDOW,
         action: PaletteAction::WindowCreateNew,
+    },
+    Command {
+        title: "Open as Administrator",
+        shortcut: "Enter",
+        action: PaletteAction::OpenAsAdministrator,
     },
     Command {
         title: "Increase Font Size",
@@ -2249,6 +2259,16 @@ fn draw_command_icon(
             canvas.line(7.0, 11.0, 15.0, 11.0);
             canvas.line(7.0, 15.0, 13.0, 15.0);
         }
+        CommandIcon::Shield => {
+            canvas.line(11.0, 2.0, 3.5, 5.0);
+            canvas.line(11.0, 2.0, 18.5, 5.0);
+            canvas.line(3.5, 5.0, 3.5, 11.0);
+            canvas.line(18.5, 5.0, 18.5, 11.0);
+            canvas.line(3.5, 11.0, 6.0, 16.0);
+            canvas.line(18.5, 11.0, 16.0, 16.0);
+            canvas.line(6.0, 16.0, 11.0, 20.0);
+            canvas.line(16.0, 16.0, 11.0, 20.0);
+        }
         CommandIcon::WindowAdd => {
             canvas.outline(1.5, 2.5, 19.0, 17.0, 3.5);
             canvas.line(2.5, 6.5, 19.5, 6.5);
@@ -2557,6 +2577,8 @@ pub struct CommandPalette {
     pub has_adaptive_theme: bool,
     /// Whether this run can update at all.
     pub offers_updates: bool,
+    /// Whether this system asks before giving administrator rights.
+    pub offers_administrator: bool,
     /// Effective labels built at construction/reload, never on the input path.
     /// The immutable typed registry and legacy adapter remain the only owners.
     registry_shortcuts: Vec<(PaletteAction, String)>,
@@ -2593,6 +2615,7 @@ impl Default for CommandPalette {
             scroll_offset: 0,
             has_adaptive_theme: false,
             offers_updates: crate::automexia::update_background::switched_on(),
+            offers_administrator: crate::automexia::elevation::SUPPORTED,
             registry_shortcuts: Vec::new(),
             shortcut_editor: None,
             shortcut_change: None,
@@ -3761,6 +3784,7 @@ impl CommandPalette {
                 }
                 let has_adaptive = self.has_adaptive_theme;
                 let updates = self.offers_updates;
+                let administrator = self.offers_administrator;
                 COMMANDS
                     .iter()
                     .filter(|cmd| {
@@ -3776,6 +3800,9 @@ impl CommandPalette {
                         }
                         if cmd.action == PaletteAction::CheckForUpdates {
                             return updates;
+                        }
+                        if cmd.action == PaletteAction::OpenAsAdministrator {
+                            return administrator;
                         }
                         true
                     })
@@ -5020,6 +5047,7 @@ mod tests {
             PaletteAction::SelectPrevSplit,
             PaletteAction::ConfigEditor,
             PaletteAction::WindowCreateNew,
+            PaletteAction::OpenAsAdministrator,
             PaletteAction::ToggleFullscreen,
             PaletteAction::ToggleAppearanceTheme,
             PaletteAction::OpenConnections,
@@ -5369,6 +5397,25 @@ mod tests {
     }
 
     #[test]
+    fn the_administrator_command_is_listed_only_where_windows_asks_for_rights() {
+        let mut palette = CommandPalette::new();
+        assert_eq!(
+            palette.offers_administrator,
+            crate::automexia::elevation::SUPPORTED
+        );
+        palette.set_enabled(true);
+        for offered in [false, true] {
+            palette.offers_administrator = offered;
+            palette.set_query("administrator".into());
+            let listed = palette
+                .filtered_rows()
+                .iter()
+                .any(|(_, row)| row.action() == Some(PaletteAction::OpenAsAdministrator));
+            assert_eq!(listed, offered);
+        }
+    }
+
+    #[test]
     fn tab_and_pane_commands_are_offered_and_keep_their_own_names() {
         use PaletteAction::*;
         let palette = CommandPalette::new();
@@ -5424,6 +5471,7 @@ mod tests {
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
                         | PaletteAction::CheckForUpdates
+                        | PaletteAction::OpenAsAdministrator
                         | PaletteAction::ReopenClosedTab
                         | PaletteAction::RenameTab
                         | PaletteAction::MoveTabLeft
