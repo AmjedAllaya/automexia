@@ -192,12 +192,12 @@ pub enum CliCommand {
 #[derive(Args)]
 #[command(
     args_conflicts_with_subcommands = true,
-    after_help = "Examples:\n  automexia connect web-01                          # open a saved server\n  automexia connect web                             # the start of a name is enough\n  automexia connect                                 # choose from a list\n  automexia connect deploy@web.example.com:2222     # open without saving\n  automexia connect web-01 uptime                   # run one command there\n  automexia connect add web-01 deploy@web.example.com\n  automexia connect add ssh -p 2222 deploy@web.example.com\n\nA name that is not saved is given to ssh as typed, so the hosts in your OpenSSH configuration open with everything set for them. Saved servers are the ones in the Connection Hub."
+    after_help = "Examples:\n  automexia connect web-01                          # open a saved server\n  automexia connect web                             # the start of a name is enough\n  automexia connect                                 # choose from a list\n  automexia connect deploy@web.example.com:2222     # open without saving\n  automexia connect web-01 uptime                   # run one command there\n  automexia connect web-01,web-02 uptime            # or on several servers at once\n  automexia connect tag:web df -h                   # or on every server with a tag\n  automexia connect add web-01 deploy@web.example.com\n  automexia connect add ssh -p 2222 deploy@web.example.com\n\nA name that is not saved is given to ssh as typed, so the hosts in your OpenSSH configuration open with everything set for them. Saved servers are the ones in the Connection Hub."
 )]
 pub struct ConnectCommand {
     #[clap(subcommand)]
     pub action: Option<ConnectAction>,
-    /// Saved server, host from your OpenSSH configuration, or user@host:port.
+    /// Saved server, host from your OpenSSH configuration, or user@host:port. For several, separate them with commas; tag:NAME or @NAME stands for every server with that tag.
     pub server: Option<String>,
     #[clap(flatten)]
     pub how: ConnectHow,
@@ -213,6 +213,18 @@ pub struct ConnectHow {
     /// Give the command a terminal, which full-screen programs need.
     #[clap(long, short = 't')]
     pub tty: bool,
+    /// Do not ask before using a server marked production.
+    #[clap(long, short = 'y')]
+    pub yes: bool,
+    /// How many servers to run the command on at once [default: 16].
+    #[clap(long, value_name = "COUNT", value_parser = clap::value_parser!(u8).range(1..=64))]
+    pub parallel: Option<u8>,
+    /// Show each server's output as a whole at the end, and equal outputs once.
+    #[clap(long)]
+    pub group: bool,
+    /// Start no further server once the command failed on one.
+    #[clap(long)]
+    pub stop_on_failure: bool,
     /// Command to run on the server instead of opening a shell, as ssh takes it.
     #[clap(trailing_var_arg = true)]
     pub command: Vec<std::ffi::OsString>,
@@ -277,6 +289,9 @@ pub enum ConnectAction {
         /// Print only the names, one per line, for scripts and fuzzy finders.
         #[clap(long, conflicts_with = "json")]
         names: bool,
+        /// Only the servers with this tag; repeat to keep only those that have every one.
+        #[clap(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
     },
     /// Remove a saved server. Nothing on the server changes.
     Remove {

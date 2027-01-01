@@ -114,3 +114,44 @@ fn nothing_is_started_when_the_server_is_unclear() {
         assert!(!root.join("record").exists());
     }
 }
+
+#[test]
+fn one_command_reaches_several_servers_and_a_script_sees_a_failure() {
+    let root = fixture();
+    let root = root.path();
+    // Answers with its last two words; one server refuses.
+    std::fs::write(
+        root.join("bin/ssh"),
+        "#!/bin/sh\nfor word; do host=$last; last=$word; done\ncase $host in\n  two*) echo \"$host: Permission denied\" >&2; exit 255 ;;\nesac\necho \"$host ran $last\"\n",
+    )
+    .unwrap();
+    for (name, address) in [
+        ("web-01", "one.example.com"),
+        ("web-02", "two.example.com"),
+        ("web-03", "three.example.com"),
+    ] {
+        let saved = connect(root, &["add", "--tag", "web", name, address]);
+        assert!(saved.status.success(), "{saved:?}");
+    }
+
+    let fine = connect(root, &["--parallel", "1", "web-01,web-03", "uptime"]);
+    assert_eq!(fine.status.code(), Some(0), "{fine:?}");
+    assert_eq!(
+        String::from_utf8(fine.stdout).unwrap(),
+        "web-01 | one.example.com ran uptime\nweb-03 | three.example.com ran uptime\n"
+    );
+    assert_eq!(
+        String::from_utf8(fine.stderr).unwrap(),
+        "Done on 2 servers.\n"
+    );
+
+    let failed = connect(root, &["tag:web", "uptime"]);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert_eq!(String::from_utf8(failed.stdout).unwrap().lines().count(), 2);
+    let reported = String::from_utf8(failed.stderr).unwrap();
+    assert!(reported.contains("web-02 | two.example.com: Permission denied\n"));
+    assert!(
+        reported.contains("Error: failed on 1 of 3 servers: web-02 (no connection)\n"),
+        "{reported}"
+    );
+}
