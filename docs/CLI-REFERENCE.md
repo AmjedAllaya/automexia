@@ -311,6 +311,9 @@ automexia migrate ghostty [--input PATH] [--dry-run] [--json]
 automexia migrate ghostty [--input PATH] [--output PATH] --apply --confirm
 ```
 
+Shortcuts are written as in the configuration file, such as `ctrl+shift+v`, and
+`--explain` accepts that spelling.
+
 See [Keyboard compatibility](GHOSTTY-KEYBOARD-COMPATIBILITY.md).
 
 ## Daily contributor commands

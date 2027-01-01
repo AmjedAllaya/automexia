@@ -665,7 +665,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "LinuxBsd",
       "profile": "automexia",
-      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+      "trigger": "paste"
     },
     {
       "action": "Paste",
@@ -675,7 +675,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "LinuxBsd",
       "profile": "automexia",
-      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+      "trigger": "ctrl+shift+v"
     },
     {
       "action": "PasteSelection",
@@ -685,7 +685,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "LinuxBsd",
       "profile": "automexia",
-      "trigger": "ModifiersState(SHIFT)+Keycode { key: Named(Insert), location: Standard }"
+      "trigger": "shift+insert"
     }
   ],
   "diagnostics": [],
@@ -706,7 +706,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Macos",
       "profile": "automexia",
-      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+      "trigger": "paste"
     },
     {
       "action": "Paste",
@@ -716,7 +716,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Macos",
       "profile": "automexia",
-      "trigger": "ModifiersState(SUPER)+Keycode { key: Character(\"v\"), location: Standard }"
+      "trigger": "super+v"
     }
   ],
   "diagnostics": [],
@@ -737,7 +737,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
       "profile": "automexia",
-      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+      "trigger": "paste"
     },
     {
       "action": "PasteSelection",
@@ -747,7 +747,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
       "profile": "automexia",
-      "trigger": "ModifiersState(SHIFT)+Keycode { key: Named(Insert), location: Standard }"
+      "trigger": "shift+insert"
     },
     {
       "action": "Paste",
@@ -757,7 +757,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
       "profile": "automexia",
-      "trigger": "ModifiersState(CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+      "trigger": "ctrl+v"
     },
     {
       "action": "Paste",
@@ -767,7 +767,7 @@ exit Some(0)
       "origin": "built_in_or_legacy_user",
       "platform": "Windows",
       "profile": "automexia",
-      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+      "trigger": "ctrl+shift+v"
     }
   ],
   "diagnostics": [],
@@ -892,7 +892,7 @@ exit Some(0)
 $ automexia --list-keybinds --json --platform macos --profile ghostty-1.3 --explain paste
 exit Some(1)
 stderr:
-Error: Custom { kind: Other, error: "Ghostty 1.3 macOS profile requires the checked-in native macOS fixture" }
+Error: Ghostty 1.3 macOS profile requires the checked-in native macOS fixture
 
 
 $ automexia --list-keybinds --json --platform windows --profile ghostty-1.3 --explain paste
@@ -1648,7 +1648,7 @@ exit Some(0)
 $ automexia packs show gcp --json
 exit Some(1)
 stderr:
-Error: Custom { kind: NotFound, error: "pack \"gcp\" not found" }
+Error: pack "gcp" not found
 
 
 $ automexia packs show kubernetes --json
