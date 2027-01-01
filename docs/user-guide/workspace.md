@@ -36,6 +36,10 @@ source dismisses confirmed closing windows before waiting for shell cleanup.
 Cancellation keeps the window and its sessions open. Other windows remain
 usable when only one is closed.
 
+Closing the last window, or quitting, first asks **Close Automexia?** and says
+that all sessions in the window will be closed. Press `Y` to close, or `N` or
+`Escape` to keep it. Set `confirm-before-quit = false` to skip the question.
+
 Shells and their owned child processes are still cleaned up after dismissal;
 the process may remain briefly while that finishes. Save work before confirming
 close. This correction is in current source, not the earlier 0.4.0 download.
