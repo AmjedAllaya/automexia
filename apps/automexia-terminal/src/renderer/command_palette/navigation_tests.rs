@@ -20,6 +20,7 @@ fn every_classic_palette_action_has_a_real_shortcut_without_source_badges() {
                     | PaletteAction::ToggleSplitZoom
                     | PaletteAction::EqualizeSplits
                     | PaletteAction::OpenAsAdministrator
+                    | PaletteAction::ReportProblem
                     | PaletteAction::SetDefaultTerminal
                     | PaletteAction::RestoreDefaultTerminal
             ) || (platform != Windows
@@ -1331,4 +1332,30 @@ fn table_mode_advertises_its_new_shortcut_over_the_retained_one() {
     palette.set_effective_bindings(&default_key_bindings(&config), snapshot.as_ref());
     let shortcut = palette.command_shortcut(table).to_lowercase();
     assert!(shortcut.ends_with("shift+x"), "{shortcut}");
+}
+
+#[test]
+fn report_a_problem_is_offered_everywhere_and_can_be_given_a_key() {
+    let mut palette = CommandPalette::new();
+    palette.set_enabled(true);
+    for query in ["problem", "report"] {
+        palette.set_query(query.into());
+        assert!(
+            palette
+                .filtered_rows()
+                .iter()
+                .any(|(_, row)| row.action() == Some(PaletteAction::ReportProblem)),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        crate::bindings::Action::from("ReportProblem".to_owned()),
+        crate::bindings::Action::ReportProblem
+    );
+    // The shortcut editor stores the same command.
+    let id = serde_json::to_value(PaletteAction::ReportProblem).unwrap();
+    assert_eq!(
+        crate::automexia::shortcut_preferences::action_from_id(id.as_str().unwrap()),
+        Some(PaletteAction::ReportProblem)
+    );
 }
