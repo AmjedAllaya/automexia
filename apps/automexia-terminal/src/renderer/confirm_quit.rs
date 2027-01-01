@@ -424,8 +424,27 @@ impl ConfirmQuit {
             .is_some_and(|(_, until)| std::time::Instant::now() < *until)
     }
     /// Whether a question took this key, so that nothing else may.
-    pub(crate) fn question_key(&mut self, event: &rio_window::event::KeyEvent) -> bool {
-        self.question_key_event(&event.logical_key, event.state, event.repeat)
+    pub(crate) fn question_key(
+        &mut self,
+        event: &rio_window::event::KeyEvent,
+        shift: bool,
+    ) -> bool {
+        self.shifted_key_event(&event.logical_key, shift, event.state, event.repeat)
+    }
+    fn shifted_key_event(
+        &mut self,
+        key: &rio_window::keyboard::Key,
+        shift: bool,
+        state: rio_window::event::ElementState,
+        repeat: bool,
+    ) -> bool {
+        use rio_window::keyboard::{Key, NamedKey};
+        // Shift+Tab goes back, as Left does.
+        if shift && *key == Key::Named(NamedKey::Tab) {
+            let back = Key::Named(NamedKey::ArrowLeft);
+            return self.question_key_event(&back, state, repeat);
+        }
+        self.question_key_event(key, state, repeat)
     }
     fn question_key_event(
         &mut self,
@@ -1402,6 +1421,21 @@ mod tests {
             );
             assert_eq!(dialog.take_default_terminal_answer(), None);
         }
+    }
+
+    #[test]
+    fn shift_tab_goes_back() {
+        let tab = Key::Named(NamedKey::Tab);
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_default_terminal_question();
+        assert!(dialog.shifted_key_event(&tab, true, ElementState::Pressed, false));
+        assert!(dialog.shifted_key_event(&tab, true, ElementState::Released, false));
+        assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
+        tap(&mut dialog, &Key::Named(NamedKey::Enter));
+        assert_eq!(
+            dialog.take_default_terminal_answer(),
+            Some(TerminalAnswer::Never)
+        );
     }
 
     #[test]
