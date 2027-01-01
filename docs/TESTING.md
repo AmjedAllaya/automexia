@@ -1609,6 +1609,11 @@ Unix PTY results do not prove ConPTY behavior, and Windows results do not prove
 Unix process-group cleanup. Native claims name the operating system and
 architecture that actually ran.
 
+Tests in one binary run side by side, and a test that is starting a program can
+hold a copy of another test's file handles for a moment. A test that releases a
+file lock and takes it again therefore unlocks it by name; closing its own
+handle is not enough.
+
 ## Windows, tabs, panes, and input
 
 Model and integration tests cover independent windows and PTYs, global tabs,
