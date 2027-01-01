@@ -213,6 +213,10 @@ overwriting it and says so in a few short lines. Your draft remains open: choose
 **Duplicate** to preserve it as a separate action, or discard it and reopen the
 saved version.
 
+Automexia notices a change that another window or program makes to the file,
+usually within a second. It looks for one twice a second rather than
+continuously, so that an idle terminal can leave the processor asleep.
+
 After you save an action that will not show in the list of the terminal you are in
 (it is turned off, or it is for another shell), a page says so and why, with a way
 back to the list and to **Edit or delete actions**.
