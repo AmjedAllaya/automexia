@@ -2362,6 +2362,21 @@ impl Screen<'_> {
         mods: ModifiersState,
         bytes: Vec<u8>,
     ) {
+        // A held pane has no program to type into. Enter closes it; other keys
+        // leave its text and selection as they are.
+        if self.ctx().current().held {
+            if matches!(key.logical_key, Key::Named(NamedKey::Enter))
+                && !key.repeat
+                && self.context_manager.dismiss_held()
+            {
+                self.retain_overlay_key(key);
+                #[cfg(windows)]
+                self.consumed_win32_key_releases
+                    .record_press(key.physical_key);
+            }
+            return;
+        }
+        self.ctx_mut().current_mut().received_input = true;
         self.scroll_bottom_when_cursor_not_visible();
         self.clear_selection();
         let current = self.ctx().current();
