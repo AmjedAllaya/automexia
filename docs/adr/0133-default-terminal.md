@@ -37,12 +37,19 @@ Both classes are named per user under `HKCU\Console\%%Startup`.
 5. **The window stays apart.** It restores and records no session, checks for no
    updates, registers no system-wide hotkey and keeps no WSL distribution warm.
    New tabs in it run the configured shell and start in the home folder.
-6. **Carry calls with Windows Terminal's proxy.** Windows normally gives a
-   process the proxy that the installed package registers. If it does not, the
-   handoff process loads that library from the package for itself only.
+6. **Carry calls with a copy of Windows Terminal's proxy.** What a package
+   registers is for its own processes, and Windows refuses to load its library
+   into any other program. Unless the proxy is registered for everyone,
+   Automexia copies the installed library into `state\handoff` in its own data
+   folder and loads it for the handoff process only. Before every load the copy
+   must have exactly the installed file's bytes, and it stays closed to writers
+   while it loads. An update of Windows Terminal gets a new copy and the old one
+   is deleted.
 
 ## Alternatives
 
+- **Ship a proxy with Automexia.** It would have to be built or downloaded and
+  signed with each release, and could stop matching the installed console host.
 - **Ship and register our own console host and proxy.** This would work without
   Windows Terminal, but registers system interfaces for the user that other
   terminals also use, and adds a second console host to keep current. It can be
@@ -62,5 +69,6 @@ first leaves a choice that names a missing program; Windows then falls back to
 its console window, and choosing another terminal in Settings clears it.
 
 The hosted Windows check tests the choice against a scratch registry key, the
+copy and loading of the proxy of the runner's installed Windows Terminal, the
 call that receives a session, and a real handed-over session with the bundled
 console. The whole path through Windows Terminal is checked by hand (SESSION-06).
