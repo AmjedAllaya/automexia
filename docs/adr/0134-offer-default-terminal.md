@@ -44,7 +44,12 @@ Linux and BSD desktops each keep their own.
    for `public.unix-executable` and `com.apple.terminal.shell-script`, which are
    what macOS opens a terminal for. The app declares both with the alternate
    rank, so installing it changes nothing. It must be an app in place, not one
-   run from a disk image or a translocated copy.
+   run from a disk image or a translocated copy. macOS asks the person to
+   confirm each change in a window of its own, once for each of the two types,
+   and keeps the earlier handler until they do. The call that asks for a change
+   succeeds either way, so Automexia reads the handlers back, says what is left
+   to do instead of saying it is done, and keeps the earlier values until
+   neither type is its own.
 7. **macOS: ask before running an opened file.** As the handler, Automexia
    receives files to run. A card names the file, says when it was downloaded, and
    starts on **Cancel**. No letter key runs it, and a name with hidden characters

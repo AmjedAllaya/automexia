@@ -918,12 +918,13 @@ pub(super) fn standing() -> io::Result<Standing> {
     standing_in(&Environment::current()?, &Processes)
 }
 
-pub(super) fn enable() -> io::Result<()> {
-    enable_in(&Environment::current()?, &Processes)
+pub(super) fn enable() -> io::Result<Option<&'static str>> {
+    enable_in(&Environment::current()?, &Processes)?;
+    Ok(None)
 }
 
-pub(super) fn disable() -> io::Result<bool> {
-    disable_in(&Environment::current()?, &Processes)
+pub(super) fn disable() -> io::Result<Option<Option<&'static str>>> {
+    Ok(disable_in(&Environment::current()?, &Processes)?.then_some(None))
 }
 
 #[cfg(test)]

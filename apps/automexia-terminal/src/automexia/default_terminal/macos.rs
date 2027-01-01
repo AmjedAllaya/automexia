@@ -4,6 +4,10 @@
 //! script is the handler of those two content types, which Launch Services
 //! keeps for each person. Automexia sets itself for both, and puts back what
 //! was there before. A deleted app loses the choice on its own.
+//!
+//! macOS asks the person to confirm each change in a window of its own, and
+//! keeps the earlier handler until they do. The call that asks for a change
+//! succeeds either way, so what is in force is always read back.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -22,6 +26,8 @@ const TERMINAL: &str = "com.apple.Terminal";
 const RECORD: &str = "previous.json";
 const MAX_RECORD: usize = 4 * 1024;
 
+const CHOOSE: &str = "To finish, choose Automexia when macOS asks you.";
+const CONFIRM: &str = "To finish, confirm the change when macOS asks you.";
 const NOT_AN_APP: &str = "Install Automexia first, then make it the default terminal.";
 const NOT_IN_PLACE: &str =
     "Move Automexia to your Applications folder first, then make it the default \
@@ -93,7 +99,11 @@ fn read_record(folder: &Path) -> io::Result<Record> {
     }
 }
 
-fn enable_in(folder: &Path, handlers: &impl Handlers) -> io::Result<()> {
+/// Returns what the person still has to do, if macOS waits for them.
+fn enable_in(
+    folder: &Path,
+    handlers: &impl Handlers,
+) -> io::Result<Option<&'static str>> {
     let mut record = read_record(folder)?;
     for content_type in CONTENT_TYPES {
         if !is_ours(handlers, content_type) {
@@ -124,11 +134,18 @@ fn enable_in(folder: &Path, handlers: &impl Handlers) -> io::Result<()> {
             return Err(error);
         }
     }
-    Ok(())
+    let done = CONTENT_TYPES
+        .iter()
+        .all(|content_type| is_ours(handlers, content_type));
+    Ok((!done).then_some(CHOOSE))
 }
 
-/// Returns whether anything was Automexia's and has been put back.
-fn disable_in(folder: &Path, handlers: &impl Handlers) -> io::Result<bool> {
+/// Returns `None` when nothing was Automexia's, and otherwise what the person
+/// still has to do, if anything.
+fn disable_in(
+    folder: &Path,
+    handlers: &impl Handlers,
+) -> io::Result<Option<Option<&'static str>>> {
     let record = read_record(folder)?;
     let mut changed = false;
     for content_type in CONTENT_TYPES {
@@ -142,9 +159,17 @@ fn disable_in(folder: &Path, handlers: &impl Handlers) -> io::Result<bool> {
             changed = true;
         }
     }
+    // Until the person confirms, Automexia still holds the type, and what was
+    // there before is needed again if they do not.
+    if CONTENT_TYPES
+        .iter()
+        .any(|content_type| is_ours(handlers, content_type))
+    {
+        return Ok(Some(Some(CONFIRM)));
+    }
     match std::fs::remove_file(folder.join(RECORD)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(changed),
+        _ => Ok(changed.then_some(None)),
     }
 }
 
@@ -223,12 +248,12 @@ pub(super) fn standing() -> io::Result<Standing> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn enable() -> io::Result<()> {
+pub(super) fn enable() -> io::Result<Option<&'static str>> {
     enable_in(&offer::folder()?, &services::LaunchServices)
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn disable() -> io::Result<bool> {
+pub(super) fn disable() -> io::Result<Option<Option<&'static str>>> {
     disable_in(&offer::folder()?, &services::LaunchServices)
 }
 
@@ -242,6 +267,19 @@ mod tests {
     struct Fake {
         handlers: RefCell<BTreeMap<String, String>>,
         failing: Option<&'static str>,
+        /// Like macOS: a change waits until the person confirms it.
+        asks: bool,
+        asked: RefCell<BTreeMap<String, String>>,
+    }
+
+    impl Fake {
+        /// The person answers every window with the new choice.
+        fn confirm(&self) {
+            let mut asked = self.asked.borrow_mut();
+            self.handlers
+                .borrow_mut()
+                .extend(std::mem::take(&mut *asked));
+        }
     }
 
     impl Handlers for Fake {
@@ -253,7 +291,12 @@ mod tests {
             if self.failing == Some(content_type) {
                 return Err(io::Error::other("refused"));
             }
-            self.handlers
+            let changes = if self.asks {
+                &self.asked
+            } else {
+                &self.handlers
+            };
+            changes
                 .borrow_mut()
                 .insert(content_type.into(), bundle.into());
             Ok(())
@@ -332,17 +375,54 @@ mod tests {
         handlers
             .set_handler(CONTENT_TYPES[0], "com.googlecode.iterm2")
             .unwrap();
-        enable_in(&folder, &handlers).unwrap();
+        assert_eq!(enable_in(&folder, &handlers).unwrap(), None);
         assert_eq!(standing_in(&program, &handlers), Standing::Chosen);
         // Choosing twice keeps what was there before the first time.
         enable_in(&folder, &handlers).unwrap();
-        assert!(disable_in(&folder, &handlers).unwrap());
+        assert_eq!(disable_in(&folder, &handlers).unwrap(), Some(None));
         assert_eq!(
             handlers.handler(CONTENT_TYPES[0]).unwrap(),
             "com.googlecode.iterm2"
         );
         assert_eq!(handlers.handler(CONTENT_TYPES[1]).unwrap(), TERMINAL);
-        assert!(!disable_in(&folder, &handlers).unwrap());
+        assert_eq!(disable_in(&folder, &handlers).unwrap(), None);
+    }
+
+    #[test]
+    fn a_change_waits_until_the_person_confirms_it() {
+        let (root, folder) = folder();
+        let program = app(root.path(), "Applications", BUNDLE_ID);
+        let handlers = Fake {
+            asks: true,
+            ..Fake::default()
+        };
+        for content_type in CONTENT_TYPES {
+            handlers
+                .handlers
+                .borrow_mut()
+                .insert(content_type.into(), "com.googlecode.iterm2".into());
+        }
+
+        assert_eq!(enable_in(&folder, &handlers).unwrap(), Some(CHOOSE));
+        assert_eq!(standing_in(&program, &handlers), Standing::Other);
+        // Nothing is Automexia's yet, so there is nothing to put back.
+        assert_eq!(disable_in(&folder, &handlers).unwrap(), None);
+
+        assert_eq!(enable_in(&folder, &handlers).unwrap(), Some(CHOOSE));
+        handlers.confirm();
+        assert_eq!(standing_in(&program, &handlers), Standing::Chosen);
+
+        // Keeping Automexia in the window keeps the way back for another try.
+        for _ in 0..2 {
+            assert_eq!(disable_in(&folder, &handlers).unwrap(), Some(Some(CONFIRM)));
+        }
+        handlers.confirm();
+        assert_eq!(
+            handlers.handler(CONTENT_TYPES[1]).unwrap(),
+            "com.googlecode.iterm2"
+        );
+        assert_eq!(disable_in(&folder, &handlers).unwrap(), None);
+        assert!(!folder.join(RECORD).exists());
     }
 
     #[test]
@@ -355,7 +435,7 @@ mod tests {
                 .set_handler(content_type, "net.kovidgoyal.kitty")
                 .unwrap();
         }
-        assert!(!disable_in(&folder, &handlers).unwrap());
+        assert_eq!(disable_in(&folder, &handlers).unwrap(), None);
         assert_eq!(
             handlers.handler(CONTENT_TYPES[0]).unwrap(),
             "net.kovidgoyal.kitty"
