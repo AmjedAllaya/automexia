@@ -159,6 +159,12 @@ makes regression, noise, missing measurements and cohort changes fail the job.
 Shared CI checks contracts/compilation only. Existing S2 release activation and
 regression policy are unchanged.
 
+The manual [application measurements](../../.github/workflows/application-measurements.yml)
+workflow runs `application/hosted.py` on hosted Linux and Windows runners. It
+reports sizes for startup, idle, minimized, input, panes and output, and is
+never a regression gate: see
+[the testing guide](../../docs/TESTING.md#application-measurements-on-hosted-runners).
+
 Only candidate raw JSON, its summary and comparison are uploaded. Private traces,
 configurations, process paths, fixture output and logs are not upload artifacts.
 Keep the raw JSON and methodology publicly accessible at immutable revision URLs

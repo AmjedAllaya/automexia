@@ -29,6 +29,7 @@ CODEOWNER_LOGIN = re.compile(
 EXPECTED_REPOSITORY = "AmjedAllaya/automexia"
 EXPECTED_WORKFLOWS = {
     "accessibility-native.yml": "Native accessibility API assurance",
+    "application-measurements.yml": "Application measurements (manual)",
     "ci.yml": "CI",
     "dependency-watch.yml": "Dependency watch",
     "f5-openssh-assurance.yml": "F5 controlled native OpenSSH assurance",
