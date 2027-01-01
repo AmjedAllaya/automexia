@@ -292,6 +292,16 @@ mod tests {
         assert!(manifest.contains(BUNDLE_ID));
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_system_says_who_opens_programs() {
+        // Reading changes nothing on the computer that runs the test.
+        for content_type in CONTENT_TYPES {
+            let handler = services::LaunchServices.handler(content_type);
+            assert!(handler.is_none_or(|bundle| !bundle.is_empty()));
+        }
+    }
+
     #[test]
     fn only_an_installed_app_can_be_chosen() {
         let (root, _) = folder();
