@@ -37,6 +37,7 @@ unlisted product capability is available.
 | OpenSSH interoperability | Ordinary system OpenSSH use and explicit, reviewed local inventory behavior described in the public guide | [Remote connections](guide/remote-connections.md), [SSH inventory](SSH-INVENTORY.md) |
 | Accessibility | Keyboard-only operation, focus models, high-contrast support, reduced motion, and renderer-neutral accessibility semantics | [Accessibility](ACCESSIBILITY.md) |
 | Configuration and migration | TOML configuration, transactional reload, platform overrides, and non-destructive migration | [Configuration](CONFIGURATION.md), [migration](MIGRATION.md) |
+| Problem reporting | **Report a Problem** in the command palette shows the version, system and processor type it would fill in, then opens the bug form in your browser when you agree; Automexia sends nothing itself | [Troubleshooting](TROUBLESHOOTING.md#report-a-reproducible-issue) |
 | Platform packages | Windows, macOS, and Linux packaging with checksums, provenance, and platform signing requirements | [Installation](INSTALLATION.md), [release trust](RELEASE-TRUST.md) |
 
 ## Contributor capabilities

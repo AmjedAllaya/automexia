@@ -91,6 +91,8 @@ enum Question {
     DefaultTerminal,
     /// Run the file that was opened?
     RunFile,
+    /// Open the bug form in the browser?
+    Report,
 }
 
 impl Question {
@@ -103,6 +105,7 @@ impl Question {
                 | Self::Close
                 | Self::DefaultTerminal
                 | Self::RunFile
+                | Self::Report
         )
     }
 }
@@ -120,6 +123,8 @@ pub struct ConfirmQuit {
     notice: Option<(Cow<'static, str>, std::time::Instant)>,
     /// The release the offer names.
     offered: String,
+    /// Everything a problem report would fill in.
+    report: String,
     /// What a close would end, and the sentence that names it.
     closing: Option<(ClosingScope, String, &'static str)>,
     /// The file the run question names.
@@ -217,6 +222,8 @@ impl ConfirmQuit {
                     words.title, words.body[0], words.body[1],
                     if self.selects_last() { "Run selected" } else { "Cancel selected" })
             }
+            Some(Question::Report) => format!("Report a problem? Opens the bug form on GitHub in your browser, with only this filled in: {}. Automexia sends nothing; you choose whether to submit the form. {}. Tab chooses; Enter confirms; Escape cancels.",
+                self.report, if self.selects_last() { "Open form selected" } else { "Cancel selected" }),
             None => "Quit Automexia? This closes the terminal window. Escape cancels; Enter confirms.".into(),
         }
     }
@@ -226,7 +233,7 @@ impl ConfirmQuit {
     }
 
     /// Show or dismiss the closing confirmation. It takes the place of a
-    /// question about updates or about closing a tab or pane.
+    /// question that gives way to quitting.
     pub fn set_active(&mut self, active: bool) {
         if self.question.is_some_and(Question::gives_way) {
             self.question = None;
@@ -277,6 +284,18 @@ impl ConfirmQuit {
         self.notice = None;
         self.ask(Question::Close, false);
     }
+    /// Ask before opening the bug form, naming everything it is filled with.
+    /// Opening is selected, because the person just asked to report.
+    pub(crate) fn show_report_question(&mut self, details: String) {
+        self.report = details;
+        self.notice = None;
+        self.ask(Question::Report, false);
+    }
+    /// What to open the bug form with, once the person has agreed to.
+    pub(crate) fn take_report_agreement(&mut self) -> Option<String> {
+        (self.take_answer(Question::Report)? == ConfirmQuitAction::Quit)
+            .then(|| std::mem::take(&mut self.report))
+    }
     /// Whether to close, once that has been answered.
     pub(crate) fn take_close_answer(&mut self) -> Option<bool> {
         self.take_answer(Question::Close)
@@ -325,7 +344,7 @@ impl ConfirmQuit {
         self.choice = None;
         self.held = None;
         self.selected = match question {
-            Question::Updates => ConfirmQuitAction::Quit,
+            Question::Updates | Question::Report => ConfirmQuitAction::Quit,
             Question::DefaultTerminal => ConfirmQuitAction::Later,
             _ => ConfirmQuitAction::Cancel,
         };
@@ -342,8 +361,7 @@ impl ConfirmQuit {
         self.active && self.question.is_some()
     }
     /// Whether a request to quit already has its answer on screen. A question
-    /// about updates or about a tab is not one: it gives way to the
-    /// confirmation.
+    /// that gives way to the confirmation is not one.
     pub(crate) fn is_confirming(&self) -> bool {
         self.active && !self.question.is_some_and(Question::gives_way)
     }
@@ -463,7 +481,9 @@ impl ConfirmQuit {
             self.held = None;
             if self.is_question() && !self.loading {
                 let (first, second) = match self.question {
-                    Some(Question::Updates | Question::Close) => ("n", "y"),
+                    Some(Question::Updates | Question::Close | Question::Report) => {
+                        ("n", "y")
+                    }
                     Some(Question::Offer) => ("l", "u"),
                     Some(Question::RunFile) => ("c", ""),
                     _ => ("s", "r"),
@@ -657,6 +677,17 @@ impl ConfirmQuit {
             }
             Some(Question::DefaultTerminal) => default_terminal_words(),
             Some(Question::RunFile) => self.run_file_words(),
+            Some(Question::Report) => Words {
+                accessible_title: "Report a problem?".into(),
+                title: "Report a problem?".into(),
+                body: [
+                    "Automexia sends nothing. You submit it on GitHub.".into(),
+                    format!("Filled in: {}", self.report).into(),
+                ],
+                first: Choice::new("Cancel", "Cancel", "N", "Esc / N"),
+                middle: None,
+                second: Choice::new("Open form", "Open form", "Y", "Y"),
+            },
         }
     }
 
@@ -1262,6 +1293,51 @@ mod tests {
             ElementState::Pressed,
             false
         ));
+    }
+
+    #[test]
+    fn a_problem_report_names_what_it_fills_in_and_opens_only_when_agreed() {
+        let filled = "0.0.7-alpha, Linux (Wayland), x86_64";
+        for (keys, agreed) in [
+            (vec![Key::Named(NamedKey::Enter)], true),
+            (vec![Key::Character("y".into())], true),
+            (vec![Key::Named(NamedKey::Escape)], false),
+            (vec![Key::Character("N".into())], false),
+            (
+                vec![Key::Named(NamedKey::Tab), Key::Named(NamedKey::Enter)],
+                false,
+            ),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_report_question(filled.to_owned());
+            assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Quit));
+            let summary = dialog.accessibility_summary();
+            assert!(summary.contains(filled), "{summary}");
+            assert!(summary.contains("Automexia sends nothing"), "{summary}");
+            assert_eq!(dialog.words().body[1], format!("Filled in: {filled}"));
+            // Showing it agrees to nothing, and neither do other questions.
+            assert_eq!(dialog.take_report_agreement(), None);
+            assert_eq!(dialog.take_close_answer(), None);
+            assert_eq!(dialog.take_offer_answer(), None);
+            for key in &keys {
+                assert!(dialog.question_key_event(key, ElementState::Pressed, false));
+                dialog.question_key_event(key, ElementState::Released, false);
+            }
+            assert!(!dialog.is_active(), "{keys:?}");
+            assert_eq!(
+                dialog.take_report_agreement(),
+                agreed.then(|| filled.to_owned()),
+                "{keys:?}"
+            );
+            assert_eq!(dialog.take_report_agreement(), None);
+        }
+        // A request to quit takes its place and agrees to nothing.
+        let mut dialog = ConfirmQuit::default();
+        dialog.show_report_question(filled.to_owned());
+        assert!(dialog.is_question() && !dialog.is_confirming());
+        dialog.set_active(true);
+        assert!(dialog.is_confirming() && !dialog.is_question());
+        assert_eq!(dialog.take_report_agreement(), None);
     }
 
     #[test]

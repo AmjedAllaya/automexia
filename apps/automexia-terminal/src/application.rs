@@ -2396,6 +2396,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                     .window
                                     .screen
                                     .answer_close_question(&mut self.router.clipboard);
+                                route.window.screen.answer_report_question();
                                 route.request_redraw();
                             } else if !card.covers(at.0, at.1, size) && card.set_aside() {
                                 route.request_redraw();

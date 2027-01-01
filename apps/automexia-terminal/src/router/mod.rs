@@ -313,6 +313,7 @@ impl Route<'_> {
             .question_key(key_event, self.window.screen.modifiers.state().shift_key())
         {
             self.window.screen.answer_close_question(clipboard);
+            self.window.screen.answer_report_question();
             self.request_overlay_redraw();
             return RouteKeyIntent::Consumed;
         }

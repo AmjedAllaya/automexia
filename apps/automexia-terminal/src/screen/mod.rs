@@ -22,6 +22,7 @@ mod ime;
 mod link_hover;
 mod paste_preview;
 mod picture_paste;
+mod problem_report;
 mod search_keys;
 mod settings;
 pub(crate) mod suggestions;
@@ -983,6 +984,8 @@ pub struct Screen<'screen> {
     profile_theme_route: Option<usize>,
     /// Where background work sends a warning for this window.
     report_target: (EventProxy, rio_window::window::WindowId),
+    /// Which window system shows this window, named in a problem report.
+    window_system: RawDisplayHandle,
     /// The scheme last reported to programs, so a palette change that keeps it
     /// (dark to another dark) sends nothing.
     reported_color_scheme: rio_backend::ansi::color_scheme::ColorScheme,
@@ -1281,6 +1284,7 @@ impl Screen<'_> {
             profile_base_config: config.clone(),
             profile_theme_route: None,
             report_target,
+            window_system: raw_display_handle,
             reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
@@ -2897,6 +2901,7 @@ impl Screen<'_> {
                             ignore_chars = Some(false);
                         }
                     }
+                    Act::ReportProblem => self.report_problem(),
                     Act::OpenAsAdministrator => {
                         if crate::automexia::elevation::SUPPORTED {
                             self.open_as_administrator(clipboard);
@@ -6558,6 +6563,7 @@ impl Screen<'_> {
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
             PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
+            PaletteAction::ReportProblem => self.report_problem(),
             PaletteAction::OpenAsAdministrator => self.open_as_administrator(clipboard),
             PaletteAction::SetDefaultTerminal => {
                 self.context_manager.set_default_terminal(true)

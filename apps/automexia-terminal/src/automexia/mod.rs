@@ -60,6 +60,7 @@ pub mod preferences;
 #[doc(hidden)]
 pub mod presentation;
 pub(crate) mod private_fs;
+pub mod problem_report;
 pub mod profiles;
 #[cfg(target_os = "windows")]
 #[doc(hidden)]

@@ -59,6 +59,7 @@ pub(crate) fn palette_binding_target(
         | OpenThemeGallery
         | OpenProfiles
         | CheckForUpdates
+        | ReportProblem
         | OpenAsAdministrator
         | SetDefaultTerminal
         | RestoreDefaultTerminal
@@ -116,6 +117,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         RestorePreviousSession => Action::RestorePreviousSession,
         OpenProfiles => Action::OpenProfiles,
         CheckForUpdates => Action::CheckForUpdates,
+        ReportProblem => Action::ReportProblem,
         OpenAsAdministrator => Action::OpenAsAdministrator,
         SetDefaultTerminal => Action::SetDefaultTerminal,
         RestoreDefaultTerminal => Action::RestoreDefaultTerminal,

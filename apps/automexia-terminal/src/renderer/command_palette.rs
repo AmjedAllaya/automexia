@@ -645,6 +645,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::Update,
             accent: UiAccent::Success,
         },
+        ReportProblem => RowPresentation {
+            icon: CommandIcon::Help,
+            accent: UiAccent::Blue,
+        },
         OpenThemeGallery => RowPresentation {
             icon: CommandIcon::ThemeGallery,
             accent: UiAccent::Purple,
@@ -967,6 +971,11 @@ const COMMANDS: &[Command] = &[
         title: "Update Automexia",
         shortcut: "Enter",
         action: PaletteAction::CheckForUpdates,
+    },
+    Command {
+        title: "Report a Problem",
+        shortcut: "Enter",
+        action: PaletteAction::ReportProblem,
     },
     Command {
         title: "Edit Configuration File",
@@ -5555,6 +5564,7 @@ mod tests {
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
                         | PaletteAction::CheckForUpdates
+                        | PaletteAction::ReportProblem
                         | PaletteAction::OpenAsAdministrator
                         | PaletteAction::SetDefaultTerminal
                         | PaletteAction::RestoreDefaultTerminal
