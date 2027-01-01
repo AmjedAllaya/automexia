@@ -184,7 +184,8 @@ cargo dev
 ## Get involved
 
 - **Report a bug or suggest a feature** with a short
-  [issue form](https://github.com/AmjedAllaya/automexia/issues/new/choose).
+  [issue form](https://github.com/AmjedAllaya/automexia/issues/new/choose),
+  or choose **Report a Problem** in the command palette.
 - **Make your first contribution:** start with
   [Contributing](CONTRIBUTING.md#your-first-contribution). Documentation fixes and
   platform testing are very welcome.

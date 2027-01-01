@@ -116,6 +116,7 @@ impl Category {
             | ReviewApproval
             | OpenActions
             | CheckForUpdates
+            | ReportProblem
             | SetDefaultTerminal
             | RestoreDefaultTerminal => Self::Tools,
         }

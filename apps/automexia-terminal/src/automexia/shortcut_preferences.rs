@@ -42,6 +42,8 @@ pub enum PaletteAction {
     OpenProfiles,
     /// Look for a newer release now, and offer it.
     CheckForUpdates,
+    /// Ask before opening the project's bug form in the browser.
+    ReportProblem,
     OpenAsAdministrator,
     SetDefaultTerminal,
     RestoreDefaultTerminal,
