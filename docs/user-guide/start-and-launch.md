@@ -281,7 +281,8 @@ Automexia.
 - Automexia shows the file's name and asks before it runs it, and says when the
   file was downloaded.
 - Apps that open Terminal by name still open Terminal.
-- If you remove Automexia, macOS goes back to Terminal on its own.
+- If you remove Automexia, macOS goes back to Terminal on its own. To get
+  another terminal back instead, restore before you remove it.
 
 Automexia keeps your answer and your earlier choice in the `default-terminal`
 folder of its configuration folder ([ADR 0134](../adr/0134-offer-default-terminal.md)).

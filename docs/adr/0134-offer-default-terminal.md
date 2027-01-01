@@ -37,9 +37,12 @@ Linux and BSD desktops each keep their own.
    the desktop that is running. It writes only the person's files. The desktop
    settings name a script, `automexia/default-terminal` in the data folder, that
    starts the installed Automexia, or else the earlier terminal, so that removing
-   the package breaks nothing. A failed change is undone. It is not offered to
-   root, inside a Flatpak, for a copy that is not installed, or on a desktop
-   without such a setting.
+   the package breaks nothing. Plasma opens a named service instead of the
+   command, so its service key is cleared while Automexia is chosen. An older
+   `xdg-terminal-exec`, as in Ubuntu 24.04, looks for listed entries in
+   `xdg-terminals` in the data folder, so the script is offered there too. A
+   failed change is undone. It is not offered to root, inside a Flatpak, for a
+   copy that is not installed, or on a desktop without such a setting.
 6. **macOS: the handler of programs and command scripts.** Automexia sets itself
    for `public.unix-executable` and `com.apple.terminal.shell-script`, which are
    what macOS opens a terminal for. The app declares both with the alternate
@@ -70,10 +73,11 @@ Linux and BSD desktops each keep their own.
 ## Consequences
 
 Window managers without `xdg-terminal-exec` keep their terminal in their own
-configuration, and Automexia does not offer to change it. The uninstaller
-restores the earlier choice first; removing the package any other way leaves the
-launcher, which falls back to the earlier terminal. macOS drops a removed app's
-choice itself. Apps that open Terminal by name still open Terminal.
+configuration, and Automexia does not offer to change it. On Linux the
+uninstaller restores the earlier choice first; removing the package any other
+way leaves the launcher, which falls back to the earlier terminal. macOS drops a
+removed app's choice itself and goes back to Terminal, so its uninstaller does
+not ask to change it. Apps that open Terminal by name still open Terminal.
 
 Unit tests cover each system's switch against fake settings tools and Launch
 Services, and the launcher under a real `sh`. The paths through real desktops and
