@@ -1,11 +1,25 @@
 #!/bin/bash
-# Installs a test bundle, answers the question, switches and restores the
-# default terminal, and opens a command script, on a disposable runner.
+# The whole macOS path with the real app, on a disposable runner: the question,
+# macOS's own confirmation, opened files, restoring, and removing the app.
 set -uo pipefail
 out="$RUNNER_TEMP/handoff"
 mkdir -p "$out"
 failed=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; failed=1; fi; }
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+shot() {
+    limit 30 screencapture -x "$out/$1.png" || { echo "no picture $1"; return; }
+    sips -Z 900 "$out/$1.png" --out /tmp/small.png >/dev/null
+    base64 -i /tmp/small.png | fold -w 2000 | sed "s/^/SHOT $1.png /"
+}
+clang -fobjc-arc -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers \
+    scratch-e2e/probe.m -o /tmp/probe || exit 1
+clang -fobjc-arc -framework Cocoa -framework CoreGraphics scratch-e2e/click.m -o /tmp/click || exit 1
+clang -framework Cocoa -framework CoreGraphics scratch-e2e/key.m -o /tmp/key || exit 1
+answer() { limit 90 /tmp/click "$1" | grep clicked; sleep 5; }
+handlers() { limit 30 /tmp/probe show "$1" | sed 's/ shell=.*//'; }
+press() { for code in "$@"; do /tmp/key "$code"; sleep 1; done; }
+right=124; enter=36; escape=53
 
 app="/Applications/Automexia Terminal.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -15,68 +29,88 @@ python3 tools/ci/release_identity.py plist 0.0.7-alpha \
 codesign --force --deep --sign - "$app"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$lsregister" -f "$app"
-sw_vers
-
-cat >/tmp/handlers.swift <<'SWIFT'
-import CoreServices
-for type in ["public.unix-executable", "com.apple.terminal.shell-script"] {
-    let handler = LSCopyDefaultRoleHandlerForContentType(type as CFString, .all)?
-        .takeRetainedValue() as String?
-    print("\(type) \(handler ?? "none")")
-}
-SWIFT
-handlers() { swift /tmp/handlers.swift; }
 bin="$app/Contents/MacOS/automexia"
 config="$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
 mkdir -p "$config"
 : >"$config/config.toml"
-answer="$config/default-terminal/question.json"
+quit() { pkill -f "Automexia Terminal.app/Contents/MacOS/automexia"; sleep 3; }
+status() { limit 30 "$bin" default-terminal status; }
 
-handlers | tee "$out/before.txt"
-"$bin" default-terminal status | tee "$out/status-before.txt"
-check "not chosen at first" 'grep -q "is not your default" "$out/status-before.txt"'
+handlers before
+echo "status: $(status)"
+check "not chosen at first" 'status | grep -q "is not your default"'
 
-echo "--- the question"
+echo "=== the question, answered with Set as default"
 open -a "$app"
 sleep 30
-screencapture -x "$out/1-question.png"
-check "the question was noted" 'test -f "$answer"'
-cat "$answer" 2>/dev/null; echo
-pkill -f "Automexia Terminal.app/Contents/MacOS/automexia"
-sleep 3
+shot 1-question
+press $right $enter
+sleep 8
+shot 2-pressed-set
+answer use
+shot 3-confirmed
+handlers confirmed
+check "macOS uses Automexia for both" '[ "$(handlers now | grep -c io.github.AmjedAllaya.AutomexiaTerminal)" = 2 ]'
+check "status says chosen" 'status | grep -q "is your default"'
+quit
 
-echo "--- switch and restore"
-"$bin" default-terminal enable | tee "$out/enable.txt"
-check "enable succeeded" 'grep -q "now your default" "$out/enable.txt"'
-handlers | tee "$out/chosen.txt"
-check "both types are Automexia" '[ "$(grep -ci AutomexiaTerminal "$out/chosen.txt")" = 2 ]'
-"$bin" default-terminal status | tee "$out/status-chosen.txt"
-check "status says chosen" 'grep -q "is your default" "$out/status-chosen.txt"'
-"$bin" default-terminal disable | tee "$out/disable.txt"
-handlers | tee "$out/after.txt"
-check "the earlier handlers are back" '[ "$(grep -ci AutomexiaTerminal "$out/after.txt")" = 0 ]'
-
-echo "--- an opened file asks before it runs"
-"$bin" default-terminal enable
-rm -f /tmp/ran-by-command
-printf '#!/bin/sh\ntouch /tmp/ran-by-command\n' >/tmp/hello.command
-chmod +x /tmp/hello.command
-xattr -w com.apple.quarantine "0081;00000000;Safari;" /tmp/hello.command
+echo "=== a command script is opened"
+rm -f /tmp/ran-by-command /tmp/ran-by-program
+printf '#!/bin/sh\ntouch /tmp/ran-by-command\necho it ran\n' >/tmp/hello.command
+printf '#!/bin/sh\ntouch /tmp/ran-by-program\n' >/tmp/program
+chmod +x /tmp/hello.command /tmp/program
 open /tmp/hello.command
-sleep 30
-screencapture -x "$out/2-run-question.png"
-pgrep -fl "Automexia Terminal.app" || echo "the app is not running"
-check "macOS opened it with Automexia" 'pgrep -f "Automexia Terminal.app/Contents/MacOS/automexia" >/dev/null'
-check "not run without an answer" 'test ! -e /tmp/ran-by-command'
-pkill -f "Automexia Terminal.app/Contents/MacOS/automexia"
-"$bin" default-terminal disable
-handlers
+sleep 15
+shot 4-run-question
+check "not run before an answer" 'test ! -e /tmp/ran-by-command'
+press $enter
+sleep 3
+check "Enter on Cancel runs nothing" 'test ! -e /tmp/ran-by-command'
+open /tmp/hello.command
+sleep 8
+press $right $enter
+sleep 8
+shot 5-after-run
+check "Run runs it" 'test -e /tmp/ran-by-command'
+echo "=== a program is opened, and Escape says no"
+open /tmp/program
+sleep 8
+shot 6-program-question
+press $escape
+sleep 3
+check "Escape runs nothing" 'test ! -e /tmp/ran-by-program'
+quit
+
+echo "=== restore"
+echo "said: $(limit 60 "$bin" default-terminal disable)"
+sleep 8
+shot 7-restore-asked
+answer use
+handlers restored
+check "Terminal is back" '[ "$(handlers now | grep -c com.apple.Terminal)" = 2 ]'
+echo "said: $(limit 60 "$bin" default-terminal disable)"
+
+echo "=== choose again, then keep Terminal in macOS's window"
+echo "said: $(limit 60 "$bin" default-terminal enable)"
+sleep 5
+answer keep
+handlers kept
+check "keeping Terminal changes nothing" 'status | grep -q "is not your default"'
+
+echo "=== choose, then remove the app"
+echo "said: $(limit 60 "$bin" default-terminal enable)"
+sleep 5
+answer use
+handlers chosen
+rm -rf "$app"
+sleep 10
+handlers removed
+rm -f /tmp/ran-by-command
+limit 40 open /tmp/hello.command; echo "open ended with $?"
+sleep 12
+shot 8-after-removal
+check "a script still runs in Terminal once Automexia is gone" 'test -e /tmp/ran-by-command'
 
 log="$config/logs/automexia.log"
 [ -f "$log" ] && cp "$log" "$out/automexia.log"
-# Small copies go into this log, where the results are read from.
-for shot in "$out"/*.png; do
-    sips -Z 1100 "$shot" --out /tmp/small.png >/dev/null
-    base64 -i /tmp/small.png | fold -w 2000 | sed "s/^/SHOT $(basename "$shot") /"
-done
 exit $failed
