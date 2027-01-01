@@ -616,6 +616,29 @@ fn paste_is_one_ordered_write_between_keyboard_messages() {
 }
 
 #[test]
+fn a_terminal_reply_is_written_in_order_without_counting_as_input() {
+    let mut machine = machine();
+    machine.pty.writable_bytes = 128;
+    let sender = machine.channel();
+    let revision = machine.terminal.lock().workflow_input_revision();
+    sender
+        .send(Msg::Reply(Cow::Borrowed(b"\x1b[1;1R")))
+        .unwrap();
+    sender.send(Msg::Input(Cow::Borrowed(b"typed"))).unwrap();
+    let mut state = State::default();
+
+    assert!(machine.drain_recv_channel(&mut state));
+    machine.pty_write(&mut state).unwrap();
+    assert_eq!(machine.pty.output, b"\x1b[1;1R");
+    assert_eq!(machine.terminal.lock().workflow_input_revision(), revision);
+
+    assert!(machine.drain_recv_channel(&mut state));
+    machine.pty_write(&mut state).unwrap();
+    assert_eq!(machine.pty.output, b"\x1b[1;1Rtyped");
+    assert_ne!(machine.terminal.lock().workflow_input_revision(), revision);
+}
+
+#[test]
 fn paste_encoder_preserves_current_newline_and_control_contract() {
     let text = "界e\u{301}\r\nb\n\x1b[201~\x03";
     let raw = encode_paste(
