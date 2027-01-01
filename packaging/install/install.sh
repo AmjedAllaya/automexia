@@ -460,7 +460,9 @@ remove_portable() {
     return $removed
 }
 
-# Give the computer back its earlier default terminal before the program goes.
+# Give a Linux desktop back its earlier default terminal before the program
+# goes. macOS drops a removed app's choice on its own, and asking it to change
+# would only open a question about an app that is on its way out.
 restore_default_terminal() {
     [ -x "$1" ] || return 0
     [ "$(id -u)" != 0 ] || return 0
@@ -505,7 +507,6 @@ uninstall_macos() {
         *) die "the install record is damaged: $record" ;;
     esac
     if [ -d "$application" ] && [ "$(bundle_identifier "$application")" = "$BUNDLE_ID" ]; then
-        restore_default_terminal "$application/Contents/MacOS/automexia"
         rm -rf "$application"
         say "Removed $application"
     fi

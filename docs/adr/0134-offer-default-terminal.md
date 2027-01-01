@@ -73,10 +73,11 @@ Linux and BSD desktops each keep their own.
 ## Consequences
 
 Window managers without `xdg-terminal-exec` keep their terminal in their own
-configuration, and Automexia does not offer to change it. The uninstaller
-restores the earlier choice first; removing the package any other way leaves the
-launcher, which falls back to the earlier terminal. macOS drops a removed app's
-choice itself. Apps that open Terminal by name still open Terminal.
+configuration, and Automexia does not offer to change it. On Linux the
+uninstaller restores the earlier choice first; removing the package any other
+way leaves the launcher, which falls back to the earlier terminal. macOS drops a
+removed app's choice itself and goes back to Terminal, so its uninstaller does
+not ask to change it. Apps that open Terminal by name still open Terminal.
 
 Unit tests cover each system's switch against fake settings tools and Launch
 Services, and the launcher under a real `sh`. The paths through real desktops and
