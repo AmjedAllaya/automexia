@@ -12,22 +12,20 @@ use rio_backend::performer::handler::Processor;
 /// wait status on Unix and the exit code on Windows.
 fn failure(status: i32) -> Option<String> {
     #[cfg(unix)]
-    let (code, signal) = {
+    let status = {
         use std::os::unix::process::ExitStatusExt;
         let status = std::process::ExitStatus::from_raw(status);
-        (status.code(), status.signal())
+        let Some(code) = status.code() else {
+            let signal = status.signal().unwrap_or_default();
+            return Some(format!("was stopped by signal {signal}"));
+        };
+        code
     };
-    #[cfg(not(unix))]
-    let (code, signal) = (Some(status), None::<i32>);
-    match code {
-        Some(0) => None,
+    match status {
+        0 => None,
         // Windows reports crashes as large values that read best in hexadecimal.
-        Some(code) if code < 0 => Some(format!("ended with exit code 0x{code:08X}")),
-        Some(code) => Some(format!("ended with exit code {code}")),
-        None => Some(format!(
-            "was stopped by signal {}",
-            signal.unwrap_or_default()
-        )),
+        code if code < 0 => Some(format!("ended with exit code 0x{code:08X}")),
+        code => Some(format!("ended with exit code {code}")),
     }
 }
 
