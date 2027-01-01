@@ -16,6 +16,8 @@ import threading
 import time
 import zlib
 
+from precise_clock import monotonic_ns, wall_ns
+
 LINES = 1_000_000
 IMAGE_SIDE = 256
 PIXEL = bytes((64, 128, 192, 255))
@@ -132,15 +134,15 @@ def main(argv=None):
         sys.stdout.buffer.write(b"Automexia fixed benchmark fixture\r\n")
     sys.stdout.buffer.flush()
     time.sleep(3)
-    start_wall = time.time_ns()
-    start = time.monotonic_ns()
+    start_wall = wall_ns()
+    start = monotonic_ns()
     if args.mode in ("output", "kitty", "iterm2", "sixel"):
         chunks = output_chunks() if args.mode == "output" else image_chunks(args.mode)
         for chunk in chunks:
             sys.stdout.buffer.write(chunk)
         sys.stdout.buffer.write(f"\r\nAMX_BENCH_{token}_DONE_{args.mode.upper()}\r\n".encode())
         sys.stdout.buffer.flush()
-        with_context.update(start_wall_ns=start_wall, write_duration_ns=time.monotonic_ns() - start,
+        with_context.update(start_wall_ns=start_wall, write_duration_ns=monotonic_ns() - start,
                             lines=LINES if args.mode == "output" else 0,
                             image_side=IMAGE_SIDE if args.mode != "output" else 0)
         # The terminal must consume, decode and present before the child exits;
@@ -152,8 +154,8 @@ def main(argv=None):
         stream(args.seconds)
     else:
         interactive(args.seconds)
-    with_context.update(wall_start_ns=start_wall, wall_end_ns=time.time_ns(),
-                        duration_ns=time.monotonic_ns() - start)
+    with_context.update(wall_start_ns=start_wall, wall_end_ns=wall_ns(),
+                        duration_ns=monotonic_ns() - start)
     if output is not None:
         json.dump(with_context, output, separators=(",", ":"))
         output.write("\n")
