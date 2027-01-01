@@ -635,8 +635,11 @@ fn setup_logs_by_filter_level(
 fn finish_command(
     result: Result<(), Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+
     if let Err(error) = &result {
-        eprintln!("Error: {error}");
+        // Unlike `eprintln!`, this cannot panic when the error stream is closed.
+        let _ = writeln!(std::io::stderr(), "Error: {error}");
     }
     #[cfg(windows)]
     unsafe {
@@ -644,7 +647,7 @@ fn finish_command(
     }
     if result.is_err() {
         // `exit` skips the flush that returning from `main` does.
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let _ = std::io::stdout().flush();
         std::process::exit(1);
     }
     Ok(())
