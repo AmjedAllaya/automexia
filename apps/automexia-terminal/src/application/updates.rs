@@ -143,7 +143,9 @@ impl UpdateChecks {
 
 /// The window that can take a card now, if there is one: it shows the terminal
 /// and nothing else is asking for an answer.
-fn free_window<'a, 'r>(router: &'r mut Router<'a>) -> Option<&'r mut Route<'a>> {
+pub(super) fn free_window<'a, 'r>(
+    router: &'r mut Router<'a>,
+) -> Option<&'r mut Route<'a>> {
     let id = router.get_focused_route().or_else(|| {
         // Not every window system reports focus at once.
         (router.routes.len() == 1)

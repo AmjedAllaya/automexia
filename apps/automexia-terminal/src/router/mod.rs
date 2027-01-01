@@ -313,7 +313,7 @@ impl Route<'_> {
             .screen
             .renderer
             .confirm_quit
-            .question_key(key_event)
+            .question_key(key_event, self.window.screen.modifiers.state().shift_key())
         {
             self.window.screen.answer_close_question(clipboard);
             self.window.screen.answer_report_question();
