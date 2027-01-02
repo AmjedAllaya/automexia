@@ -234,6 +234,16 @@ impl Screen<'_> {
                 });
             }
         }
+        if let Some(notice) = self.renderer.session_footer.notice(context.route_id) {
+            let mut status = Node::new(Role::Status);
+            status.set_label(sanitize_accessible_text(notice));
+            status.set_live(Live::Polite);
+            elements.push(Element {
+                key: Key { owner, item: 4097 },
+                parent: Some(key),
+                node: status,
+            });
+        }
         if let Some(preedit) = context.ime.preedit() {
             let mut composition = Node::new(Role::TextInput);
             composition.set_label("Input method composition");

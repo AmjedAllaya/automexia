@@ -81,6 +81,7 @@ Five things to try first:
 | Split the pane right or down | `Alt+Shift+J` / `Alt+Shift+D` | `Cmd+D` / `Cmd+Shift+D` |
 | Sort and filter the last table | `Ctrl+Shift+F7` | `Ctrl+Shift+F7` |
 | Open Quick Actions | `Ctrl+Shift+O` | `Cmd+Shift+O` |
+| Save the last command as a Quick Action | `Ctrl+Shift+E` | `Cmd+Shift+E` |
 | Preview themes | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 
 ## What you get

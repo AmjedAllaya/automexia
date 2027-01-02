@@ -6,6 +6,7 @@
 
 use super::ui_theme::{color_u8, UiTheme};
 use crate::context::ContextManager;
+use crate::renderer::responsive::elide_end;
 use crate::renderer::search::SearchRect;
 use rio_backend::config::presentation::FooterAppearance;
 use rio_backend::event::EventListener;
@@ -13,6 +14,7 @@ use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Attributes;
 use rio_backend::sugarloaf::Sugarloaf;
 use rustc_hash::FxHashMap;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionFooterHit {
@@ -117,12 +119,47 @@ fn footer_geometry(
     footer_geometry_with_appearance(panel_rect, frame, scale, FooterAppearance::default())
 }
 
+/// How long a short message stays in the footer.
+const NOTICE_TIME: Duration = Duration::from_secs(4);
+
+/// A short message in one pane's footer about something that just happened
+/// there. It goes away by itself and there is never more than one.
+struct FooterNotice {
+    route_id: usize,
+    text: String,
+    until: Instant,
+}
+
 #[derive(Default)]
 pub struct SessionFooter {
     compatibility: FxHashMap<usize, CompatibilityIndicator>,
+    notice: Option<FooterNotice>,
 }
 
 impl SessionFooter {
+    /// Says `text` in the footer of the pane `route_id` for a few seconds.
+    pub fn show_notice(&mut self, route_id: usize, text: String) {
+        self.notice = Some(FooterNotice {
+            route_id,
+            text,
+            until: Instant::now() + NOTICE_TIME,
+        });
+    }
+
+    /// The message a pane's footer shows now.
+    pub fn notice(&self, route_id: usize) -> Option<&str> {
+        self.notice_at(route_id, Instant::now())
+            .map(|(text, _)| text)
+    }
+
+    /// The message shown at `now`, and how long it still stays.
+    fn notice_at(&self, route_id: usize, now: Instant) -> Option<(&str, Duration)> {
+        let notice = self.notice.as_ref()?;
+        let left = notice.until.checked_duration_since(now)?;
+        (notice.route_id == route_id && !left.is_zero())
+            .then_some((notice.text.as_str(), left))
+    }
+
     pub fn replace_compatibility_indicators(
         &mut self,
         indicators: FxHashMap<usize, CompatibilityIndicator>,
@@ -153,6 +190,8 @@ impl SessionFooter {
             return;
         }
         let clock = footer_clock(grid.footer_appearance, current_clock_reading);
+        let now = Instant::now();
+        let mut notice_left = None;
 
         for (pane_index, key) in ordered.into_iter().enumerate() {
             let Some(item) = grid.contexts().get(&key) else {
@@ -172,6 +211,8 @@ impl SessionFooter {
                 continue;
             };
             let is_active = key == grid.current;
+            let notice = self.notice_at(context.route_id, now);
+            notice_left = notice.map(|(_, left)| left).or(notice_left);
             let state = FooterRenderState {
                 pane_index: pane_index + 1,
                 pane_count,
@@ -185,6 +226,7 @@ impl SessionFooter {
                 clock: &clock.label,
                 is_active,
                 compatibility: self.compatibility.get(&context.route_id),
+                notice: notice.map(|(text, _)| text),
             };
             draw_footer_with_appearance(
                 sugarloaf,
@@ -197,6 +239,11 @@ impl SessionFooter {
         if let Some(delay) = clock.next_update_ms {
             // Share the existing earliest-deadline route scheduler. The clock
             // stays live with optional context disabled, without a polling loop.
+            context_manager.schedule_render_on_route(delay);
+        }
+        if let Some(left) = notice_left {
+            // One more frame, just after the message ends, takes it away.
+            let delay = u64::try_from(left.as_millis()).unwrap_or(0) + 1;
             context_manager.schedule_render_on_route(delay);
         }
     }
@@ -216,6 +263,7 @@ struct FooterRenderState<'a> {
     clock: &'a str,
     is_active: bool,
     compatibility: Option<&'a CompatibilityIndicator>,
+    notice: Option<&'a str>,
 }
 
 fn history_indicator_offset(
@@ -448,6 +496,16 @@ fn draw_footer_with_appearance(
         color: color_u8(theme.muted_text),
         ..DrawOpts::default()
     };
+    if let Some(notice) = state.notice {
+        let opts = DrawOpts {
+            color: color_u8(theme.accent),
+            ..quiet_opts
+        };
+        let room = (left_limit - left_x).max(0.0);
+        let notice = elide_end(sugarloaf, notice, room, &opts);
+        let _ =
+            draw_left_status(sugarloaf, &mut left_x, left_limit, text_y, &notice, opts);
+    }
     if appearance.show_pane.unwrap_or(true) && state.pane_count > 1 {
         let pane = format!("PANE {}/{}", state.pane_index, state.pane_count);
         let _ = draw_left_status(
@@ -966,6 +1024,22 @@ mod tests {
             .collect::<Vec<_>>();
 
         insta::assert_json_snapshot!("session_footer_geometry_matrix", matrix);
+    }
+
+    #[test]
+    fn a_notice_shows_in_its_own_pane_and_ends_by_itself() {
+        let mut footer = SessionFooter::default();
+        assert!(footer.notice(7).is_none());
+        footer.show_notice(7, "Saved “git status”".into());
+        assert_eq!(footer.notice(7), Some("Saved “git status”"));
+        assert!(footer.notice(8).is_none(), "another pane says nothing");
+        let until = footer.notice.as_ref().expect("a notice").until;
+        let just_before = until - Duration::from_millis(1);
+        let (_, left) = footer.notice_at(7, just_before).expect("still shown");
+        assert_eq!(left, Duration::from_millis(1));
+        assert!(footer.notice_at(7, until).is_none());
+        footer.show_notice(8, "Saved “ls”".into());
+        assert!(footer.notice(7).is_none(), "only the newest is kept");
     }
 
     #[test]

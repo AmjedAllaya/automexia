@@ -66,6 +66,8 @@ pub enum PaletteAction {
     ViewTableOutput,
     CopyTableOutput,
     LastCommandActions,
+    /// Name the last finished command and keep it as a Quick Action. Nothing runs.
+    SaveLastCommand,
     ClearScreen,
     CloseCurrentSplitOrTab,
     OpenMarket,

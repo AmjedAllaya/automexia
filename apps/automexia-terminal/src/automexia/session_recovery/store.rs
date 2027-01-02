@@ -29,6 +29,8 @@ pub enum StoreOutcome {
         checkpoint: Checkpoint,
         restore: Snapshot,
         recovered: bool,
+        /// A saved file could not be understood and was renamed.
+        set_aside: bool,
     },
     Prepared {
         snapshot: Snapshot,
@@ -185,6 +187,21 @@ impl Store {
         )
         .map_err(Into::into)
     }
+    /// Renames each saved file that opens but cannot be understood, so one
+    /// damaged file does not end recovery on every later start. Newer versions
+    /// and files that cannot be decrypted are left in place.
+    fn set_aside_unreadable(&self) -> Result<bool, StoreError> {
+        let mut found = false;
+        for name in ["workspace.json", "previous.json", "restore.json"] {
+            if matches!(self.read(name), Err(StoreError::Invalid)) {
+                let kept = self.directory.join(format!("{name}.unreadable"));
+                std::fs::rename(self.directory.join(name), kept)
+                    .map_err(|_| StoreError::Io)?;
+                found = true;
+            }
+        }
+        Ok(found)
+    }
     fn retire_previous(&self) -> Result<(), StoreError> {
         // Tombstones first prevent an interrupted deletion from resurrecting an
         // obsolete candidate. Never enumerate or delete another owner's files.
@@ -294,12 +311,20 @@ impl RecoveryService {
                             if owner.is_none() {
                                 *owner = Some(Store::open(&root)?);
                             }
-                            let (checkpoint, restore, recovered) =
-                                owner.as_ref().ok_or(StoreError::Worker)?.begin()?;
+                            let store = owner.as_ref().ok_or(StoreError::Worker)?;
+                            let mut set_aside = false;
+                            let (checkpoint, restore, recovered) = match store.begin() {
+                                Err(StoreError::Invalid) => {
+                                    set_aside = store.set_aside_unreadable()?;
+                                    store.begin()?
+                                }
+                                loaded => loaded?,
+                            };
                             Ok(StoreOutcome::Loaded {
                                 checkpoint,
                                 restore,
                                 recovered,
+                                set_aside,
                             })
                         }
                         Operation::Save { checkpoint, retire } => {
@@ -490,6 +515,38 @@ mod tests {
         assert!(!directory.join(".session-staged-fixture").exists());
         assert!(directory.join("unrelated.json").exists());
         assert!(directory.join(".session-staged-directory").is_dir());
+    }
+    #[test]
+    fn an_unreadable_checkpoint_is_set_aside_instead_of_ending_recovery() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path()).unwrap();
+        // A newer format keeps its file; only one that cannot be understood moves.
+        store.write("workspace.json", br#"{"version":9}"#).unwrap();
+        assert!(matches!(store.begin(), Err(StoreError::Version)));
+        assert!(!store.set_aside_unreadable().unwrap());
+        store
+            .write("workspace.json", br#"{"version":2,"unknown":true}"#)
+            .unwrap();
+        let path = store.directory.join("workspace.json");
+        let damaged = std::fs::read(&path).unwrap();
+        drop(store);
+        let mut service = RecoveryService::new(root.path().into(), Arc::new(|| {}));
+        assert!(service.load());
+        assert!(matches!(
+            completion(&mut service),
+            Ok(StoreOutcome::Loaded {
+                set_aside: true,
+                ..
+            })
+        ));
+        assert!(service.shutdown(Duration::from_secs(3)));
+        drop(service);
+        let kept = path.with_file_name("workspace.json.unreadable");
+        assert_eq!(std::fs::read(kept).unwrap(), damaged);
+        let store = Store::open(root.path()).unwrap();
+        let snapshot = super::super::tests::fixture();
+        store.save(&snapshot).unwrap();
+        assert_eq!(store.load().unwrap().0.snapshot, snapshot);
     }
     #[test]
     fn successful_recovery_retires_only_consumed_versions_after_latest_save() {
