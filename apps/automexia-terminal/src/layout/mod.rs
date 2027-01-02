@@ -1124,6 +1124,39 @@ mod pane_tab_tests {
     }
 
     #[test]
+    fn a_zoomed_pane_of_a_grid_fills_the_tab() {
+        // Two columns of two panes: 11 above 44, and 22 above 33.
+        let mut grid = two_panel_grid();
+        for (focused, added) in [(22, 33), (11, 44)] {
+            assert!(grid.select_active_route(focused));
+            let node = grid.try_split_down().unwrap();
+            grid.inner.insert(node, ContextGridItem::new(dead(added)));
+            grid.current = node;
+        }
+        let mut alone = ContextGrid::new(
+            dead(55),
+            Margin::default(),
+            [0.0; 4],
+            [0.0; 4],
+            rio_backend::config::layout::Panel::default(),
+        );
+        let whole_tab = pane_size(&mut alone, 55);
+        let panes = [11, 22, 33, 44];
+        let sizes = panes.map(|id| pane_size(&mut grid, id));
+
+        for focused in panes {
+            assert!(grid.select_active_route(focused));
+            assert!(grid.begin_split_zoom());
+            assert_eq!(pane_size(&mut grid, focused), whole_tab, "pane {focused}");
+            for hidden in panes.into_iter().filter(|id| *id != focused) {
+                assert_eq!(pane_size(&mut grid, hidden), (0.0, 0.0), "pane {hidden}");
+            }
+            assert!(grid.restore_zoom_styles());
+            assert_eq!(panes.map(|id| pane_size(&mut grid, id)), sizes);
+        }
+    }
+
+    #[test]
     fn zoom_names_its_pane_and_notices_focus_moving_behind_it() {
         let mut grid = two_panel_grid();
         assert_eq!(grid.zoomed_pane(), None);
@@ -1970,15 +2003,22 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
             };
             stack.extend(children);
         }
+        // Only the focused pane and the splits around it stay. A split whose
+        // panes are all hidden would otherwise keep its share of the tab.
+        let mut shown = vec![self.current];
+        while let Some(parent) = shown.last().and_then(|&node| self.tree.parent(node)) {
+            shown.push(parent);
+        }
+        let hidden = styles
+            .iter()
+            .map(|(node, _)| *node)
+            .filter(|node| !shown.contains(node))
+            .collect::<Vec<_>>();
         self.zoomed = Some(ZoomState {
             focused: self.current,
             styles,
         });
-        let nodes = self.inner.keys().copied().collect::<Vec<_>>();
-        for node in nodes {
-            if node == self.current {
-                continue;
-            }
+        for node in hidden {
             let result = self.tree.style(node).cloned().and_then(|mut style| {
                 style.display = Display::None;
                 self.tree.set_style(node, style)
