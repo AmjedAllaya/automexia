@@ -113,7 +113,8 @@ The command palette also has these, without a default shortcut except where note
 
 - **Toggle Pane Zoom**: one pane fills the tab until you run the command again or
   move to another pane, split or close.
-- **Equalize Panes**: give the panes of the tab equal sizes.
+- **Equalize Panes**: give every pane of a row or a column the same size, also
+  with three or more of them.
 - **Rename Tab**: open the tab's menu, edit the name and press `Enter`. An empty
   name goes back to the automatic title. It needs the tab strip to be visible.
 - **Move Tab Left** / **Move Tab Right**: move the window tab, wrapping at either
