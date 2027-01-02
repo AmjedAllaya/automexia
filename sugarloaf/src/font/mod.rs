@@ -3035,7 +3035,7 @@ mod glyph_registry_install_tests {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod bundled_icon_tests {
     use super::*;
 
@@ -3050,7 +3050,7 @@ mod bundled_icon_tests {
 
     #[test]
     fn every_configured_font_is_backed_by_the_bundled_icons() {
-        for family in [None, Some("Automexia Missing Test Family".to_owned())] {
+        for family in [None, Some("Missing Test Family".to_owned())] {
             let mut library = FontLibraryData::default();
             library.load(SugarloafFonts {
                 family: family.clone(),
