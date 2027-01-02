@@ -315,6 +315,7 @@ impl Application<'_> {
                     checkpoint,
                     restore,
                     recovered,
+                    set_aside,
                 }) => {
                     if !matches!(self.recovery.phase, Phase::Loading) {
                         return;
@@ -356,7 +357,11 @@ impl Application<'_> {
                             route.request_overlay_redraw();
                         }
                     }
-                    if recovered {
+                    if set_aside {
+                        self.recovery_notice(
+                            "The saved session could not be read, so it was set aside.",
+                        );
+                    } else if recovered {
                         self.recovery_notice(
                             "Recovered an earlier workspace checkpoint.",
                         );
