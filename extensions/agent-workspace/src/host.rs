@@ -285,7 +285,7 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
         let mut text =
             board::render(&self.workspace.snapshot(), self.clock.now_ms(), width);
         text.push_str(&match &self.rules_status {
-            RulesStatus::Absent => "Rules: none found, so every unknown request asks you. Create them with `automexia agent rules init`.\n".to_owned(),
+            RulesStatus::Absent => "Rules: none found, so every request asks you. Create them with `automexia agent rules init`.\n".to_owned(),
             RulesStatus::Loaded { rules } => format!("Rules: {rules} loaded.\n"),
             RulesStatus::Invalid(error) => format!("Rules: {} Previous rules stay in force.\n", board::sanitize(error, 160)),
         });

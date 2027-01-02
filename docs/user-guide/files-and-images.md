@@ -49,6 +49,9 @@ This is visual only:
 - selection and search highlights take higher priority;
 - semantic recognition does not execute or alter commands.
 
+A line that says nothing is waiting or pending, such as `0 pending` or
+`No approvals waiting.`, is not marked as a warning.
+
 Completed commands with proven shell boundaries also group their actual output
 inside a restrained tinted band. A gap, end rule, and known success/failure plus
 duration badge separate that result from the next command. This applies to any
