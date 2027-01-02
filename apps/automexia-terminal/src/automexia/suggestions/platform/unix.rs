@@ -181,7 +181,9 @@ mod tests {
 
     #[test]
     fn native_socket_is_private_peer_checked_and_exactly_removed() {
-        let temporary = tempfile::tempdir().unwrap();
+        // A socket path holds about 100 bytes, more than macOS's usual temporary
+        // folder leaves.
+        let temporary = tempfile::tempdir_in("/tmp").unwrap();
         let base = temporary.path().join("suggestions");
         let endpoint = UnixEndpoint::create(&base, 1).unwrap();
         let path = endpoint.path().to_path_buf();

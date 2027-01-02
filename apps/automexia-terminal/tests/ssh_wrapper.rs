@@ -305,7 +305,10 @@ case "$last" in
   exit "${AMX_SSH_FIXTURE_STAGE_EXIT:-0}" ;;
 esac
 printf '%s\0' "$@" > "$AMX_SSH_FIXTURE_RECORD"
-if [ -n "$AMX_SSH_FIXTURE_TERM" ]; then printf '%s' "${TERM-unset}" > "$AMX_SSH_FIXTURE_TERM"; fi
+# Ask for the environment: a shell may give itself TERM=dumb when none was passed.
+if [ -n "$AMX_SSH_FIXTURE_TERM" ]; then
+ if value=$(/usr/bin/printenv TERM); then printf '%s' "$value"; else printf unset; fi > "$AMX_SSH_FIXTURE_TERM"
+fi
 if [ "$AMX_SSH_FIXTURE_WAIT" = 1 ]; then exec /bin/sleep 30; fi
 if [ "$AMX_SSH_FIXTURE_WAIT" = brief ]; then /bin/sleep 1; fi
 exit 37

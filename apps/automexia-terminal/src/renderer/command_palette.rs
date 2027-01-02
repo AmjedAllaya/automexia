@@ -5615,15 +5615,16 @@ mod tests {
     fn automexia_typed_unbind_offers_palette_enter() {
         let registry = automexia_keybindings::compile(&[]).registry.unwrap();
         let mut palette = CommandPalette::new();
-        palette.set_binding_registry(
-            Some(&registry),
-            automexia_keybindings::ProfileId::Automexia,
-            &["ctrl+t".into()],
-        );
         let command = COMMANDS
             .iter()
             .find(|command| command.action == PaletteAction::TabCreate)
             .unwrap();
+        // The new tab keys differ by system, so unbind this system's own.
+        palette.set_binding_registry(
+            Some(&registry),
+            automexia_keybindings::ProfileId::Automexia,
+            &[command.shortcut.to_lowercase()],
+        );
         assert_eq!(palette.command_shortcut(command), "Enter");
     }
 
