@@ -512,7 +512,7 @@ rest. The row is offered only for a command you wrote or imported that inserts o
 copies.
 
 **In a file.** The same thing can be written as a `table_row` section in a
-portable file and imported with `automexia actions import`:
+file that holds one action, and saved with `automexia actions put`:
 
 ```toml
 [actions.table_row]
@@ -554,8 +554,13 @@ direction characters, a `%` in CMD, or more than 4,096 bytes) stops the review
 rather than being changed. A fixed set of limits applies: 32 bound columns, 32
 required columns and 128 bytes per column name.
 
-The example above is also saved as a test fixture,
+The example above is also saved as a complete file,
 `tests/fixtures/command-productivity/cp2-quick-actions/table-row-pod-logs.toml`.
+`automexia actions put FILE` shows what would change and saves nothing. To save
+it, add `--apply --expected-revision N` with the number the preview printed, and
+`--replace` when an action with the same ID already exists. `actions import` does
+not take a file you wrote yourself, only the checksummed files that an export
+writes.
 
 ## Portable files and compatibility
 
