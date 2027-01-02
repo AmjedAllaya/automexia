@@ -98,6 +98,10 @@ own instead, such as Starship or Oh My Posh, turn on **Keep my shell's prompt** 
 set `keep-shell-prompt = true`. It applies to new panes and tabs. Fish always keeps its own
 prompt.
 
+With the setting off, Automexia's prompt also replaces one that a tool in your startup files
+draws, such as Starship. In a Bash login shell, that tool's prompt can still show once, on the
+first line.
+
 Automexia still marks where your prompt, your command and its output begin, so jumping between
 commands and the last-command actions keep working. Two things differ:
 

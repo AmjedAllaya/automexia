@@ -592,6 +592,11 @@ __automexia_capture_status() {
 # bytes as two columns and redraw a long command line over its first row. There,
 # hide the first byte from the count: the terminal receives the same bytes. Only
 # Automexia's own lambda is rewritten, whatever a user or tool added around it.
+#
+# A prompt tool such as Starship rebuilds PS1 before every prompt, after this
+# file set it. Without the keep-shell-prompt setting the prompt is Automexia's,
+# so it is set again when the lambda is gone. What a tool puts around the
+# lambda, such as the name of a virtual environment, stays.
 __automexia_fit_prompt_glyph() {
   # A three-byte UTF-8 character has length one only in a UTF-8 locale.
   local probe=$'\xE2\x82\xAC' color='\[\e[36m' from to swap
@@ -605,8 +610,15 @@ __automexia_fit_prompt_glyph() {
   local LC_ALL=C
   if [[ ${PS1-} == *"$from"* ]]; then
     PS1=${PS1%%"$from"*}$to${PS1#*"$from"}
+    return 0
   fi
+  PS1=$to'\[\e[0m\] \[\e]133;B\a\]'
+  # Bash before 4.4 arms its preexec latch from PS1.
+  [[ -z ${__automexia_preexec_from_ps1:-} ]] || PS1=$__automexia_arm$PS1
 }
+
+# Zero in value, so Readline draws nothing while it arms the latch.
+__automexia_arm='\[\e[0;$((__automexia_prompt_is_active=1,0))m\]'
 
 # Keep the person's prompt and mark where it starts and where input begins.
 # Their hooks may rebuild PS1 on every prompt or set it only once, so earlier
@@ -621,8 +633,8 @@ __automexia_mark_own_prompt() {
   [[ ${PS1-} == *"$finish"* ]] || PS1=${PS1-}$finish
   PS1=$start$__automexia_prompt_generation'\a\]'$PS1
   # Bash before 4.4 arms its preexec latch from PS1, which a hook may rebuild.
-  local arm='\[\e[0;$((__automexia_prompt_is_active=1,0))m\]'
-  [[ -z ${__automexia_preexec_from_ps1:-} || $PS1 == *"$arm"* ]] || PS1=$arm$PS1
+  [[ -z ${__automexia_preexec_from_ps1:-} || $PS1 == *"$__automexia_arm"* ]] ||
+    PS1=$__automexia_arm$PS1
 }
 
 __automexia_pre_prompt() {
@@ -1236,7 +1248,7 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) ))
   # The zero-valued arithmetic preserves the reset SGR and stays in-process.
   # __automexia_pre_prompt must not arm the latch earlier; see its comment.
   __automexia_preexec_from_ps1=1
-  PS1='\[\e[0;$((__automexia_prompt_is_active=1,0))m\]'"$PS1"
+  PS1=$__automexia_arm$PS1
   __automexia_legacy_preexec() {
     local status=$?
     if [[ ${__automexia_prompt_is_active:-0} == 1 &&
