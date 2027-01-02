@@ -68,6 +68,7 @@ exit Some(0)
       "last_used_at_ms": null,
       "name": "app",
       "production": false,
+      "source": "saved",
       "tags": []
     },
     {
@@ -77,6 +78,7 @@ exit Some(0)
       "last_used_at_ms": null,
       "name": "db",
       "production": false,
+      "source": "saved",
       "tags": []
     },
     {
@@ -86,6 +88,7 @@ exit Some(0)
       "last_used_at_ms": null,
       "name": "shop",
       "production": true,
+      "source": "saved",
       "tags": [
         "production"
       ]
@@ -97,6 +100,7 @@ exit Some(0)
       "last_used_at_ms": null,
       "name": "web-01",
       "production": false,
+      "source": "saved",
       "tags": []
     }
   ]

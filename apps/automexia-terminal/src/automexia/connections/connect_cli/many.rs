@@ -5,7 +5,9 @@
 //! ask anything: two questions at one prompt could not be told apart. One thread
 //! writes, line by line, so what servers say never runs together.
 use super::targets::{self, ListError, Pick};
-use super::{typed_destination, ConnectError, Console, Next, Servers};
+use super::{
+    typed_command_line, typed_destination, ConnectError, Console, Next, Servers,
+};
 use crate::automexia::{cli_process::Cancellation, local_tools::ToolSession};
 use crate::cli::ConnectHow;
 use std::{
@@ -103,8 +105,8 @@ pub(super) fn plan(
 
 fn command_line(servers: &Servers, pick: &Pick<'_>) -> Result<String, ConnectError> {
     Ok(match pick {
-        Pick::Saved(server) => servers.prepare(server)?.user_owned_command(),
-        Pick::Typed(typed) => format!("ssh {}", typed_destination(typed)?.join(" ")),
+        Pick::Saved(server) => servers.command_line(server)?,
+        Pick::Typed(typed) => typed_command_line(&typed_destination(typed)?),
     })
 }
 
@@ -114,7 +116,7 @@ fn target(
     command: &[OsString],
 ) -> Result<Target, ConnectError> {
     let destination = match pick {
-        Pick::Saved(server) => servers.prepare(server)?.arguments().to_vec(),
+        Pick::Saved(server) => servers.arguments(server)?,
         Pick::Typed(typed) => typed_destination(typed)?,
     };
     Ok(Target {

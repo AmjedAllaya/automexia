@@ -172,6 +172,21 @@ pub struct Diagnostic {
     pub message: String,
 }
 
+impl Diagnostic {
+    /// Whether an included file was left unread, so its hosts are missing.
+    pub fn is_unread_include(&self) -> bool {
+        [
+            SKIP_DYNAMIC,
+            SKIP_TILDE,
+            SKIP_OUTSIDE,
+            SKIP_SYMLINK,
+            SKIP_NOT_FILE,
+            SKIP_DEVICE_PATH,
+        ]
+        .contains(&self.message.as_str())
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ScanOutcome {
     pub snapshot: InventorySnapshot,

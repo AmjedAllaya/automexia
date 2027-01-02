@@ -103,7 +103,7 @@ fn the_list_follows_use_then_favorites_then_names() {
     assert!(servers[0].production && !servers[1].production);
     assert_eq!(servers[0].tags, ["Production", "eu"]);
     assert_eq!(servers[0].last_used_at_ms, Some(5));
-    assert_eq!(servers[0].index, 0);
+    assert_eq!(servers[0].index, Some(0));
 }
 
 #[test]

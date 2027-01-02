@@ -68,7 +68,9 @@ pub use runtime::{
     MetadataChangeReview, PlatformFamily, ReviewedGrantFile, SetupGuidance,
 };
 #[doc(hidden)]
-pub use saved_servers::{find, saved_servers, NameMatch, SavedServer};
+pub use saved_servers::{
+    add_settings_hosts, find, saved_servers, NameMatch, SavedServer,
+};
 pub use scan_notes::{ScanNote, ScanNotes, MAX_SCAN_NOTE_KINDS};
 pub use typed_server::{TypedServer, TYPED_SERVER_ID};
 pub use workspaces::{

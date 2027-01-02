@@ -6,18 +6,20 @@ use clap::Parser;
 const NOW: u64 = 1_800_000_000_000;
 
 /// One private configuration folder and the commands run in it.
-struct Fixture {
-    root: tempfile::TempDir,
+pub(super) struct Fixture {
+    pub(super) root: tempfile::TempDir,
+    /// A home folder with SSH settings, for the tests that are about them.
+    pub(super) home: Option<tempfile::TempDir>,
 }
 
-struct Answer {
-    next: Result<Next, String>,
-    out: String,
-    notes: String,
+pub(super) struct Answer {
+    pub(super) next: Result<Next, String>,
+    pub(super) out: String,
+    pub(super) notes: String,
 }
 
 impl Answer {
-    fn arguments(&self) -> Vec<String> {
+    pub(super) fn arguments(&self) -> Vec<String> {
         match &self.next {
             Ok(Next::Connect(arguments)) => arguments
                 .iter()
@@ -28,7 +30,7 @@ impl Answer {
     }
 
     /// The last words of the ssh command: what differs between servers.
-    fn destination(&self) -> String {
+    pub(super) fn destination(&self) -> String {
         let arguments = self.arguments();
         let plain = arguments
             .iter()
@@ -38,19 +40,30 @@ impl Answer {
         plain.join(" ")
     }
 
-    fn error(&self) -> &str {
+    pub(super) fn error(&self) -> &str {
         self.next.as_ref().unwrap_err()
     }
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             root: tempfile::tempdir().unwrap(),
+            home: None,
         }
     }
 
-    fn answer(&self, arguments: &[&str], typed: Option<&str>) -> Answer {
+    pub(super) fn with_settings(settings: &str) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join(".ssh")).unwrap();
+        fs::write(home.path().join(".ssh/config"), settings).unwrap();
+        Self {
+            home: Some(home),
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn answer(&self, arguments: &[&str], typed: Option<&str>) -> Answer {
         let parsed = Cli::try_parse_from(
             ["automexia", "connect"]
                 .into_iter()
@@ -64,7 +77,10 @@ impl Fixture {
         let (mut out, mut notes) = (Vec::new(), Vec::new());
         let next = run(
             &command,
-            self.root.path(),
+            Places {
+                root: self.root.path(),
+                home: self.home.as_ref().map(tempfile::TempDir::path),
+            },
             NOW,
             &mut Console {
                 answers: input.as_mut().map(|input| input as &mut dyn BufRead),
@@ -80,11 +96,11 @@ impl Fixture {
         }
     }
 
-    fn run(&self, arguments: &[&str]) -> Answer {
+    pub(super) fn run(&self, arguments: &[&str]) -> Answer {
         self.answer(arguments, None)
     }
 
-    fn add(&self, arguments: &[&str]) -> String {
+    pub(super) fn add(&self, arguments: &[&str]) -> String {
         let mut all = vec!["add"];
         all.extend(arguments);
         let answer = self.run(&all);
@@ -145,7 +161,16 @@ fn the_first_server_needs_no_setup_and_looking_creates_nothing() {
             out: &mut out,
             notes: &mut notes,
         };
-        run(&command, &root, NOW, &mut console).unwrap()
+        run(
+            &command,
+            Places {
+                root: &root,
+                home: None,
+            },
+            NOW,
+            &mut console,
+        )
+        .unwrap()
     };
     for arguments in [&[][..], &["list"], &["web"], &["web", "--print"]] {
         run_at(arguments);

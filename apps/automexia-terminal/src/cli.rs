@@ -192,7 +192,7 @@ pub enum CliCommand {
 #[derive(Args)]
 #[command(
     args_conflicts_with_subcommands = true,
-    after_help = "Examples:\n  automexia connect web-01                          # open a saved server\n  automexia connect web                             # the start of a name is enough\n  automexia connect                                 # choose from a list\n  automexia connect deploy@web.example.com:2222     # open without saving\n  automexia connect web-01 uptime                   # run one command there\n  automexia connect web-01,web-02 uptime            # or on several servers at once\n  automexia connect tag:web df -h                   # or on every server with a tag\n  automexia connect add web-01 deploy@web.example.com\n  automexia connect add ssh -p 2222 deploy@web.example.com\n\nA name that is not saved is given to ssh as typed, so the hosts in your OpenSSH configuration open with everything set for them. Saved servers are the ones in the Connection Hub."
+    after_help = "Examples:\n  automexia connect web-01                          # open a saved server\n  automexia connect web                             # the start of a name is enough\n  automexia connect                                 # choose from a list\n  automexia connect deploy@web.example.com:2222     # open without saving\n  automexia connect web-01 uptime                   # run one command there\n  automexia connect web-01,web-02 uptime            # or on several servers at once\n  automexia connect tag:web df -h                   # or on every server with a tag\n  automexia connect add web-01 deploy@web.example.com\n  automexia connect add ssh -p 2222 deploy@web.example.com\n\nThe hosts in your ~/.ssh/config are in the list too, and open with everything set for them. Any other name is given to ssh as typed. Saved servers are the ones in the Connection Hub."
 )]
 pub struct ConnectCommand {
     #[clap(subcommand)]
@@ -281,7 +281,7 @@ pub enum ConnectAction {
         #[clap(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         server: Vec<String>,
     },
-    /// List the saved servers, the last used first.
+    /// List the servers, the last used first.
     List {
         /// Print stable JSON.
         #[clap(long)]
@@ -292,6 +292,9 @@ pub enum ConnectAction {
         /// Only the servers with this tag; repeat to keep only those that have every one.
         #[clap(long = "tag", value_name = "TAG")]
         tags: Vec<String>,
+        /// Leave out the hosts of your SSH settings.
+        #[clap(long)]
+        saved: bool,
     },
     /// Remove a saved server. Nothing on the server changes.
     Remove {

@@ -93,6 +93,7 @@ listed or summarized here.
 | [0138](adr/0138-one-command-on-many-servers.md) | `amx connect` runs one command on a list or a tag, with one OpenSSH client for each server |
 | [0139](adr/0139-jump-hosts-and-key-files.md) | A saved server holds its jump hosts and the path of a key file, without a change of the file format |
 | [0141](adr/0141-type-into-every-pane.md) | What is typed can go to every pane of a tab at once, always marked on screen |
+| [0142](adr/0142-hosts-of-the-ssh-settings.md) | `amx connect` lists the hosts of `~/.ssh/config` beside the saved servers and opens them by name alone |
 
 ## When an ADR is required
 
