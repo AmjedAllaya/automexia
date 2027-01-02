@@ -1002,6 +1002,7 @@ pub struct Screen<'screen> {
     connection_hub: crate::automexia::connections::ConnectionHubController,
     external_tool_runner: crate::context::external_tool_runner::ExternalToolRunner,
     connection_hub_review_request: Option<u64>,
+    side_by_side: Vec<connection_hub::SideBySide>,
     /// A close that waits for the answer to "still running".
     pending_close: Option<close::PendingClose>,
     window_close_agreed: bool,
@@ -1306,6 +1307,7 @@ impl Screen<'_> {
             connection_hub,
             external_tool_runner,
             connection_hub_review_request: None,
+            side_by_side: Vec::new(),
             export_manager: crate::automexia::export::ExportManager::new(),
             hints_config: config
                 .hints

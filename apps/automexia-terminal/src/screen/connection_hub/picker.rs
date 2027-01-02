@@ -55,6 +55,40 @@ fn server_shortcut(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkShortcut {
+    Down,
+    Up,
+    Listed,
+}
+
+/// Shift with an arrow marks the highlighted server and moves on, as file
+/// managers in a terminal do. Ctrl/Cmd+A marks every listed one.
+fn mark_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+) -> Option<MarkShortcut> {
+    if modifiers == ModifiersState::SHIFT {
+        return match logical_key {
+            Key::Named(NamedKey::ArrowDown) => Some(MarkShortcut::Down),
+            Key::Named(NamedKey::ArrowUp) => Some(MarkShortcut::Up),
+            _ => None,
+        };
+    }
+    (matches!(modifiers, ModifiersState::CONTROL | ModifiersState::SUPER)
+        && mnemonic_letter(logical_key, physical_key) == Some('a'))
+    .then_some(MarkShortcut::Listed)
+}
+
+/// A click with Ctrl, Cmd or Shift marks the server as well.
+pub(super) fn marks_by_click(modifiers: ModifiersState) -> bool {
+    matches!(
+        modifiers,
+        ModifiersState::CONTROL | ModifiersState::SUPER | ModifiersState::SHIFT
+    )
+}
+
 pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -104,6 +138,9 @@ impl Screen<'_> {
             }
             return true;
         }
+        if self.dispatch_mark_key(key_event, modifiers) {
+            return true;
+        }
         if self.connection_hub.is_ssh_picker()
             && self.connection_hub.row_actions_available()
         {
@@ -138,6 +175,50 @@ impl Screen<'_> {
             }
         }
         false
+    }
+
+    /// The keys that mark servers, and Enter while some are marked.
+    fn dispatch_mark_key(
+        &mut self,
+        key_event: &KeyEvent,
+        modifiers: ModifiersState,
+    ) -> bool {
+        let opens = self.connection_hub.can_open_marked()
+            && picker_row_action(
+                &key_event.logical_key,
+                modifiers,
+                &self.connection_hub.focus(),
+            ) == Some(PickerRowAction::Use);
+        if opens {
+            // The picker closes, and a key still held must not repeat into the
+            // terminals, where Enter would run the lines.
+            self.retain_overlay_key(key_event);
+            if !key_event.repeat {
+                self.open_marked_servers();
+            }
+            return true;
+        }
+        if !self.connection_hub.can_mark() {
+            return false;
+        }
+        let Some(shortcut) =
+            mark_shortcut(&key_event.logical_key, key_event.physical_key, modifiers)
+        else {
+            return false;
+        };
+        let step = match shortcut {
+            MarkShortcut::Down => Some(HubKey::Down),
+            MarkShortcut::Up => Some(HubKey::Up),
+            MarkShortcut::Listed => None,
+        };
+        if let Some(step) = step {
+            self.connection_hub.mark_and_move(step);
+        } else if !key_event.repeat {
+            self.connection_hub.toggle_listed_marks();
+        }
+        self.sync_connection_hub();
+        self.mark_dirty();
+        true
     }
 }
 
@@ -183,6 +264,58 @@ mod tests {
             action(NamedKey::Enter, ModifiersState::empty(), &HubFocus::Close),
             None
         );
+    }
+
+    #[test]
+    fn servers_are_marked_by_shift_and_an_arrow_and_never_by_typing() {
+        let shortcut = |key: &Key, physical, modifiers| {
+            mark_shortcut(key, code(physical), modifiers)
+        };
+        let down = Key::Named(NamedKey::ArrowDown);
+        let up = Key::Named(NamedKey::ArrowUp);
+        let shift = ModifiersState::SHIFT;
+        assert_eq!(
+            shortcut(&down, KeyCode::ArrowDown, shift),
+            Some(MarkShortcut::Down)
+        );
+        assert_eq!(
+            shortcut(&up, KeyCode::ArrowUp, shift),
+            Some(MarkShortcut::Up)
+        );
+        for modifiers in [
+            ModifiersState::empty(),
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            shift | ModifiersState::CONTROL,
+        ] {
+            assert_eq!(shortcut(&down, KeyCode::ArrowDown, modifiers), None);
+        }
+        for letter in ["a", "ф"] {
+            for modifiers in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+                assert_eq!(
+                    shortcut(&character(letter), KeyCode::KeyA, modifiers),
+                    Some(MarkShortcut::Listed),
+                    "{letter}"
+                );
+            }
+            for modifiers in [
+                ModifiersState::empty(),
+                shift,
+                shift | ModifiersState::CONTROL,
+                ModifiersState::CONTROL | ModifiersState::ALT,
+            ] {
+                assert_eq!(
+                    shortcut(&character(letter), KeyCode::KeyA, modifiers),
+                    None,
+                    "{letter} with {modifiers:?}"
+                );
+            }
+        }
+        assert!(!marks_by_click(ModifiersState::empty()));
+        assert!(!marks_by_click(ModifiersState::ALT));
+        for modifiers in [shift, ModifiersState::CONTROL, ModifiersState::SUPER] {
+            assert!(marks_by_click(modifiers));
+        }
     }
 
     #[test]

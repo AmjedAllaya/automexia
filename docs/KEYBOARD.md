@@ -546,6 +546,8 @@ custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
 its existing shell behavior. Enter puts a command at the prompt and never runs it;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).
+Inside the picker, `Shift+Up` / `Shift+Down` and `Ctrl/Cmd+A` mark servers, and Enter
+then [opens them side by side](user-guide/connection-hub-and-ssh.md#open-several-servers-side-by-side).
 
 ## Save the last command
 
