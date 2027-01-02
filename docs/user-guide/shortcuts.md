@@ -111,8 +111,8 @@ terminal applications and never write to or execute in the PTY.
 
 The command palette also has these, without a default shortcut except where noted:
 
-- **Toggle Pane Zoom**: one pane fills the tab until you run the command again or
-  move to another pane, split or close.
+- **Toggle Pane Zoom**: one pane fills the whole tab, also in a grid of splits,
+  until you run the command again or move to another pane, split or close.
 - **Equalize Panes**: give every pane of a row or a column the same size, also
   with three or more of them.
 - **Rename Tab**: open the tab's menu, edit the name and press `Enter`. An empty
