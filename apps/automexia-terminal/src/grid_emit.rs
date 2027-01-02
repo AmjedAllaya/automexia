@@ -3517,21 +3517,7 @@ fn rasterize_glyph_native(
     synthetic_bold: bool,
     synthetic_italic: bool,
 ) -> Option<RawGlyph> {
-    use rio_backend::sugarloaf::swash::{
-        scale::{
-            image::{Content, Image as GlyphImage},
-            Render, Source,
-        },
-        zeno::{Angle, Format, Transform},
-        FontRef, Setting,
-    };
-
     let font_entry = rasterizer.font_data_cache.get(&font_id)?.clone();
-    let font_ref = FontRef {
-        data: font_entry.0.as_ref(),
-        offset: font_entry.1,
-        key: font_entry.2,
-    };
 
     // Shaping runs before rasterization, so `lib_settings` and
     // `wght_cache` are already populated for this font.
@@ -3540,62 +3526,27 @@ fn rasterize_glyph_native(
         .as_ref()
         .map(|s| s.0)
         .unwrap_or(true);
-    const WGHT_TAG: u32 = u32::from_be_bytes(*b"wght");
-    let wght_var = rasterizer
-        .wght_cache
-        .get(&font_id)
-        .copied()
-        .flatten()
-        .map(|v| Setting {
-            tag: WGHT_TAG,
-            value: v,
-        });
-    let mut scaler = rasterizer
-        .scale_ctx
-        .builder(font_ref)
-        .hint(hinting)
-        .size(size_u16 as f32)
-        .variations(wght_var.iter().copied())
-        .build();
-
-    let sources: &[Source] = match rio_backend::sugarloaf::font::select_color_bitmap(
-        font_ref,
+    let wght = rasterizer.wght_cache.get(&font_id).copied().flatten();
+    // One rasterizer for terminal cells and interface text: it resets the
+    // scaler's variation coordinates, so a glyph never inherits the weight of
+    // the one drawn before it.
+    let raw = rio_backend::sugarloaf::text::rasterize_swash_glyph(
+        &mut rasterizer.scale_ctx,
+        &font_entry,
         glyph_id,
         size_u16 as f32,
-    ) {
-        Some(bitmap) => &[Source::ColorOutline(0), bitmap, Source::Outline],
-        None => &[Source::ColorOutline(0), Source::Outline],
-    };
-    let mut image = GlyphImage::new();
-    let embolden_amount = if synthetic_bold {
-        (size_u16 as f32 / 14.0).max(1.0)
-    } else {
-        0.0
-    };
-    let ok = Render::new(sources)
-        .format(Format::Alpha)
-        .embolden(embolden_amount)
-        .transform(if synthetic_italic {
-            Some(Transform::skew(
-                Angle::from_degrees(14.0),
-                Angle::from_degrees(0.0),
-            ))
-        } else {
-            None
-        })
-        .render_into(&mut scaler, glyph_id, &mut image);
-    if !ok {
-        return None;
-    }
-    rio_backend::sugarloaf::font::normalize_color_bitmap(&mut image);
-    let is_color = image.content == Content::Color;
+        synthetic_bold,
+        synthetic_italic,
+        hinting,
+        wght,
+    )?;
     Some(RawGlyph {
-        width: image.placement.width,
-        height: image.placement.height,
-        left: image.placement.left,
-        top: image.placement.top,
-        is_color,
-        bytes: image.data,
+        width: raw.width,
+        height: raw.height,
+        left: raw.left,
+        top: raw.top,
+        is_color: raw.is_color,
+        bytes: raw.bytes,
     })
 }
 

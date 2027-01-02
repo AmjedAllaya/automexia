@@ -1917,18 +1917,21 @@ fn bytemuck_instances(insts: &[TextInstance]) -> &[u8] {
 //  Swash rasterize — non-macOS
 
 #[cfg(not(target_os = "macos"))]
-struct SwashRawGlyph {
-    width: u32,
-    height: u32,
-    left: i32,
-    top: i32,
-    is_color: bool,
-    bytes: Vec<u8>,
+pub struct SwashRawGlyph {
+    pub width: u32,
+    pub height: u32,
+    pub left: i32,
+    pub top: i32,
+    pub is_color: bool,
+    pub bytes: Vec<u8>,
 }
 
+/// Rasterize one glyph with swash. Terminal cells and interface text both draw
+/// through here, so a reused [`swash::scale::ScaleContext`] is handled in one
+/// place.
 #[cfg(not(target_os = "macos"))]
 #[allow(clippy::too_many_arguments)]
-fn rasterize_swash_glyph(
+pub fn rasterize_swash_glyph(
     scale_ctx: &mut swash::scale::ScaleContext,
     font_entry: &(crate::font::SharedData, u32, swash::CacheKey),
     glyph_id: u16,
