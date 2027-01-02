@@ -1412,6 +1412,10 @@ impl EventProcessor {
         // Set the timestamp.
         wt.xconn.set_timestamp(xev.time as xproto::Timestamp);
 
+        if comes_from_a_grab(xev.mode) {
+            return;
+        }
+
         if let Some(ime) = wt.ime.as_ref() {
             ime.borrow_mut()
                 .focus(xev.event)
@@ -1479,7 +1483,7 @@ impl EventProcessor {
         // Set the timestamp.
         wt.xconn.set_timestamp(xev.time as xproto::Timestamp);
 
-        if !self.window_exists(window) {
+        if comes_from_a_grab(xev.mode) || !self.window_exists(window) {
             return;
         }
 
@@ -2120,4 +2124,38 @@ fn is_first_touch(
     }
 
     *first == Some(id)
+}
+
+/// Whether a focus event only says that a keyboard grab began or ended, as one
+/// does around a system-wide hotkey, ours or another program's. The grab takes
+/// the keys for a moment and the focus stays where it was. Focus that really
+/// moves during a grab arrives as `XINotifyWhileGrabbed`.
+fn comes_from_a_grab(mode: i32) -> bool {
+    matches!(
+        mode,
+        xinput2::XINotifyGrab
+            | xinput2::XINotifyUngrab
+            | xinput2::XINotifyPassiveGrab
+            | xinput2::XINotifyPassiveUngrab
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_focus_changes_of_their_own_are_reported() {
+        for mode in [
+            xinput2::XINotifyGrab,
+            xinput2::XINotifyUngrab,
+            xinput2::XINotifyPassiveGrab,
+            xinput2::XINotifyPassiveUngrab,
+        ] {
+            assert!(comes_from_a_grab(mode), "{mode}");
+        }
+        for mode in [xinput2::XINotifyNormal, xinput2::XINotifyWhileGrabbed] {
+            assert!(!comes_from_a_grab(mode), "{mode}");
+        }
+    }
 }
