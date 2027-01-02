@@ -334,6 +334,9 @@ its binding action is `SetTabColor`. Recovery retains its availability and capac
 checks. Some keyboards require Fn to send function keys. To change a shortcut,
 select its command in the palette and press F2; Reset inherits the configured
 binding. Explicit user mappings and strict compatibility profiles keep priority.
+The editor shows the current keys, or **None** for a command without a shortcut.
+The palette still lists such a command with `Enter`, which is how you run it
+there and not a shortcut of its own.
 External applications and custom desktop mappings can intercept keys before
 Automexia receives them; no default can reserve a key globally.
 
