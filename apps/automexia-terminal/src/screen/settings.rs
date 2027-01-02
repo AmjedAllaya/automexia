@@ -578,6 +578,12 @@ impl Screen<'_> {
         // cannot restore presentation values from before the edit.
         self.profile_base_config.presentation = presentation;
         self.renderer.presentation = presentation;
+        self.repaint_all_panes();
+    }
+
+    /// Rebuild every pane's rows. A change that only alters how cells are
+    /// colored produces no terminal damage of its own.
+    pub(super) fn repaint_all_panes(&mut self) {
         for grid in self.context_manager.contexts_mut() {
             for item in grid.contexts_mut().values_mut() {
                 invalidate_presentation_item(item);

@@ -127,6 +127,7 @@ general_preferences! {
         history_limit: usize => scrollback_history_limit, 0, 1000000;
         window_width: i32 => window.width, 320, 16384;
         window_height: i32 => window.height, 200, 16384;
+        minimum_contrast: f64 => minimum_contrast, 1.0, 21.0;
     }
 }
 

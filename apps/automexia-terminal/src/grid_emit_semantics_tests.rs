@@ -2179,3 +2179,104 @@ fn a_click_reads_the_character_color_or_else_the_cell_background() {
         [60, 20, 20]
     );
 }
+
+#[test]
+fn faint_text_is_lifted_to_the_minimum_contrast_against_its_own_cell() {
+    let fonts = crate::visual_quality::fonts();
+    let renderer = fixture_renderer(false);
+    // Faint text on the default background, faint underlined text on a light
+    // one, the empty part of a bar, and text hidden in its background's color.
+    let source = "\x1b[38;2;60;60;60ma\x1b[0m\
+                  \x1b[4;38;2;190;190;190;48;2;200;200;200mb\x1b[0m\
+                  \x1b[38;2;60;60;60m\u{2591}\x1b[0m\
+                  \x1b[38;2;9;9;9;48;2;9;9;9mc";
+    let (rows, styles, extras) = snapshot(&mut terminal(source));
+    let term_colors = TermColors::default();
+    let canvas =
+        normalized_to_u8(renderer.color(NamedColor::Background as usize, &term_colors));
+    let draw = |minimum: f32| {
+        let mut rasterizer = GridGlyphRasterizer::new();
+        let mut grid = GridRenderer::Cpu(CpuGridRenderer::new(80, 12));
+        let mut backgrounds = Vec::new();
+        build_row_bg_classified(
+            &rows[0],
+            80,
+            &styles,
+            &renderer,
+            &term_colors,
+            None,
+            &[],
+            &mut rasterizer,
+            &mut backgrounds,
+            None,
+        );
+        let mut glyphs = Vec::new();
+        build_row_fg_classified(
+            &rows[0],
+            80,
+            0,
+            &styles,
+            &extras,
+            &renderer,
+            &term_colors,
+            &mut rasterizer,
+            &mut grid,
+            16.0,
+            10.0,
+            24.0,
+            None,
+            &[],
+            &fonts,
+            0,
+            None,
+            &mut glyphs,
+            None,
+            None,
+            None,
+        );
+        apply_minimum_contrast(&rows[0], &mut glyphs, &backgrounds, canvas, minimum);
+        glyphs
+            .iter()
+            .map(|glyph| {
+                let column = usize::from(glyph.grid_pos[0]);
+                let background = seen_color(None, backgrounds[column].rgba, canvas);
+                (column, glyph.color, background)
+            })
+            .collect::<Vec<_>>()
+    };
+    let ratio = |ink: [u8; 4], background: [u8; 3]| {
+        let unit = |value: u8| f32::from(value) / 255.0;
+        automexia_ui_model::contrast_ratio(
+            [unit(ink[0]), unit(ink[1]), unit(ink[2]), 1.0],
+            [
+                unit(background[0]),
+                unit(background[1]),
+                unit(background[2]),
+                1.0,
+            ],
+        )
+    };
+
+    let chosen = draw(1.0);
+    for (column, color) in [(0, 60), (1, 190), (2, 60), (3, 9)] {
+        assert!(chosen
+            .iter()
+            .filter(|(at, ..)| *at == column)
+            .all(|(_, ink, _)| *ink == [color, color, color, 255]));
+    }
+    // The letter and its underline.
+    assert!(chosen.iter().filter(|(at, ..)| *at == 1).count() >= 2);
+
+    let readable = draw(4.5);
+    assert_eq!(readable.len(), chosen.len());
+    for ((column, ink, background), (_, original, _)) in readable.iter().zip(&chosen) {
+        if *column >= 2 {
+            assert_eq!(ink, original, "column {column}");
+        } else {
+            assert!(ratio(*original, *background) < 2.0, "column {column}");
+            assert!(ratio(*ink, *background) >= 4.5, "column {column}: {ink:?}");
+            // A gray stays a gray.
+            assert!(ink[0] == ink[1] && ink[1] == ink[2], "{ink:?}");
+        }
+    }
+}

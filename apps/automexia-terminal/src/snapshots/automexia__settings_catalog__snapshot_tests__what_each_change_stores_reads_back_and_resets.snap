@@ -10,6 +10,8 @@ general.selection_foreground <- true
   + general.selection-foreground = true
 general.bright_bold <- true
   + general.bright-bold = true
+general.minimum_contrast <- 1.5
+  + general.minimum-contrast = 1.5
 configuration.effects: shown only
 configuration.fonts: shown only
 configuration.colors: shown only

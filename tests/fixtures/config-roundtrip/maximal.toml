@@ -11,6 +11,7 @@ paste-images = false
 confirm-before-quit = false
 copy-on-select = true
 draw-bold-text-with-light-colors = true
+minimum-contrast = 4.5
 enable-scroll-bar = false
 env-vars = ["AUTOMEXIA_ROUNDTRIP=1"]
 force-theme = "light"

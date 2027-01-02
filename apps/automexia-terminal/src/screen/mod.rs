@@ -1914,7 +1914,11 @@ impl Screen<'_> {
         // discard transient UI state (command palette, search, diagnostics,
         // quit confirmation, scrollbar animation, VI mode, etc.) whenever the
         // filesystem watcher reloaded configuration.
+        let contrast = self.renderer.minimum_contrast;
         self.renderer.update_config(config);
+        if self.renderer.minimum_contrast != contrast {
+            self.repaint_all_panes();
+        }
         self.sync_color_scheme();
         #[cfg(target_os = "macos")]
         {
@@ -7942,21 +7946,41 @@ impl Screen<'_> {
                                 }),
                             probe.as_mut().map(|(probe, _)| probe),
                         );
+                        let canvas = crate::automexia::presentation::normalized_to_u8(
+                            renderer_ref.color(
+                                rio_backend::config::colors::NamedColor::Background as usize,
+                                &p.term_colors,
+                            ),
+                        );
+                        crate::grid_emit::apply_minimum_contrast(
+                            row,
+                            &mut row_scratch.foregrounds,
+                            &row_scratch.backgrounds,
+                            canvas,
+                            renderer_ref.minimum_contrast,
+                        );
                         if let Some((probe, has_text)) = probe {
                             if let Some(background) =
                                 row_scratch.backgrounds.get(probe.column)
                             {
-                                let terminal = renderer_ref.color(
-                                    rio_backend::config::colors::NamedColor::Background
-                                        as usize,
-                                    &p.term_colors,
+                                // Report the color the text is drawn in.
+                                let text = probe.foreground.filter(|_| has_text).map(
+                                    |ink| {
+                                        crate::grid_emit::readable_color(
+                                            row[rio_backend::crosswords::pos::Column(
+                                                probe.column,
+                                            )],
+                                            ink,
+                                            background.rgba,
+                                            canvas,
+                                            renderer_ref.minimum_contrast,
+                                        )
+                                    },
                                 );
                                 picked = Some(crate::grid_emit::seen_color(
-                                    probe.foreground.filter(|_| has_text),
+                                    text,
                                     background.rgba,
-                                    crate::automexia::presentation::normalized_to_u8(
-                                        terminal,
-                                    ),
+                                    canvas,
                                 ));
                             }
                         }

@@ -1095,10 +1095,21 @@ fn semantic_snapshot(
     }
 }
 
+/// WCAG ratios run from 1 (no difference) to 21 (black on white).
+fn bounded_contrast(configured: f64) -> f32 {
+    if configured.is_finite() {
+        configured.clamp(1.0, 21.0) as f32
+    } else {
+        1.0
+    }
+}
+
 pub struct Renderer {
     is_game_mode_enabled: bool,
     pub is_window_focused: bool,
     draw_bold_text_with_light_colors: bool,
+    /// Contrast terminal text is lifted to; 1 changes nothing.
+    pub(crate) minimum_contrast: f32,
     use_drawable_chars: bool,
     pub named_colors: Colors,
     pub colors: List,
@@ -1289,6 +1300,7 @@ impl Renderer {
             last_window_bg: None,
             use_drawable_chars: config.fonts.use_drawable_chars,
             draw_bold_text_with_light_colors: config.draw_bold_text_with_light_colors,
+            minimum_contrast: bounded_contrast(config.minimum_contrast),
             macos_use_unified_titlebar: config.window.macos_use_unified_titlebar,
             config_blinking_interval: config.cursor.blinking_interval.clamp(350, 1200),
             option_as_alt: config.option_as_alt.to_lowercase(),
@@ -1396,6 +1408,7 @@ impl Renderer {
         self.unfocused_split_fill = config.navigation.unfocused_split_fill;
         self.use_drawable_chars = config.fonts.use_drawable_chars;
         self.draw_bold_text_with_light_colors = config.draw_bold_text_with_light_colors;
+        self.minimum_contrast = bounded_contrast(config.minimum_contrast);
         self.macos_use_unified_titlebar = config.window.macos_use_unified_titlebar;
         self.config_blinking_interval = config.cursor.blinking_interval.clamp(350, 1200);
         self.option_as_alt = config.option_as_alt.to_lowercase();
@@ -3321,6 +3334,7 @@ mod prompt_visual_anchor_tests {
         let mut updated = Config::default();
         updated.cursor.blinking_interval = 975;
         updated.draw_bold_text_with_light_colors = true;
+        updated.minimum_contrast = 99.0;
         updated.ignore_selection_fg_color = true;
         updated.effects.custom_mouse_cursor = true;
         renderer.update_config(&updated);
@@ -3333,6 +3347,10 @@ mod prompt_visual_anchor_tests {
 
         assert_eq!(renderer.config_blinking_interval, 975);
         assert!(renderer.draw_bold_text_with_light_colors);
+        // Out-of-range ratios stop at black on white.
+        assert_eq!(renderer.minimum_contrast, 21.0);
+        assert_eq!(super::bounded_contrast(f64::NAN), 1.0);
+        assert_eq!(super::bounded_contrast(0.0), 1.0);
         assert!(renderer.ignore_selection_fg_color);
         assert!(renderer.custom_mouse_cursor);
     }

@@ -6,6 +6,7 @@ appearance.font_size [Appearance, Core, Immediate] continuousnumber { min: 6.0, 
 appearance.theme [Appearance, Core, Immediate] choice(configuration|light|dark) default=configuration (unavailable: Set adaptive Light and Dark themes in configuration.)
 general.selection_foreground [Appearance, Core, Immediate] boolean default=false (available)
 general.bright_bold [Appearance, Core, Immediate] boolean default=false (available)
+general.minimum_contrast [Appearance, Core, Immediate] continuousnumber { min: 1.0, max: 21.0, step: 0.5 } default=1 (available)
 configuration.effects [Appearance, Core, ConfigOnly] text { max_bytes: 2048, allow_empty: false } default=from config.toml (available)
 configuration.fonts [Appearance, Core, ConfigOnly] action default=from config.toml (available)
 configuration.colors [Appearance, Core, ConfigOnly] action default=from config.toml (available)

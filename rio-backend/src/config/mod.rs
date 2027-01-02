@@ -349,6 +349,11 @@ pub struct Config {
     pub renderer: Renderer,
     #[serde(default = "bool::default", rename = "draw-bold-text-with-light-colors")]
     pub draw_bold_text_with_light_colors: bool,
+    /// The lowest WCAG contrast terminal text may have against its own
+    /// background. Fainter text is lightened or darkened until it reaches it.
+    /// 1 leaves every color as the program and theme chose it.
+    #[serde(default = "default_minimum_contrast", rename = "minimum-contrast")]
+    pub minimum_contrast: f64,
     #[serde(default = "Hints::default")]
     pub hints: Hints,
     #[serde(default = "Bell::default")]
@@ -989,6 +994,7 @@ impl Default for Config {
             keep_shell_prompt: false,
             hide_cursor_when_typing: false,
             draw_bold_text_with_light_colors: false,
+            minimum_contrast: default_minimum_contrast(),
             hints: Hints::default(),
             bell: Bell::default(),
             notifications: Notifications::default(),

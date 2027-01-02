@@ -173,6 +173,7 @@ blinking = false
 | `keep-shell-prompt` | bool / `false` | Show your shell's own prompt instead of Automexia's in Bash, Zsh, PowerShell and Command Prompt. Applies to new sessions. See [Keeping your own prompt](user-guide/commands-and-shell.md#keeping-your-own-prompt). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
+| `minimum-contrast` | number / `1.0` | Lowest contrast terminal text may have against its own background, from 1 (off) to 21. Fainter text is lightened or darkened until it reaches it; 4.5 suits reading. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |
 | `scrollback-history-limit` | integer / `10000` | Maximum retained history rows per terminal. |
 
@@ -979,6 +980,13 @@ echo the input. Failed theme reload retains the last working configuration.
 Semantic DevOps identities retain their distinct anchor
 hues and apply contrast correction against the context background; user theme
 colors still own terminal ANSI output, search, and selection precedence.
+
+Some programs and themes paint text too faint to read, such as dark blue on
+black or SGR 2 on a gray. `minimum-contrast = 4.5`, or **Settings > Appearance >
+Minimum text contrast**, lightens or darkens such text and its underlines until
+it reaches that ratio against its own cell, keeping the hue. Backgrounds, emoji,
+box-drawing, block, braille and Powerline characters, and text painted in its
+background's own color stay as they are. It is off (`1`) by default.
 
 ### Light or dark, as programs see it
 

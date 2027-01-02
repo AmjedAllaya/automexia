@@ -6,6 +6,11 @@ pub fn default_bool_true() -> bool {
 }
 
 #[inline]
+pub fn default_minimum_contrast() -> f64 {
+    1.0
+}
+
+#[inline]
 pub fn default_line_height() -> f32 {
     // Keep command blocks and dense output readable without making the shared
     // terminal grid so tall that split panes lose too much working space.

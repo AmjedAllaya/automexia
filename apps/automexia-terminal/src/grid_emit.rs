@@ -1002,6 +1002,96 @@ pub fn cell_fg_selected(
     }
 }
 
+/// Box drawing, block elements, braille, Powerline separators and legacy
+/// computing pieces draw shapes rather than words. Their color is the picture
+/// (the empty part of a bar, a graph), so the contrast floor leaves them alone.
+fn draws_shapes(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2500}'..='\u{259F}'
+            | '\u{2800}'..='\u{28FF}'
+            | '\u{E0B0}'..='\u{E0D7}'
+            | '\u{1CC00}'..='\u{1CEBF}'
+            | '\u{1FB00}'..='\u{1FBEF}'
+    )
+}
+
+/// `ink` moved toward black or white, keeping its hue, until it reaches
+/// `minimum` contrast on `background`. Text painted in the background's own
+/// color is hidden on purpose and stays hidden.
+fn lifted(ink: [u8; 3], background: [u8; 3], minimum: f32) -> [u8; 3] {
+    let unit = |[red, green, blue]: [u8; 3]| {
+        [
+            f32::from(red) / 255.0,
+            f32::from(green) / 255.0,
+            f32::from(blue) / 255.0,
+            1.0,
+        ]
+    };
+    let (anchor, surface) = (unit(ink), unit(background));
+    if ink == background || automexia_ui_model::contrast_ratio(anchor, surface) >= minimum
+    {
+        return ink;
+    }
+    // A little past the floor, so rounding to bytes cannot fall short of it.
+    let [red, green, blue, _] = normalized_to_u8(automexia_ui_model::ensure_contrast(
+        anchor,
+        surface,
+        minimum + 0.05,
+    ));
+    [red, green, blue]
+}
+
+/// The color a glyph or decoration of `square` is drawn in, given its own
+/// `ink`, the cell's `background` and the terminal's default background
+/// `canvas`.
+pub(crate) fn readable_color(
+    square: Square,
+    ink: [u8; 4],
+    background: [u8; 4],
+    canvas: [u8; 4],
+    minimum: f32,
+) -> [u8; 4] {
+    if minimum <= 1.0
+        || ink[3] != u8::MAX
+        || (!square.is_bg_only() && draws_shapes(square.c()))
+    {
+        return ink;
+    }
+    let [red, green, blue] = lifted(
+        [ink[0], ink[1], ink[2]],
+        seen_color(None, background, canvas),
+        minimum,
+    );
+    [red, green, blue, u8::MAX]
+}
+
+/// Lift one row's faint glyphs and decorations to `minimum` contrast against
+/// the background each one sits on. Backgrounds and color glyphs such as emoji
+/// never change.
+pub(crate) fn apply_minimum_contrast(
+    row: &Row<Square>,
+    foregrounds: &mut [CellText],
+    backgrounds: &[CellBg],
+    canvas: [u8; 4],
+    minimum: f32,
+) {
+    if minimum <= 1.0 {
+        return;
+    }
+    for glyph in foregrounds {
+        let column = usize::from(glyph.grid_pos[0]);
+        let Some(square) = row.inner.get(column) else {
+            continue;
+        };
+        if glyph.atlas != CellText::ATLAS_GRAYSCALE {
+            continue;
+        }
+        let background = backgrounds.get(column).map_or([0; 4], |cell| cell.rgba);
+        glyph.color = readable_color(*square, glyph.color, background, canvas, minimum);
+    }
+}
+
 // Decoration sprites (underlines, strikethrough)
 //
 // pre-rasterizes underline/strikethrough sprites into the

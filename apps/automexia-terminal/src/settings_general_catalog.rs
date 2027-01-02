@@ -34,6 +34,7 @@ definitions! {
     hide_cursor_when_typing, "hide-mouse-cursor-when-typing", Input, Immediate, "Hide pointer while typing", "Mouse movement shows the pointer again.";
     selection_foreground, "ignore-selection-foreground-color", Appearance, Immediate, "Preserve selected text colors", "Use the original text colors inside a selection.";
     bright_bold, "draw-bold-text-with-light-colors", Appearance, Immediate, "Bright colors for bold text", "Use the bright ANSI palette for bold terminal text.";
+    minimum_contrast, "minimum-contrast", Appearance, Immediate, "Minimum text contrast", "Lighten or darken faint terminal text until it stands out from its background; 1 is off, 4.5 suits reading.";
     scrollbar, "enable-scroll-bar", Terminal, Immediate, "Show scrollbar", "Show the terminal history scrollbar.";
     audio_bell, "bell.audio", Terminal, Immediate, "Audible bell", "Allow applications to ring the system bell.";
     output_notifications, "notifications.from-output", Terminal, Immediate, "Program notifications", "Let programs show desktop notifications while the window is in the background.";
@@ -93,7 +94,9 @@ fn descriptors_for(
             SettingValue::Number(_) => {
                 let (min, max) = GeneralPreferences::bounds(definition.key)
                     .ok_or(SettingsError::InvalidDescriptor)?;
-                if definition.key.starts_with("scroll_") {
+                if definition.key == "minimum_contrast" {
+                    SettingKind::ContinuousNumber { min, max, step: 0.5 }
+                } else if definition.key.starts_with("scroll_") {
                     SettingKind::ContinuousNumber { min, max, step: 0.1 }
                 } else {
                     SettingKind::Number { min, max, step: 1.0 }
@@ -272,7 +275,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 34);
+        assert_eq!(catalog.entries().len(), 35);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");
