@@ -2080,7 +2080,9 @@ Variable-font weight belongs to one glyph run. The sugarloaf test
 `regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized` pins that a
 regular glyph first drawn after a bold one keeps its regular weight; the
 reviewed settings references were refreshed when that defect was fixed, because
-they had captured regular description text in bold.
+they had captured regular description text in bold. Terminal cells rasterize
+through the same function, and `regular_text_keeps_its_weight_after_bold_text`
+compares their delivered pixels after bold and bold italic text.
 
 The mutation campaign changes actual emitted glyphs, cell backgrounds, cursor
 sprites or grid uniforms. It verifies detection of a one-pixel baseline, missing

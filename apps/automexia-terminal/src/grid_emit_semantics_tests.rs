@@ -15,6 +15,81 @@ mod visual_quality_tests;
 #[path = "grid_structure_tests.rs"]
 mod structure_tests;
 
+/// The delivered pixels of the regular-weight `line` on the second row, after
+/// `first` was emitted on the first row by the same glyph rasterizer.
+fn second_row_pixels(first: &str, line: &str) -> Vec<u32> {
+    let mut terminal = terminal(&format!("{first}\r\n{line}"));
+    let (rows, styles, extras) = snapshot(&mut terminal);
+    let renderer = fixture_renderer(false);
+    let fonts = crate::visual_quality::fonts();
+    let mut grid = GridRenderer::Cpu(CpuGridRenderer::new(80, 2));
+    let mut rasterizer = GridGlyphRasterizer::new();
+    let mut glyphs = Vec::new();
+    for (y, row) in rows.iter().take(2).enumerate() {
+        build_row_fg(
+            row,
+            80,
+            y as u16,
+            &styles,
+            &extras,
+            &renderer,
+            &TermColors::default(),
+            &mut rasterizer,
+            &mut grid,
+            16.0,
+            10.0,
+            24.0,
+            None,
+            &[],
+            &fonts,
+            0,
+            None,
+            &mut glyphs,
+        );
+        if y == 1 {
+            assert!(!glyphs.is_empty(), "the compared row must contain ink");
+            grid.write_row(1, &[CellBg::TRANSPARENT; 80], &glyphs);
+        }
+    }
+    let uniforms = GridUniforms {
+        projection: [0.0; 16],
+        grid_padding: [0.0; 4],
+        cursor_color: [0.0; 4],
+        cursor_bg_color: [0.0; 4],
+        cell_size: [10.0, 24.0],
+        grid_size: [80, 2],
+        cursor_pos: [u32::MAX; 2],
+        _pad_cursor: [0; 2],
+        min_contrast: 0.0,
+        flags: 0,
+        padding_extend: 0,
+        input_colorspace: 0,
+    };
+    let mut pixels = vec![0; 800 * 48];
+    grid.render_text_cpu(&mut pixels, 800, 48, &uniforms);
+    pixels
+}
+
+/// A swash scaler keeps its variation coordinates between glyphs, so a regular
+/// glyph first rasterized after a bold one must not inherit its weight.
+#[test]
+fn regular_text_keeps_its_weight_after_bold_text() {
+    // Different letters first appear in bold; the regular line shares none of
+    // their atlas entries, so each of its glyphs is rasterized after bold ones.
+    let line = "declined payment once: expected 2 to be 1";
+    let alone = second_row_pixels("", line);
+    for bold in ["\x1b[1mAssertionError\x1b[0m", "\x1b[1;3mDuration\x1b[0m"] {
+        assert!(
+            second_row_pixels(bold, line) == alone,
+            "regular text changed weight after {bold:?}"
+        );
+    }
+    assert!(
+        second_row_pixels("", &format!("\x1b[1m{line}\x1b[0m")) != alone,
+        "the fixture is only meaningful when bold draws differently"
+    );
+}
+
 #[test]
 fn concealed_runs_preserve_cells_without_emitting_ink_through_selection_or_hints() {
     let fonts = crate::visual_quality::fonts();
