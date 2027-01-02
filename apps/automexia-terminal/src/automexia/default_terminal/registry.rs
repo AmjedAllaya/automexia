@@ -113,6 +113,22 @@ pub(super) fn state(registry: &impl Registry, program: &str) -> io::Result<State
     })
 }
 
+/// Point Automexia's registration at this program when the one it names is gone,
+/// such as a portable or updated copy in another folder. Windows would otherwise
+/// fall back to its own console without a word.
+pub(super) fn repair(
+    registry: &mut impl Registry,
+    program: &str,
+    missing: impl Fn(&str) -> bool,
+) -> io::Result<()> {
+    if let State::OtherCopy(command) = state(registry, program)? {
+        if missing(command.trim_matches('"')) {
+            registry.write(SERVER_KEY, "", &server_command(program))?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_value(
     registry: &mut impl Registry,
     from: &str,

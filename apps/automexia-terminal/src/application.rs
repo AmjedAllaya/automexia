@@ -438,6 +438,9 @@ impl Application<'_> {
         // over, runs beside the ordinary ones. It leaves their session,
         // updates, global hotkey and warm WSL to them.
         let apart = runs_apart();
+        if !apart {
+            crate::automexia::default_terminal::repair();
+        }
 
         let mut application = Application {
             recovery: recovery::Recovery::new(&config, event_proxy.clone(), apart),
