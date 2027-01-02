@@ -1055,6 +1055,32 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                       "SSH picker created an unexpected pane")
                 check(active(picker_after).get("raw_cursor_line_text") == picker_before.get("raw_cursor_line_text"),
                       "SSH picker leaked native keys into terminal input")
+                # A typed host needs nothing saved. Enter writes its command at the
+                # prompt and stops there: no new prompt, no process, no pane.
+                prompt_id = picker_after.get("latest_prompt_id")
+                key("ctrl+shift+p")
+                wait(lambda s: s.get("palette_enabled"), "SSH picker palette did not reopen")
+                for character in "connect":
+                    key(character)
+                wait(lambda s: 0 < s.get("palette_total_results", 0) <= 2,
+                     "SSH picker palette search did not settle again")
+                key("Return")
+                wait(lambda s: s.get("connection_hub_active") and s.get("connection_hub_ssh_picker"),
+                     "SSH picker did not reopen")
+                for character in "content":
+                    key(character)
+                time.sleep(.3)
+                capture("ssh-picker-typed")
+                key("Return")
+                typed = wait(lambda s: not s.get("connection_hub_active") and
+                             "content" in active(s).get("visible_text", ""),
+                             "typed SSH host did not reach the prompt")
+                check(typed.get("latest_prompt_id") == prompt_id and
+                      len(typed.get("panels", [])) == pane_count,
+                      "typed SSH host was run instead of written")
+                send("write-text:\x15")
+                wait(lambda s: "content" not in active(s).get("visible_text", ""),
+                     "typed SSH command could not be cleared")
                 if MACOS:
                     for _ in range(2):
                         before = wait(lambda s: caption_pointer_ready(s, driver),

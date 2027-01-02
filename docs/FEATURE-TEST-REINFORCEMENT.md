@@ -1454,7 +1454,10 @@ Reinforce immutable snapshots, deterministic filtering/grouping, route and
 generation isolation, size ceilings, stale-result rejection, and truthful
 empty/loading/unavailable states.
 
-The SSH-only picker must keep recent-first order and independent Hub filters.
+The SSH-only picker must keep recent-first order, after the best name while a
+search is typed, and independent Hub filters. An address typed or pasted into its
+search field works in every state of the saved list, never stands for another
+connection's row, and is never stored by itself.
 Test aliased search, disappearing review targets, review keyboard isolation and
 Close activation, private favorite persistence without fabricated recents, and
 the native palette entry without execution on Windows and Unix hosts. The shared picker model tests and
