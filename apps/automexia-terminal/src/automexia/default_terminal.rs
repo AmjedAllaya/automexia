@@ -51,6 +51,9 @@ mod platform {
         system::standing()
     }
 
+    /// Nothing to do here: other systems start the installed Automexia.
+    pub(super) fn repair() {}
+
     pub(super) fn perform(action: Action) -> io::Result<String> {
         super::report(action, system::standing, system::enable, system::disable)
     }
@@ -92,13 +95,10 @@ pub fn standing() -> io::Result<Standing> {
     platform::standing()
 }
 
-/// Keep a choice of Automexia working after its folder moved. This writes
-/// settings, so it belongs on a worker thread.
-#[cfg(windows)]
+/// Keep a choice of Automexia working after its folder moved. Returns at once,
+/// so a start may call it.
 pub fn repair() {
-    if let Err(error) = platform::repair() {
-        tracing::warn!("could not repair the default terminal: {error}");
-    }
+    platform::repair();
 }
 
 /// Carry out one action and say what happened, in words for the person. A

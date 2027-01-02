@@ -107,11 +107,23 @@ pub(super) fn standing() -> io::Result<Standing> {
     })
 }
 
-pub(super) fn repair() -> io::Result<()> {
-    // Only a file that is certainly absent counts, not one that cannot be read.
-    registry::repair(&mut CurrentUser, &program()?, |path| {
-        matches!(std::path::Path::new(path).try_exists(), Ok(false))
-    })
+pub(super) fn repair() {
+    let spawned = std::thread::Builder::new()
+        .name("default-terminal".into())
+        .spawn(|| {
+            // Only a file that is certainly absent counts, not one that cannot be read.
+            let repaired = program().and_then(|program| {
+                registry::repair(&mut CurrentUser, &program, |path| {
+                    matches!(std::path::Path::new(path).try_exists(), Ok(false))
+                })
+            });
+            if let Err(error) = repaired {
+                tracing::warn!("could not repair the default terminal: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!("could not check the default terminal: {error}");
+    }
 }
 
 pub(super) fn perform(action: Action) -> io::Result<String> {

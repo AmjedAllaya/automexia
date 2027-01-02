@@ -438,9 +438,8 @@ impl Application<'_> {
         // over, runs beside the ordinary ones. It leaves their session,
         // updates, global hotkey and warm WSL to them.
         let apart = runs_apart();
-        #[cfg(windows)]
         if !apart {
-            default_terminal::repair_moved_copy();
+            crate::automexia::default_terminal::repair();
         }
 
         let mut application = Application {
