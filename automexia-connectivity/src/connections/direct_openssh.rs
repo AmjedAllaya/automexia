@@ -25,6 +25,7 @@ use super::openssh_tunnels::{
     DirectOpenSshTunnelPlan, DIRECT_OPENSSH_TUNNEL_MANAGED_OPTIONS,
 };
 use super::planner::{digest_is_valid, hash_serializable, resolve_connection_plan};
+use super::typed_route::{push_argument, TypedRoute};
 use super::validation::{
     contains_hostile_format, validate_connection_observation, validate_connection_review,
     validate_profile,
@@ -114,22 +115,14 @@ pub const DIRECT_OPENSSH_ROUTED_OPTIONS: &[&str] = &[
     "-oTunnel=no",
 ];
 
-/// The text a user runs. Arguments are joined as they are, except that the
-/// compatibility option is quoted for every shell a terminal pane can run
-/// (POSIX shells, fish, PowerShell and `cmd`): an unquoted comma list is a
-/// syntax error in PowerShell. The vector itself already starts with that
-/// option, so the text carries exactly one.
+/// The text a user runs, quoted for every shell a terminal pane can run (POSIX
+/// shells, fish, PowerShell and `cmd`). The vector itself already starts with
+/// the compatibility option, so the text carries exactly one.
 fn user_owned_command_text(arguments: &[String]) -> String {
     let mut text = String::from("ssh");
     for argument in arguments {
         text.push(' ');
-        if argument == DIRECT_OPENSSH_COMPATIBILITY_OPTION {
-            text.push('"');
-            text.push_str(argument);
-            text.push('"');
-        } else {
-            text.push_str(argument);
-        }
+        push_argument(&mut text, argument);
     }
     text
 }
@@ -143,6 +136,9 @@ pub struct DirectOpenSshRoute {
     public_port: Option<u16>,
     proxy_jump: Vec<String>,
     config_defined: bool,
+    /// Left out of a review when it is empty, and a review refuses any other.
+    #[serde(skip_serializing_if = "TypedRoute::is_empty")]
+    typed: TypedRoute,
 }
 
 impl fmt::Debug for DirectOpenSshRoute {
@@ -153,7 +149,7 @@ impl fmt::Debug for DirectOpenSshRoute {
             .field("has_public_host", &self.public_host.is_some())
             .field("has_public_user", &self.public_user.is_some())
             .field("public_port", &self.public_port)
-            .field("jump_count", &self.proxy_jump.len())
+            .field("jump_count", &self.jump_count())
             .field("config_defined", &self.config_defined)
             .finish()
     }
@@ -165,7 +161,7 @@ impl DirectOpenSshRoute {
     }
 
     pub fn jump_count(&self) -> usize {
-        self.proxy_jump.len()
+        self.proxy_jump.len() + self.typed.jump_count()
     }
 
     pub const fn is_config_defined(&self) -> bool {
@@ -836,7 +832,7 @@ fn validate_port_text(value: &str) -> Result<(), ConnectionModelError> {
     Ok(())
 }
 
-fn validate_jump_token(value: &str) -> Result<(), ConnectionModelError> {
+pub(super) fn validate_jump_token(value: &str) -> Result<(), ConnectionModelError> {
     if value.is_empty()
         || value.len() > MAX_DIRECT_OPENSSH_DESTINATION_BYTES
         || value.starts_with('-')
@@ -1147,6 +1143,7 @@ fn validate_m4_profile(
                 public_port: *port,
                 proxy_jump: proxy_jump.clone(),
                 config_defined: !proxy_jump.is_empty(),
+                typed: TypedRoute::default(),
             }
         }
         TransportDescriptor::OpenSshExplicit {
@@ -1154,7 +1151,7 @@ fn validate_m4_profile(
             port,
             user,
             proxy_jump,
-        } if profile.source.kind == SourceKind::User && proxy_jump.is_empty() => {
+        } if profile.source.kind == SourceKind::User => {
             validate_host_token(host)?;
             if let Some(user) = user {
                 validate_user_token(user)?;
@@ -1175,6 +1172,7 @@ fn validate_m4_profile(
                 public_port: *port,
                 proxy_jump: Vec::new(),
                 config_defined: false,
+                typed: TypedRoute::read(profile, proxy_jump)?,
             }
         }
         _ => {
@@ -1198,6 +1196,7 @@ fn validate_m5_profile_request(
     let tunnel_plan = compile_direct_openssh_tunnels(profile)?;
     let arguments = route.arguments(&tunnel_plan)?;
     validate_direct_openssh_arguments(&arguments)?;
+    let arguments = route.typed.extend(arguments);
     Ok((route, tunnel_plan, arguments))
 }
 
@@ -1494,6 +1493,13 @@ fn review_direct_openssh_inner(
     now_ms: u64,
 ) -> Result<DirectOpenSshReview, ConnectionModelError> {
     let (route, tunnel_plan, arguments) = validate_m5_profile_request(profile)?;
+    if !route.typed.is_empty() {
+        return Err(error(
+            ConnectionModelErrorCode::InvalidPolicy,
+            "direct_openssh.route",
+            "a typed jump route or key file is only for commands the user runs",
+        ));
+    }
     let executable_identity = validate_m3_plan(profile, plan)?.clone();
     let identity_readiness =
         validate_m3_review_context(profile, observation, &host_trust, now_ms)?;

@@ -7,7 +7,8 @@
 //! server is opened with the arguments the Hub itself prepares, so both always
 //! reach the same machine in the same way.
 use super::direct_openssh::{
-    prepare_literal_direct_openssh_typed, split_literal_destination,
+    prepare_literal_server, split_literal_destination, LiteralPreparationError,
+    LiteralServer,
 };
 use super::forward_spec::format_forwards;
 use super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER;
@@ -15,6 +16,7 @@ use super::saved_servers::{
     find, mark_used, save_edit, saved_servers, suggested_name, NameMatch, SavedServer,
     MAX_SERVER_NAME_BYTES, RESERVED_NAMES,
 };
+use super::server_access::{settle_key_file, through_saved, KeyFolder};
 use super::ssh_line::{names_ssh, parse_words, split_words, SshLine, SshLineError};
 use super::{
     preview_library_edit, ConnectionLibraryDocument, ConnectionLibraryStore, LibraryEdit,
@@ -23,8 +25,8 @@ use super::{
 use crate::automexia::{local_tools::ToolSession, ssh_wrapper};
 use crate::cli::{ConnectAction, ConnectCommand};
 use automexia_connectivity::connections::{
-    prepare_direct_openssh, validate_profile, ConnectionProfileV1,
-    DirectOpenSshPreparation,
+    key_file, prepare_direct_openssh, validate_profile, ConnectionProfileV1,
+    DirectOpenSshPreparation, TransportDescriptor,
 };
 use automexia_devops_ssh::{MetadataDocument, MetadataStore};
 use std::{
@@ -767,8 +769,33 @@ fn free_name(list: &[SavedServer], host: &str) -> Option<String> {
 struct Saved {
     name: String,
     address: String,
+    /// The servers it goes through, first one first.
+    jumps: Vec<String>,
+    key_file: Option<String>,
+    /// A jump host is a saved server with a key file. `ssh` takes one key file,
+    /// for the server itself, so that one is not used.
+    jump_key_unused: bool,
     /// Whether anything was written.
     changed: bool,
+}
+
+impl Saved {
+    fn of(name: &str, profile: &ConnectionProfileV1, changed: bool) -> Self {
+        Self {
+            name: name.to_owned(),
+            address: profile.public_target.clone(),
+            jumps: match &profile.transport {
+                TransportDescriptor::OpenSshAlias { proxy_jump, .. }
+                | TransportDescriptor::OpenSshExplicit { proxy_jump, .. } => {
+                    proxy_jump.clone()
+                }
+                _ => Vec::new(),
+            },
+            key_file: key_file(&profile.identity).map(str::to_owned),
+            jump_key_unused: false,
+            changed,
+        }
+    }
 }
 
 fn save(
@@ -778,22 +805,24 @@ fn save(
     tags: &[String],
     replace: bool,
 ) -> Result<Saved, ConnectError> {
-    let prepared = prepare_literal_direct_openssh_typed(
-        &line.host,
-        line.user.as_deref().unwrap_or_default(),
-        &line.port.map(|port| port.to_string()).unwrap_or_default(),
-    )
-    .map_err(|error| ConnectError::Line(SshLineError::Destination(error)))?;
+    let mut line = line.clone();
+    if let Some(path) = &mut line.key_file {
+        // The shell that ran this command has a folder, and the path starts there.
+        let folder = std::env::current_dir()
+            .map_err(|_| typed(LiteralPreparationError::RelativeKeyFile))?;
+        *path = settle_key_file(path, KeyFolder::Current(&folder)).map_err(typed)?;
+    }
     if let Some(name) = name {
         check_name(name)?;
     }
+    // What can be refused is, before anything is created.
+    prepare_line(&line, &line.jumps)?;
     // The first server may be saved before Automexia has ever been opened.
     fs::create_dir_all(root).map_err(|_| ConnectError::Library(LibraryErrorCode::Io))?;
     let store = open_library(root)?;
     let mut attempt = 0;
     loop {
-        let (saved, edit) =
-            plan_save(root, &store, name, prepared.profile(), line, tags, replace)?;
+        let (saved, edit) = plan_save(root, &store, name, &line, tags, replace)?;
         let Some(edit) = edit else {
             return Ok(saved);
         };
@@ -808,6 +837,24 @@ fn save(
             }
         }
     }
+}
+
+const fn typed(error: LiteralPreparationError) -> ConnectError {
+    ConnectError::Line(SshLineError::Destination(error))
+}
+
+fn prepare_line(
+    line: &SshLine,
+    jumps: &[String],
+) -> Result<DirectOpenSshPreparation, ConnectError> {
+    prepare_literal_server(&LiteralServer {
+        host: &line.host,
+        user: line.user.as_deref().unwrap_or_default(),
+        port: &line.port.map(|port| port.to_string()).unwrap_or_default(),
+        jumps,
+        key_file: line.key_file.as_deref(),
+    })
+    .map_err(typed)
 }
 
 fn is_contention(error: &LibraryError) -> bool {
@@ -832,7 +879,6 @@ fn plan_save(
     root: &Path,
     store: &ConnectionLibraryStore,
     name: Option<&str>,
-    prepared: &ConnectionProfileV1,
     line: &SshLine,
     tags: &[String],
     replace: bool,
@@ -840,16 +886,26 @@ fn plan_save(
     let library = store.load()?.document;
     let list = saved_servers(&library, &load_metadata(root));
     let profile_of = |server: &SavedServer| library.profiles.profiles.get(server.index);
+    let saved_jump = |jump: &str| match find(&list, jump) {
+        NameMatch::Exact(server) => profile_of(server),
+        _ => None,
+    };
+    let jumps = through_saved(line.jumps.clone(), saved_jump).map_err(typed)?;
+    let prepared = prepare_line(line, &jumps)?;
+    let prepared = prepared.profile();
     let same_server = |server: &&SavedServer| {
         profile_of(server).is_some_and(|profile| {
             profile.transport == prepared.transport
                 && format_forwards(&profile.tunnels) == format_forwards(&line.forwards)
+                // A line without a key file says nothing about signing in.
+                && (line.key_file.is_none()
+                    || key_file(&profile.identity) == line.key_file.as_deref())
         })
     };
-    let saved = |server: &SavedServer| Saved {
-        name: server.name.clone(),
-        address: server.address.clone(),
-        changed: false,
+    let saved = |server: &SavedServer| {
+        profile_of(server)
+            .map(|profile| Saved::of(&server.name, profile, false))
+            .ok_or(ConnectError::UnknownServer)
     };
     let existing = match name {
         Some(name) => match find(&list, name) {
@@ -864,12 +920,12 @@ fn plan_save(
             _ => None,
         },
         None => match list.iter().find(same_server) {
-            Some(server) => return Ok((saved(server), None)),
+            Some(server) => return Ok((saved(server)?, None)),
             None => None,
         },
     };
     let original = match existing {
-        Some(server) if same_server(&server) => return Ok((saved(server), None)),
+        Some(server) if same_server(&server) => return Ok((saved(server)?, None)),
         Some(server) if !replace => {
             return Err(ConnectError::NameTaken {
                 name: server.name.clone(),
@@ -896,18 +952,22 @@ fn plan_save(
         save_edit(&library, original, prepared, &name, line.forwards.clone())
             .map_err(|error| ConnectError::Saving(error.diagnostic()))?;
     match original {
-        // How a server signs in is set in the Hub and is not this command's.
-        Some(original) => profile.identity = original.identity.clone(),
+        // A line that names no key file leaves how the server signs in alone.
+        Some(original) if line.key_file.is_none() => {
+            profile.identity = original.identity.clone();
+        }
+        Some(_) => {}
         None => profile.tags = tags.to_vec(),
     }
     if validate_profile(&profile).is_err() {
         return Err(ConnectError::NameNotAllowed);
     }
-    let saved = Saved {
-        name,
-        address: profile.public_target.clone(),
-        changed: true,
-    };
+    let mut saved = Saved::of(&name, &profile, true);
+    saved.jump_key_unused = line
+        .jumps
+        .iter()
+        .filter_map(|jump| saved_jump(jump))
+        .any(|jump| key_file(&jump.identity).is_some());
     let edit = LibraryEdit::put_profile(expected, profile);
     Ok((saved, Some((library, edit))))
 }
@@ -922,39 +982,50 @@ fn describe_saved(
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
     let quote = if plain { "" } else { "\"" };
+    let mut how = saved.address.clone();
+    if !saved.jumps.is_empty() {
+        how.push_str(", through ");
+        how.push_str(&saved.jumps.join(", "));
+    }
+    if let Some(path) = &saved.key_file {
+        how.push_str(", key file ");
+        how.push_str(path);
+    }
     writeln!(
         console.out,
-        "{} {} ({}). Open it with: amx connect {quote}{}{quote}",
+        "{} {} ({how}). Open it with: amx connect {quote}{}{quote}",
         if saved.changed {
             "Saved"
         } else {
             "Already saved:"
         },
         saved.name,
-        saved.address,
         saved.name,
     )?;
-    let others = line
-        .left_out
-        .iter()
-        .filter(|option| !matches!(option.as_str(), "-i" | "-o IdentityFile"))
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    if !others.is_empty() {
-        console.note(format_args!("Not kept: {}.", others.join(", ")))?;
+    if !line.left_out.is_empty() {
+        console.note(format_args!("Not kept: {}.", line.left_out.join(", ")))?;
     }
-    if line.names_key_file() {
-        console.note(if line.forwards.is_empty() {
-            format!(
-                "The key file was not kept. To use it here, add it to your OpenSSH configuration:\n  Host {}\n    IdentityFile PATH_TO_THE_KEY",
-                line.host
-            )
-        } else {
-            "The key file was not kept. Load it with ssh-add before you open this server."
-                .to_owned()
-        })?;
+    if saved.jump_key_unused {
+        console.note(
+            "ssh does not use the jump host's own key file here. Load that key with ssh-add.",
+        )?;
+    }
+    if let Some(path) = saved.key_file.as_deref().filter(|path| !is_there(path)) {
+        console.note(format_args!(
+            "There is no file at {path} yet, so ssh will use its other keys."
+        ))?;
     }
     Ok(())
+}
+
+/// Whether a stored key file path leads to a file here. Nothing is opened.
+fn is_there(path: &str) -> bool {
+    match (path.strip_prefix("~/"), dirs::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest).is_file(),
+        // Another account's folder or no home folder: ssh will know.
+        (Some(_), None) => true,
+        (None, _) => path.starts_with('~') || Path::new(path).is_file(),
+    }
 }
 
 // Listing and removing.

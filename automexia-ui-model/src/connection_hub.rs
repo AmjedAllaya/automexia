@@ -9,12 +9,12 @@ use automexia_connectivity::connections::{
     ActionRisk, AuthState, AutomationAction, BroadcastLifecycle, BroadcastReview,
     BroadcastState, BroadcastTargetOutcome, ConnectionReview, DestinationSurface,
     DirectOpenSshHostTrustPolicy, DirectOpenSshIdentityReadiness,
-    DirectOpenSshPreparation, DirectOpenSshReview, DirectOpenSshTunnelConfirmation,
-    DirectOpenSshTunnelDescriptor, DirectOpenSshTunnelLifecycle, DirectOpenSshTunnelPlan,
-    DirectOpenSshTunnelState, EnvironmentRisk, ExecutionStage, HostTrustState,
-    ProviderContextFreshness, ProviderKind, ProviderRecoveryAction,
-    ResolvedConnectionPlan, StaleAuthState, TunnelKind, WorkspaceIntentV1,
-    WorkspaceRestorePlan,
+    DirectOpenSshPreparation, DirectOpenSshReview, DirectOpenSshRoute,
+    DirectOpenSshTunnelConfirmation, DirectOpenSshTunnelDescriptor,
+    DirectOpenSshTunnelLifecycle, DirectOpenSshTunnelPlan, DirectOpenSshTunnelState,
+    EnvironmentRisk, ExecutionStage, HostTrustState, ProviderContextFreshness,
+    ProviderKind, ProviderRecoveryAction, ResolvedConnectionPlan, StaleAuthState,
+    TunnelKind, WorkspaceIntentV1, WorkspaceRestorePlan,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1568,11 +1568,16 @@ pub fn project_direct_openssh_tunnel_lifecycle(
 /// The route summary of a connection that uses no jump host.
 pub const DIRECT_ROUTE_SUMMARY: &str = "Direct connection";
 
-fn direct_ssh_transport_summary(jump_count: usize) -> String {
-    match jump_count {
+fn direct_ssh_transport_summary(route: &DirectOpenSshRoute) -> String {
+    let source = if route.is_config_defined() {
+        " from your ssh config"
+    } else {
+        ""
+    };
+    match route.jump_count() {
         0 => DIRECT_ROUTE_SUMMARY.into(),
-        1 => "Through 1 jump host from your ssh config".into(),
-        count => format!("Through {count} jump hosts from your ssh config"),
+        1 => format!("Through 1 jump host{source}"),
+        count => format!("Through {count} jump hosts{source}"),
     }
 }
 
@@ -1698,7 +1703,7 @@ pub fn project_direct_openssh_preparation(
         ReviewSectionView {
             id: "transport".into(),
             heading: "Transport and route",
-            summary: direct_ssh_transport_summary(prepared.route().jump_count()),
+            summary: direct_ssh_transport_summary(prepared.route()),
             blocking: false,
         },
         ReviewSectionView {
@@ -1830,7 +1835,7 @@ pub fn project_direct_openssh_review(
         ReviewSectionView {
             id: "transport".into(),
             heading: "Transport and route",
-            summary: direct_ssh_transport_summary(reviewed.route.jump_count()),
+            summary: direct_ssh_transport_summary(&reviewed.route),
             blocking: false,
         },
         ReviewSectionView {
