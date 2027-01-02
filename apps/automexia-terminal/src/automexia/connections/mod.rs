@@ -23,7 +23,7 @@ mod workspaces_cli;
 pub use connect_cli::execute_connect_command;
 pub use controller::{
     ConnectionHubController, DisabledHubAction, HubControllerEffect,
-    HubControllerPresentation,
+    HubControllerPresentation, MarkedServer, Marks, MAX_SIDE_BY_SIDE,
 };
 pub use credential_editor::{
     CredentialAction, CredentialEditor, CredentialEffect, CredentialFocus,

@@ -31,11 +31,13 @@ list:
 | Type | Narrow the list. Words match in any order (`web prod`), and the best name comes first. |
 | `Enter` | Put the highlighted server's `ssh` command at your prompt. You press Enter there to connect. |
 | `Right` | Show the details first. Enter then puts the command at the prompt. |
+| `Shift+Down` / `Shift+Up` | Mark the highlighted server and move on, to [open several side by side](#open-several-servers-side-by-side). |
+| `Ctrl+A` / `Cmd+A` | Mark every server of the list, or unmark them. |
 | `Ctrl+N` / `Cmd+N` | Save a new server. It starts with the address you typed. |
 | `Ctrl+E` / `Cmd+E` | Change the highlighted saved server. |
 | `Ctrl+C` / `Cmd+C` | Copy the command. |
 | `Tab` | Move to the list, where `Space` marks a favorite and `I` and `C` insert and copy. |
-| `Esc` | Go back, then close. |
+| `Esc` | Take the marks away, go back, then close. |
 
 **A server you have not saved.** Type `deploy@web.example.com:2222`, or paste a
 whole `ssh` command, and press Enter. It works before you have saved or scanned
@@ -57,6 +59,34 @@ Putting a command at the prompt marks the server as used, and the servers you
 used last come first. Showing details, copying and favoriting do not. Nothing you
 type in the field is stored unless you save it.
 
+### Open several servers side by side
+
+1. Open the picker and type what the servers have in common, such as `web` or a tag.
+2. Mark them: `Shift+Down` marks one and moves on, `Ctrl+A` (`Cmd+A`) marks the whole
+   list, and a click with `Ctrl`, `Cmd` or `Shift` marks the server under the pointer.
+   Marks stay while you search for more.
+3. Press Enter. A new tab opens with a pane for each server, all of the same size, and
+   each server's command waits at the prompt of its pane.
+4. Press Enter again to start them all.
+
+Once every command waits, the tab [types into every pane](workspace.md#type-into-every-pane),
+so that Enter and what you type next go to all of them. `Ctrl+Alt+Shift+I`
+(`Cmd+Alt+Shift+I` on macOS) brings typing back to one pane.
+
+- **With a production server among them**, typing stays in one pane, and you press Enter
+  in each. The picker says so before you open them.
+- **When you type in one of the panes first**, that pane does not get a command any more,
+  and typing stays in one pane.
+- **Up to 12 servers** open at once. In a small window it is fewer, because every pane
+  needs about 30 columns and 6 rows. To run one command on more servers, use
+  [`amx connect`](#run-one-command-on-several-servers).
+- **An address you have not saved** cannot be marked. Press `Ctrl+N` to save it first.
+- **A server that asks for something**, such as a password or a new host key, asks in its
+  own pane. Bring typing back to one pane before you answer, so the answer does not go to
+  the other servers.
+
+### What the picker leaves to OpenSSH
+
 **Uses system OpenSSH** identifies the transport owner. Discovery does not run
 `ssh -G`, `Match exec`, provider commands, or authentication helpers. Conditional
 `Match` blocks, including their `Include` files, are excluded from static discovery.
@@ -65,8 +95,8 @@ settings and conditional routing may differ when OpenSSH evaluates them. A file
 selected for inventory is not automatically passed to OpenSSH as `-F`.
 
 Direct launch is still disabled by this build's protected activation gate. The
-picker only writes the command; it never presses Enter for you. New-tab/split
-launch modifiers are not enabled. The command starts
+picker only writes commands, in this pane or in the panes it opens for marked
+servers; it never presses Enter for you. The command starts
 with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
 the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
 know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting

@@ -376,7 +376,7 @@ class WaylandDisplay:
     def key(self, process, chord):
         self.window(process, focused=True)
         check(chord in ("ctrl+shift+p", "Escape", "Down", "ctrl+shift+F1", "ctrl+shift+F3",
-                        "alt+j", "alt+shift+j", "x", "a", "r", "0", "1", "2", "5", "ctrl+a", "F3", "Return",
+                        "alt+j", "alt+shift+j", "ctrl+shift+j", "ctrl+F4", "x", "a", "r", "0", "1", "2", "5", "ctrl+a", "F3", "Return",
                         "BackSpace", "space", *"connectTextsizeInheritshared"),
               "unsupported Wayland fixture key")
         subprocess.run(
@@ -432,6 +432,43 @@ def fixture_environment(home, config, program, control, snapshot, scale):
                AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_CONTEXT_PATH_HINTS="0",
                PATH="/usr/local/bin:/usr/bin:/bin", USERNAME="fixture", LOGNAME="fixture")
     return env
+
+
+# Saved before the window opens, and never reached: the test runs no command.
+SERVERS = ("alpha", "beta", "gamma")
+
+
+def open_servers_side_by_side(key, wait, state, send, capture) -> None:
+    """Mark the saved servers in the SSH picker and open them in one tab.
+
+    Every command must wait at the prompt of its own pane. Then the tab types
+    into all of them, so one key must reach each."""
+    before = state()
+    tabs, pane_count = before.get("window_tab_count"), len(before.get("panels", []))
+    key("ctrl+shift+j")
+    wait(lambda s: s.get("connection_hub_ssh_picker"), "SSH picker shortcut did not open it")
+    key("ctrl+a")
+    time.sleep(.3)
+    capture("ssh-picker-marked")
+    key("Return")
+    hosts = [f"{name}.example.test" for name in SERVERS]
+
+    def each_waits(s: dict) -> bool:
+        texts = [panel.get("visible_text", "").replace("\n", "") for panel in s.get("panels", [])]
+        return (not s.get("connection_hub_active") and len(texts) == len(hosts)
+                and all(sum(host in text for host in hosts) == 1 for text in texts)
+                and all(any(host in text for text in texts) for host in hosts))
+
+    opened = wait(each_waits, "marked servers did not get a pane with their command each", 40)
+    check(opened.get("window_tab_count") == tabs + 1, "marked servers did not get one new tab")
+    capture("ssh-side-by-side")
+    time.sleep(.5)
+    key("x")
+    wait(lambda s: all("example.testx" in panel.get("visible_text", "").replace("\n", "")
+                       for panel in s.get("panels", [])),
+         "typing did not reach every pane of the servers")
+    key("ctrl+shift+w" if MACOS else "ctrl+F4")
+    wait(lambda s: len(s.get("panels", [])) == pane_count, "the tab of the servers did not close")
 
 
 def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: float | None, launch_mode: str,
@@ -506,6 +543,10 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
             env.update(wayland.client_env)
             for key in ("DISPLAY", "WINIT_X11_SCALE_FACTOR", "WAYLAND_SOCKET", "SWAYSOCK"):
                 env.pop(key, None)
+        for name in SERVERS:
+            subprocess.run([str(binary), "connect", "add", name, f"fixture@{name}.example.test"],
+                           cwd=home, env=env, check=True, timeout=30,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # No unredacted native logs or snapshots are published.
         with (home / "stderr.log").open("wb") as log:
             started = time.monotonic()
@@ -1081,6 +1122,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 send("write-text:\x15")
                 wait(lambda s: "content" not in active(s).get("visible_text", ""),
                      "typed SSH command could not be cleared")
+                open_servers_side_by_side(key, wait, state, send, capture)
                 if MACOS:
                     for _ in range(2):
                         before = wait(lambda s: caption_pointer_ready(s, driver),
