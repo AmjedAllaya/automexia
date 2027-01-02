@@ -3,7 +3,8 @@
 use automexia_connectivity::connections::*;
 use automexia_terminal::automexia::connections::{
     preview_library_edit, ConnectionLibraryDocument, ConnectionLibraryStore,
-    HubPreferences, LibraryEdit, LibraryLoadOrigin, CONNECTION_LIBRARY_SCHEMA,
+    HubPreferences, LibraryEdit, LibraryLoadOrigin, ProfilePut,
+    CONNECTION_LIBRARY_SCHEMA,
 };
 use automexia_ui_model::connection_hub::{HubCatalogGrouping, HubCatalogSource};
 use std::sync::{Arc, Barrier};
@@ -482,6 +483,50 @@ fn editor_preview_invalidates_recipe_profile_and_workspace_approvals_and_cas_con
     let committed = store.commit_edit(&preview).unwrap();
     assert_eq!(committed.revision, saved.revision + 1);
     assert!(store.commit_edit(&preview).is_err());
+}
+
+#[test]
+fn several_connections_are_stored_together_or_not_at_all() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store =
+        ConnectionLibraryStore::open(temporary.path().join("connections")).unwrap();
+    let saved = store.compare_and_swap(0, &document()).unwrap();
+    let mut changed = saved.profiles.profiles[0].clone();
+    changed.revision += 1;
+    changed.display_name = "changed".into();
+    changed.approval_fingerprint = Some(digest('f'));
+    let new = |id: &str| {
+        let mut profile = saved.profiles.profiles[0].clone();
+        profile.id = id.into();
+        profile.revision = 1;
+        ProfilePut {
+            expected_entity_revision: None,
+            profile,
+        }
+    };
+    let change = ProfilePut {
+        expected_entity_revision: Some(changed.revision - 1),
+        profile: changed,
+    };
+    let edit =
+        |profiles| preview_library_edit(&saved, LibraryEdit::PutProfiles { profiles });
+    let preview = edit(vec![new("one"), change.clone(), new("two")]).unwrap();
+    assert_eq!(
+        preview.document.profiles.profiles.len(),
+        saved.profiles.profiles.len() + 2
+    );
+    assert!(preview.document.profiles.profiles[0]
+        .approval_fingerprint
+        .is_none());
+    let committed = store.commit_edit(&preview).unwrap();
+    assert_eq!(committed.revision, saved.revision + 1, "one write");
+
+    // One that cannot be stored stops all of them.
+    let mut stale = change.clone();
+    stale.expected_entity_revision = Some(7);
+    assert!(edit(vec![new("three"), stale]).is_err());
+    assert!(edit(vec![new("three"), new("three")]).is_err());
+    assert!(edit(Vec::new()).is_err());
 }
 
 #[test]

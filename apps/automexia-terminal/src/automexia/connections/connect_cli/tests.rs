@@ -112,7 +112,7 @@ impl Fixture {
         Servers::load(self.root.path()).unwrap().list
     }
 
-    fn names(&self) -> Vec<String> {
+    pub(super) fn names(&self) -> Vec<String> {
         self.servers()
             .into_iter()
             .map(|server| server.name)
@@ -842,4 +842,25 @@ fn one_command_reaches_a_bounded_number_of_servers() {
         group(&fixture.run(&[&many[1..].join(","), "uptime"])).len(),
         256
     );
+}
+
+#[test]
+fn the_command_shown_for_a_name_is_only_text_to_every_shell() {
+    for (name, command) in [
+        ("web-01", "amx connect web-01"),
+        ("Bob's box", "amx connect \"Bob's box\""),
+        ("$(reboot)", "amx connect '$(reboot)'"),
+        ("a`b!", "amx connect 'a`b!'"),
+        ("R&D box", "amx connect \"R&D box\""),
+        // `cmd` would run what follows in single quotes.
+        ("$x&reboot", "amx connect"),
+        ("$x|reboot", "amx connect"),
+        // These would end the quotes of one shell or another.
+        ("'$(reboot)", "amx connect"),
+        ("\u{2019}$(reboot)", "amx connect"),
+        ("\u{201d};reboot'", "amx connect"),
+        ("a\\", "amx connect"),
+    ] {
+        assert_eq!(opening(name), command);
+    }
 }
