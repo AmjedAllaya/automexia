@@ -4,17 +4,31 @@ use automexia_extension_api::split_grapheme_prefix;
 use automexia_ui_model::connection_hub::{
     hub_catalog_controls_visible, ConnectionReviewView, ConnectionRowView,
     HubCatalogGrouping, HubCatalogSource, HubContentState, HubFocus, HubLayout, HubRoute,
-    TunnelReviewView, DIRECT_ROUTE_SUMMARY,
+    TunnelReviewView, DIRECT_ROUTE_SUMMARY, UNCLASSIFIED_ENVIRONMENT,
 };
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::automexia::connections::{
     GrantReviewState, HubControllerPresentation, HubMetadataChangeState, HubStoreState,
-    MetadataChangeReview, ReviewedGrantFile, ScanNotes,
+    MetadataChangeReview, ReviewedGrantFile, ScanNotes, TYPED_SERVER_ID,
 };
 use crate::renderer::responsive::Viewport;
 use crate::renderer::ui_theme::{color_u8, UiTheme, CARD_RADIUS};
+
+/// The platform's chord as the footer writes it.
+#[cfg(target_os = "macos")]
+macro_rules! chord {
+    ($key:literal) => {
+        concat!("Cmd+", $key)
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! chord {
+    ($key:literal) => {
+        concat!("Ctrl+", $key)
+    };
+}
 
 const ORDER: u8 = 20;
 mod credentials;
@@ -30,8 +44,6 @@ const PROVIDERS_CARD_MAX_HEIGHT: f32 = 560.0;
 const REVIEW_CARD_MAX_WIDTH: f32 = 640.0;
 const EDIT_CARD_MAX_WIDTH: f32 = 640.0;
 const EDIT_CARD_MAX_HEIGHT: f32 = 380.0;
-/// The environment label of a connection nobody has classified.
-const UNCLASSIFIED_ENVIRONMENT: &str = "Unclassified";
 const REVIEW_CARD_MAX_HEIGHT: f32 = 600.0;
 const REVIEW_HEADER_HEIGHT: f32 = 72.0;
 const REVIEW_LINE_HEIGHT: f32 = 18.0;
@@ -98,6 +110,7 @@ pub enum ConnectionHubHit {
     ReviewWorkspace,
     BackToWorkspaces,
     BeginLiteralDestination,
+    NewServer,
     LiteralDestinationField,
     LiteralUserField,
     LiteralPortField,
@@ -523,7 +536,12 @@ impl ConnectionHub {
         if literal_entry_action_visible(presentation)
             && layout.review_host.contains(mouse_x, mouse_y)
         {
-            return Some(ConnectionHubHit::BeginLiteralDestination);
+            // The picker's own search field takes an address.
+            return Some(if presentation.ssh_picker {
+                ConnectionHubHit::NewServer
+            } else {
+                ConnectionHubHit::BeginLiteralDestination
+            });
         }
         if layout.review_files.contains(mouse_x, mouse_y) {
             return Some(ConnectionHubHit::ReviewFiles);
@@ -595,7 +613,12 @@ impl ConnectionHub {
         }
         for (visible_index, (row, favorite)) in layout.rows.iter().enumerate() {
             let visible_index = layout.row_start + visible_index;
-            if favorite.contains(mouse_x, mouse_y) {
+            let typed = presentation
+                .view
+                .rows
+                .get(visible_index)
+                .is_some_and(is_typed_server);
+            if !typed && favorite.contains(mouse_x, mouse_y) {
                 return Some(ConnectionHubHit::ToggleFavorite { visible_index });
             }
             if row.contains(mouse_x, mouse_y) {
@@ -813,7 +836,12 @@ impl ConnectionHub {
             ) {
                 format!("{}{}", presentation.query, preedit)
             } else if presentation.query.is_empty() {
-                "Search connections".to_owned()
+                if presentation.ssh_picker {
+                    "Search, or type or paste an address"
+                } else {
+                    "Search connections"
+                }
+                .to_owned()
             } else {
                 presentation.query.clone()
             };
@@ -833,7 +861,12 @@ impl ConnectionHub {
             action_button(
                 sugarloaf,
                 layout.review_host,
-                if layout.compact { "Host" } else { "Enter host" },
+                match (presentation.ssh_picker, layout.compact) {
+                    (true, true) => "New",
+                    (true, false) => "New server",
+                    (false, true) => "Host",
+                    (false, false) => "Enter host",
+                },
                 HubIcon::Connections,
                 theme.raised,
                 theme.accent,
@@ -1015,7 +1048,13 @@ impl ConnectionHub {
                 &label,
             );
             if !layout.compact {
-                let detail = truncated(&row_detail(row), room(7.2));
+                let detail = match &presentation.typed_server {
+                    Some(server) if is_typed_server(row) => {
+                        typed_server_detail(&server.left_out())
+                    }
+                    _ => row_detail(row),
+                };
+                let detail = truncated(&detail, room(7.2));
                 sugarloaf.text_mut().draw(
                     row_rect.x + 12.0,
                     row_rect.y + if group.is_some() { 42.0 } else { 29.0 },
@@ -1023,22 +1062,24 @@ impl ConnectionHub {
                     &small,
                 );
             }
-            draw_hub_icon(
-                sugarloaf,
-                HubIcon::Favorite,
-                favorite_rect.x + 6.0,
-                favorite_rect.y + (favorite_rect.height - 22.0) * 0.5,
-                if row.favorite {
-                    theme.warning
-                } else {
-                    theme.accent
-                },
-                if row.selected {
-                    theme.raised
-                } else {
-                    theme.surface
-                },
-            );
+            if !is_typed_server(row) {
+                draw_hub_icon(
+                    sugarloaf,
+                    HubIcon::Favorite,
+                    favorite_rect.x + 6.0,
+                    favorite_rect.y + (favorite_rect.height - 22.0) * 0.5,
+                    if row.favorite {
+                        theme.warning
+                    } else {
+                        theme.accent
+                    },
+                    if row.selected {
+                        theme.raised
+                    } else {
+                        theme.surface
+                    },
+                );
+            }
             if let Some([insert, copy]) = actions {
                 primary_button(sugarloaf, insert, "Insert", true, theme);
                 rounded(sugarloaf, copy, theme.border, 7.0);
@@ -1123,7 +1164,9 @@ impl ConnectionHub {
             && layout.review_panel.is_none()
             && layout.overlay_panel.is_none()
         {
+            let picker = picker_empty_state(presentation);
             let heading = match presentation.view.content_state {
+                _ if picker.is_some() => picker.unwrap_or_default().0,
                 HubContentState::FilteredEmpty => "No connections match these filters",
                 HubContentState::Loading => "Preparing your local inventory",
                 HubContentState::Error => "Connection inventory is unavailable",
@@ -1138,7 +1181,10 @@ impl ConnectionHub {
             sugarloaf.text_mut().draw(
                 layout.filters[0].x,
                 layout.filters[0].y + 75.0,
-                &truncated(&operation_status, if layout.compact { 58 } else { 110 }),
+                &truncated(
+                    picker.map_or(operation_status.as_str(), |(_, advice)| advice),
+                    if layout.compact { 58 } else { 110 },
+                ),
                 &body,
             );
         }
@@ -1948,6 +1994,44 @@ fn row_detail(row: &ConnectionRowView) -> String {
     detail
 }
 
+/// The row of an address typed or pasted into the picker.
+fn is_typed_server(row: &ConnectionRowView) -> bool {
+    row.id == TYPED_SERVER_ID
+}
+
+fn typed_server_detail(left_out: &[String]) -> String {
+    let save = concat!("Not saved · ", chord!("N"), " saves it");
+    if left_out.is_empty() {
+        save.to_owned()
+    } else {
+        format!("{save} · without {}", left_out.join(", "))
+    }
+}
+
+/// What the picker says when it lists nothing: a heading and what to do. Only
+/// where there is something to do; loading and errors speak for themselves.
+fn picker_empty_state(
+    presentation: &HubControllerPresentation,
+) -> Option<(&'static str, &'static str)> {
+    if !presentation.ssh_picker {
+        return None;
+    }
+    if let Some(problem) = presentation.typed_problem {
+        return Some(("This ssh command cannot be used here", problem));
+    }
+    match presentation.view.content_state {
+        HubContentState::InitialSetup | HubContentState::Empty => Some((
+            "No saved servers yet",
+            "Type an address such as deploy@web.example.com, or paste an ssh command.",
+        )),
+        HubContentState::FilteredEmpty => Some((
+            "No server matches",
+            "Type a whole host name or user@host to use one that is not saved.",
+        )),
+        _ => None,
+    }
+}
+
 /// "Enter host" and "Choose other files" without the search row, for a list
 /// that cannot be searched. Text paints over dialog backgrounds, so these are
 /// never drawn while a dialog is open.
@@ -2509,7 +2593,8 @@ fn catalog_chrome_visible(presentation: &HubControllerPresentation) -> bool {
         && presentation.metadata_review.is_none()
         && presentation.tag_editor.is_none()
         && presentation.literal_destination.is_none()
-        && hub_catalog_controls_visible(presentation.view.content_state)
+        && (presentation.ssh_picker
+            || hub_catalog_controls_visible(presentation.view.content_state))
 }
 
 fn literal_entry_action_visible(presentation: &HubControllerPresentation) -> bool {
@@ -2800,6 +2885,7 @@ fn diagnostic_is_problem(diagnostic: &str) -> bool {
         "connection-trust-command-copied"
             | "connection-launch-protected-review-pending"
             | "connection-launch-review-checking"
+            | "connection-saved"
     )
 }
 
@@ -2977,6 +3063,16 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
         }
         "connection-trust-copy-failed" => "Clipboard unavailable; nothing was copied",
         "connection-row-unprepared" => "This connection cannot be prepared yet",
+        "connection-saved" => "Connection saved",
+        "connection-edit-configured" => {
+            "This host comes from an ssh config file; change it there"
+        }
+        "connection-edit-advanced" => {
+            "This connection has settings the form cannot show; nothing was changed"
+        }
+        "connection-search-refused" => {
+            "Paste one address or one ssh command, without line breaks"
+        }
         "connection-insert-terminal-busy" => {
             "A full-screen program owns the terminal; nothing was inserted"
         }
@@ -3299,20 +3395,6 @@ fn render_status_footer(
     }
 }
 
-/// The platform's chord as the footer writes it.
-#[cfg(target_os = "macos")]
-macro_rules! chord {
-    ($key:literal) => {
-        concat!("Cmd+", $key)
-    };
-}
-#[cfg(not(target_os = "macos"))]
-macro_rules! chord {
-    ($key:literal) => {
-        concat!("Ctrl+", $key)
-    };
-}
-
 /// The list has no row for Enter, Insert or Copy to act on.
 fn nothing_listed(presentation: &HubControllerPresentation) -> bool {
     matches!(
@@ -3363,25 +3445,65 @@ fn footer_hint_candidates(
     }
     let typing = presentation.view.focus == HubFocus::Search;
     if presentation.ssh_picker {
-        return if nothing_listed(presentation) {
-            &["Uses system OpenSSH | Esc: back", "Esc: back"]
-        } else if typing {
+        return if presentation.view.route == HubRoute::Review {
+            &[
+                "Enter: put at the prompt | C: copy | Esc: back",
+                "Enter: insert | C: copy | Esc: back",
+                "Enter: insert | Esc: back",
+            ]
+        } else if presentation.view.rows.is_empty() {
             &[
                 concat!(
-                    "Uses system OpenSSH | Enter: preview | ",
-                    chord!("Enter"),
-                    ": insert | ",
+                    "Uses system OpenSSH | ",
+                    chord!("N"),
+                    ": new server | Esc: back"
+                ),
+                concat!(chord!("N"), ": new server | Esc: back"),
+                "Esc: back",
+            ]
+        } else if presentation.enter_shows_details {
+            &[
+                concat!(
+                    "Production | Enter: details first | ",
+                    chord!("N"),
+                    ": new | ",
+                    chord!("E"),
+                    ": edit | ",
                     chord!("C"),
                     ": copy | Esc: back"
                 ),
-                concat!("Enter: preview | ", chord!("Enter"), ": insert | Esc: back"),
-                "Enter: preview | Esc: back",
+                concat!("Enter: details first | ", chord!("N"), ": new | Esc: back"),
+                "Enter: details first | Esc: back",
+            ]
+        } else if typing {
+            &[
+                concat!(
+                    "Enter: put at the prompt | Right: details | ",
+                    chord!("N"),
+                    ": new | ",
+                    chord!("E"),
+                    ": edit | ",
+                    chord!("C"),
+                    ": copy | Esc: back"
+                ),
+                concat!(
+                    "Enter: insert | Right: details | ",
+                    chord!("N"),
+                    ": new | Esc: back"
+                ),
+                "Enter: insert | Esc: back",
             ]
         } else {
             &[
-                "Uses system OpenSSH | Enter: preview | I: insert | C: copy | Esc: back",
-                "Enter: preview | I: insert | C: copy | Esc: back",
-                "Enter: preview | Esc: back",
+                concat!(
+                    "Enter: put at the prompt | Right: details | Space: favorite | ",
+                    chord!("N"),
+                    ": new | ",
+                    chord!("E"),
+                    ": edit | C: copy | Esc: back"
+                ),
+                "Enter: insert | Right: details | Space: favorite | Esc: back",
+                "Enter: insert | Esc: back",
             ]
         };
     }
@@ -4504,6 +4626,7 @@ mod tests {
             live_announcement: None,
             literal_destination_entry: false,
             literal_destination_valid: false,
+            always_searchable: false,
         });
         HubControllerPresentation {
             ssh_picker: false,
@@ -4541,6 +4664,9 @@ mod tests {
             scan_note_count: 0,
             scan_notes: None,
             scan_notes_cursor: 0,
+            typed_server: None,
+            typed_problem: None,
+            enter_shows_details: false,
         }
     }
 
@@ -5163,9 +5289,109 @@ mod tests {
 
         let mut p = presentation();
         p.ssh_picker = true;
-        let picker = footer_hint_candidates(&p);
-        assert_hint_ladder(picker);
-        assert!(picker[0].starts_with("Uses system OpenSSH | Enter: preview"));
+        let empty = footer_hint_candidates(&p);
+        assert_hint_ladder(empty);
+        assert!(empty[0].contains("N: new server"));
+        assert!(empty.iter().all(|hint| !hint.contains("Enter")));
+
+        let mut p = two_connections();
+        p.ssh_picker = true;
+        p.view.focus = HubFocus::Search;
+        let typing = footer_hint_candidates(&p);
+        assert_hint_ladder(typing);
+        for key in ["Enter: put at the prompt", "Right: details", "E: edit"] {
+            assert!(typing[0].contains(key), "missing {key} in {:?}", typing[0]);
+        }
+        assert!(
+            typing.iter().all(|hint| !hint.contains("Space:")),
+            "Space types into the search field"
+        );
+        p.view.focus = HubFocus::Results;
+        let listed = footer_hint_candidates(&p);
+        assert_hint_ladder(listed);
+        assert!(listed[0].contains("Space: favorite"));
+        p.enter_shows_details = true;
+        let production = footer_hint_candidates(&p);
+        assert_hint_ladder(production);
+        assert!(production
+            .iter()
+            .all(|hint| hint.contains("Enter: details first")));
+        p.view.route = HubRoute::Review;
+        let review = footer_hint_candidates(&p);
+        assert_hint_ladder(review);
+        assert!(review[0].starts_with("Enter: put at the prompt"));
+    }
+
+    #[test]
+    fn a_typed_server_has_a_row_to_use_and_nothing_to_mark() {
+        let mut p = two_connections();
+        p.ssh_picker = true;
+        p.view.rows[0].id = TYPED_SERVER_ID.into();
+        let hub = ConnectionHub {
+            presentation: Some(p.clone()),
+        };
+        let dimensions = (1280.0, 800.0, 1.0);
+        let layout = ConnectionHub::layout(&p, dimensions);
+        let hit = |rect: Rect| {
+            let (x, y) = center(rect);
+            hub.hit_test(x, y, dimensions)
+        };
+        assert_eq!(
+            hit(layout.rows[0].1),
+            Some(ConnectionHubHit::SelectRow { visible_index: 0 })
+        );
+        assert_eq!(
+            hit(layout.rows[1].1),
+            Some(ConnectionHubHit::ToggleFavorite { visible_index: 1 })
+        );
+        assert_eq!(hit(layout.review_host), Some(ConnectionHubHit::NewServer));
+
+        assert_eq!(
+            typed_server_detail(&[]),
+            concat!("Not saved · ", chord!("N"), " saves it")
+        );
+        assert!(
+            typed_server_detail(&["-i".into(), "-A".into()]).ends_with("without -i, -A")
+        );
+    }
+
+    #[test]
+    fn the_picker_takes_an_address_in_every_state_and_says_so_when_empty() {
+        for state in [
+            HubContentState::InitialSetup,
+            HubContentState::Empty,
+            HubContentState::Loading,
+            HubContentState::Error,
+            HubContentState::FilteredEmpty,
+        ] {
+            let mut p = presentation();
+            p.ssh_picker = true;
+            p.view.content_state = state;
+            for dimensions in [(1280.0, 800.0, 1.0), (380.0, 360.0, 1.0)] {
+                let layout = ConnectionHub::layout(&p, dimensions);
+                assert!(layout.setup_panel.is_none());
+                let hub = ConnectionHub {
+                    presentation: Some(p.clone()),
+                };
+                let (x, y) = center(layout.search);
+                assert_eq!(
+                    hub.hit_test(x, y, dimensions),
+                    Some(ConnectionHubHit::Search),
+                    "{state:?} at {dimensions:?}"
+                );
+            }
+        }
+        let mut p = presentation();
+        assert_eq!(picker_empty_state(&p), None);
+        p.ssh_picker = true;
+        assert!(picker_empty_state(&p)
+            .unwrap()
+            .1
+            .contains("deploy@web.example.com"));
+        p.view.content_state = HubContentState::Error;
+        assert_eq!(picker_empty_state(&p), None);
+        p.typed_problem = Some("Why not.");
+        assert_eq!(picker_empty_state(&p).unwrap().1, "Why not.");
     }
 
     #[test]

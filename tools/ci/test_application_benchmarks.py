@@ -48,6 +48,7 @@ class ApplicationBenchmarkTests(unittest.TestCase):
             "idle_frames", "idle_gpu", "input_present", "output_1m", "resize_reflow", "search",
             "four_pane_rss", "four_pane_input_present", "image_kitty",
             "image_iterm2", "image_sixel", "image_rss_delta",
+            "minimized_cpu", "minimized_frames",
         })
         self.assertEqual(bench.METRICS["output_1m"].unit, "lines/s")
         self.assertEqual(bench.METRICS["idle_rss"].unit, "bytes")
@@ -110,6 +111,15 @@ class ApplicationBenchmarkTests(unittest.TestCase):
         self.assertEqual(bench.compare(baseline, candidate)["status"], "pass")
         candidate["metrics"]["idle_cpu"]["runs"] = [[2] for _ in range(5)]
         self.assertEqual(bench.compare(baseline, candidate)["status"], "regression")
+
+    def test_a_silent_minimized_window_is_a_valid_result_and_drawing_is_a_regression(self):
+        document = evidence()
+        for name in ("minimized_cpu", "minimized_frames"):
+            document["metrics"][name]["runs"] = [[0] for _ in range(5)]
+        bench.validate_evidence(deepcopy(document))
+        drawing = deepcopy(document)
+        drawing["metrics"]["minimized_frames"]["runs"] = [[250] for _ in range(5)]
+        self.assertIn("minimized_frames", bench.compare(document, drawing)["regressions"])
 
     def test_idle_frames_accepts_a_silent_window_and_flags_extra_repaints(self):
         baseline = evidence(); candidate = evidence()

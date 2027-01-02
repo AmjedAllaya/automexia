@@ -20,7 +20,7 @@ use automexia_ui_model::connection_hub::{
     apply_hub_key, hub_catalog_controls_visible, project_connection_catalog,
     project_connection_hub, project_direct_openssh_preparation,
     project_direct_openssh_review, project_provider_catalog, project_provider_review,
-    project_ssh_connection_picker, project_workspace_catalog, project_workspace_restore,
+    project_workspace_catalog, project_workspace_restore,
     validate_connection_catalog_query, ConnectionCatalogEntry,
     ConnectionCatalogProjection, ConnectionCatalogQuery, ConnectionHubView,
     ConnectionReviewView, ConnectionSummary, HubCatalogGrouping, HubCatalogSource,
@@ -29,6 +29,8 @@ use automexia_ui_model::connection_hub::{
     ProviderCatalogView, ProviderReviewView, Viewport, WorkspaceCatalogView,
     WorkspaceRestoreView, MAX_CATALOG_QUERY_BYTES, MAX_VISIBLE_ROWS,
 };
+
+mod picker;
 
 use super::scan_notes::ScanNotes;
 use super::wheel::WheelAccumulator;
@@ -127,6 +129,13 @@ pub struct HubControllerPresentation {
     pub scan_notes: Option<Arc<ScanNotes>>,
     /// The note the panel is on, so a long list can be walked on a small card.
     pub scan_notes_cursor: usize,
+    /// The server the picker's search field stands for, which has a row.
+    pub typed_server: Option<super::TypedServer>,
+    /// Why a pasted `ssh` command cannot be used.
+    pub typed_problem: Option<&'static str>,
+    /// Enter opens the details of the highlighted connection first, because it
+    /// is marked as production.
+    pub enter_shows_details: bool,
 }
 
 pub struct ConnectionHubController {
@@ -147,7 +156,9 @@ pub struct ConnectionHubController {
     tag_editor: Option<String>,
     tag_editor_connection: Option<(String, u64)>,
     projection: ConnectionCatalogProjection,
+    /// One per row: the projected connections and, in the picker, the typed one.
     projected_summaries: Vec<ConnectionSummary>,
+    typed: picker::Typed,
     interaction: InteractionState,
     selected_id: Option<String>,
     direct_openssh_preparation: Option<DirectOpenSshPreparation>,
@@ -298,6 +309,7 @@ impl ConnectionHubController {
             tag_editor_connection: None,
             projection,
             projected_summaries,
+            typed: picker::Typed::default(),
             interaction: InteractionState::new(
                 result_count,
                 MAX_VISIBLE_ROWS,
@@ -335,12 +347,12 @@ impl ConnectionHubController {
         self.scan_notes_open = false;
         self.active = true;
         self.interaction = InteractionState::new(
-            self.projection.indices.len(),
+            self.projected_summaries.len(),
             MAX_VISIBLE_ROWS,
             opener_id,
         );
         self.sync();
-        self.selected_id = self.selected_entry().map(|entry| entry.summary.id.clone());
+        self.selected_id = self.row_id(self.interaction.selected_index);
     }
 
     /// Reuse the Hub owner without inheriting unrelated filters or writing preferences.
@@ -350,9 +362,7 @@ impl ConnectionHubController {
         self.selected_id = None;
         self.interaction.selected_index = 0;
         self.refresh_projection();
-        if self.catalog_controls_visible() {
-            self.interaction.focus = HubFocus::Search;
-        }
+        self.interaction.focus = HubFocus::Search;
     }
 
     pub const fn is_ssh_picker(&self) -> bool {
@@ -367,7 +377,8 @@ impl ConnectionHubController {
         self.interaction.route == HubRoute::Results
             && self.credential_editor.is_none()
             && self.profile_editor.is_none()
-            && hub_catalog_controls_visible(self.content_state())
+            && (self.is_ssh_picker()
+                || hub_catalog_controls_visible(self.content_state()))
             && self.owned_grant_review().is_none()
             && self.metadata_review.is_none()
             && self.tag_editor.is_none()
@@ -519,7 +530,7 @@ impl ConnectionHubController {
         self.active
             && self.catalog_controls_visible()
             && !self.scan_notes_open
-            && self.selected_entry().is_some()
+            && self.interaction.selected_index < self.projected_summaries.len()
     }
 
     /// The command for the highlighted connection, for Insert and Copy straight
@@ -529,14 +540,17 @@ impl ConnectionHubController {
         if !self.row_actions_available() {
             return None;
         }
-        let id = self.selected_entry()?.summary.id.clone();
-        match self.runtime.prepare_direct_openssh(&id) {
-            Ok(prepared) => Some(prepared.user_owned_command()),
-            Err(_) => {
-                self.direct_openssh_diagnostic = Some("connection-row-unprepared");
-                None
+        let prepared = match self.highlighted_typed_server() {
+            Some(server) => server.prepare(),
+            None => {
+                let id = self.selected_entry()?.summary.id.clone();
+                self.runtime.prepare_direct_openssh(&id).ok()
             }
+        };
+        if prepared.is_none() {
+            self.direct_openssh_diagnostic = Some("connection-row-unprepared");
         }
+        prepared.map(|prepared| prepared.user_owned_command())
     }
 
     pub fn focus_search(&mut self) {
@@ -1027,23 +1041,29 @@ impl ConnectionHubController {
     }
 
     pub fn select_projected_index(&mut self, index: usize) {
-        if self.catalog_controls_visible() && index < self.projection.indices.len() {
+        if self.catalog_controls_visible() && index < self.projected_summaries.len() {
             self.clear_direct_openssh_preparation();
             self.interaction.selected_index = index;
-            self.interaction.focus = HubFocus::Results;
-            self.selected_id =
-                self.selected_entry().map(|entry| entry.summary.id.clone());
+            self.interaction.focus = self.list_focus();
+            self.selected_id = self.row_id(index);
         }
     }
 
     pub fn set_search_text(&mut self, value: &str) -> bool {
         let mut query = self.query.clone();
         query.text = value.to_owned();
-        let Ok(projection) = self.project_catalog(&query) else {
+        let Ok((projection, typed)) = self.project_catalog(&query) else {
             return false;
         };
         self.query = query;
-        self.install_projection(projection);
+        if self.is_ssh_picker() {
+            // Enter uses the highlighted row, so new text starts at the best
+            // match again. A message about the last row no longer applies.
+            self.selected_id = None;
+            self.interaction.selected_index = 0;
+            self.direct_openssh_diagnostic = None;
+        }
+        self.install_projection(projection, typed);
         true
     }
 
@@ -1138,6 +1158,8 @@ impl ConnectionHubController {
         {
             return false;
         }
+        let value = super::typed_server::one_line(value);
+        let value = value.as_ref();
         if let Some(editor) = &mut self.profile_editor {
             if !editor.text_focused()
                 || value.len() > 1024
@@ -1168,7 +1190,11 @@ impl ConnectionHubController {
         } else if self.catalog_controls_visible()
             && self.interaction.focus == HubFocus::Search
         {
-            self.append_search_text(value)
+            let accepted = self.append_search_text(value);
+            if !accepted && self.is_ssh_picker() {
+                self.direct_openssh_diagnostic = Some("connection-search-refused");
+            }
+            accepted
         } else {
             false
         };
@@ -1368,7 +1394,7 @@ impl ConnectionHubController {
         }
         match self.interaction.route {
             HubRoute::Results if self.catalog_controls_visible() => {
-                let count = self.projection.indices.len();
+                let count = self.projected_summaries.len();
                 let Some(target) = stepped_index(
                     self.interaction.selected_index,
                     rows_toward_end,
@@ -1514,9 +1540,7 @@ impl ConnectionHubController {
 
     pub fn sync(&mut self) {
         let next_snapshot = self.runtime.snapshot();
-        if let Some(editor) = &mut self.profile_editor {
-            editor.sync(&next_snapshot.library, &next_snapshot.library_change);
-        }
+        let saved = self.sync_server_form(&next_snapshot);
         if let Some(editor) = &mut self.credential_editor {
             editor.sync(&next_snapshot.library, &next_snapshot.library_change);
         }
@@ -1607,6 +1631,9 @@ impl ConnectionHubController {
         };
         self.grant_review_offset =
             self.grant_review_offset.min(review_len.saturating_sub(1));
+        if let Some(id) = saved {
+            self.show_saved_server(&id);
+        }
     }
 
     pub fn presentation(
@@ -1629,14 +1656,10 @@ impl ConnectionHubController {
                 .or_else(|| self.live_announcement()),
             literal_destination_entry: self.literal_destination.is_some(),
             literal_destination_valid: self.literal_destination_is_valid(),
+            always_searchable: self.is_ssh_picker(),
         });
         if self.is_ssh_picker() {
-            for node in &mut view.accessibility_tree {
-                if node.id == "connection-hub" || node.id == "connection-hub-title" {
-                    node.name = "Connect…".into();
-                    node.description = "Uses system OpenSSH. Recent hosts first. Enter previews; authentication, keys, agents and host-key policy stay with OpenSSH.".into();
-                }
-            }
+            self.describe_picker(&mut view.accessibility_tree);
         }
         if self.scan_notes_open {
             view.accessibility_tree = scan_notes_accessibility_tree(
@@ -1756,6 +1779,9 @@ impl ConnectionHubController {
                 .scan_notes_open
                 .then(|| Arc::clone(&self.runtime_snapshot.scan_notes)),
             scan_notes_cursor: self.scan_notes_cursor,
+            typed_server: self.typed.server().cloned(),
+            typed_problem: self.typed.problem(),
+            enter_shows_details: self.enter_shows_details(),
         }
     }
 
@@ -1922,21 +1948,23 @@ impl ConnectionHubController {
                 _ => HubControllerEffect::None,
             };
         }
+        let searching = self.interaction.focus == HubFocus::Search;
         let effect = apply_hub_key(&mut self.interaction, key);
         match &effect {
-            InteractionEffect::SelectionChanged(_) => {
+            InteractionEffect::SelectionChanged(index) => {
                 self.clear_direct_openssh_preparation();
-                self.selected_id =
-                    self.selected_entry().map(|entry| entry.summary.id.clone());
+                self.selected_id = self.row_id(*index);
+                if searching {
+                    self.interaction.focus = self.list_focus();
+                }
             }
             InteractionEffect::OpenReview { selected_index } => {
-                self.selected_id = self
-                    .entry_at(*selected_index)
-                    .map(|entry| entry.summary.id.clone());
+                self.selected_id = self.row_id(*selected_index);
                 self.refresh_direct_openssh_preparation();
             }
             InteractionEffect::BackToResults => {
                 self.clear_direct_openssh_preparation();
+                self.interaction.focus = self.list_focus();
             }
             InteractionEffect::ToggleFavorite { selected_index } => {
                 return self.toggle_favorite_at(*selected_index);
@@ -2120,6 +2148,12 @@ impl ConnectionHubController {
         self.direct_openssh_preparation = None;
         self.direct_openssh_preparation_origin = None;
         self.direct_openssh_diagnostic = None;
+        if let Some(server) = self.highlighted_typed_server() {
+            self.direct_openssh_preparation = server.prepare();
+            self.direct_openssh_preparation_origin =
+                Some(DirectOpenSshPreparationOrigin::Literal);
+            return;
+        }
         let Some(connection_id) = self.selected_id.as_deref() else {
             self.direct_openssh_diagnostic =
                 Some(HubRuntimeErrorCode::UnknownConnection.diagnostic_code());
@@ -2159,29 +2193,39 @@ impl ConnectionHubController {
         &self,
         query: &ConnectionCatalogQuery,
     ) -> Result<
-        ConnectionCatalogProjection,
+        (ConnectionCatalogProjection, picker::Typed),
         automexia_ui_model::connection_hub::HubCatalogError,
     > {
+        let catalog = &self.runtime_snapshot.catalog;
         if self.is_ssh_picker() {
-            project_ssh_connection_picker(&self.runtime_snapshot.catalog, query)
+            picker::project(catalog, query)
         } else {
-            project_connection_catalog(&self.runtime_snapshot.catalog, query)
+            project_connection_catalog(catalog, query)
+                .map(|projection| (projection, picker::Typed::default()))
         }
     }
 
     fn refresh_projection(&mut self) {
-        let projection = self.project_catalog(&self.query).unwrap_or_else(|_| {
-            ConnectionCatalogProjection {
-                indices: Vec::new(),
-                groups: Vec::new(),
-                source_revision: self.runtime_snapshot.metadata_revision,
-                content_state: HubContentState::Error,
-            }
-        });
-        self.install_projection(projection);
+        let (projection, typed) =
+            self.project_catalog(&self.query).unwrap_or_else(|_| {
+                (
+                    ConnectionCatalogProjection {
+                        indices: Vec::new(),
+                        groups: Vec::new(),
+                        source_revision: self.runtime_snapshot.metadata_revision,
+                        content_state: HubContentState::Error,
+                    },
+                    picker::Typed::default(),
+                )
+            });
+        self.install_projection(projection, typed);
     }
 
-    fn install_projection(&mut self, projection: ConnectionCatalogProjection) {
+    fn install_projection(
+        &mut self,
+        projection: ConnectionCatalogProjection,
+        typed: picker::Typed,
+    ) {
         // A disappearing review target must never retarget a different host.
         if self.interaction.route == HubRoute::Review
             && self.direct_openssh_preparation_origin
@@ -2200,24 +2244,26 @@ impl ConnectionHubController {
         }
         self.projected_summaries =
             projected_summaries(&self.runtime_snapshot.catalog, &projection);
+        typed.add_row(&mut self.projected_summaries);
+        self.typed = typed;
         self.projection = projection;
         #[cfg(test)]
         {
             self.projection_refresh_count =
                 self.projection_refresh_count.saturating_add(1);
         }
-        self.interaction.result_count = self.projection.indices.len();
+        self.interaction.result_count = self.projected_summaries.len();
         self.interaction.selected_index = self
             .selected_id
             .as_deref()
             .and_then(|selected| {
-                self.projection.indices.iter().position(|index| {
-                    self.runtime_snapshot.catalog[*index].summary.id == selected
-                })
+                self.projected_summaries
+                    .iter()
+                    .position(|summary| summary.id == selected)
             })
             .unwrap_or(self.interaction.selected_index)
-            .min(self.projection.indices.len().saturating_sub(1));
-        self.selected_id = self.selected_entry().map(|entry| entry.summary.id.clone());
+            .min(self.projected_summaries.len().saturating_sub(1));
+        self.selected_id = self.row_id(self.interaction.selected_index);
     }
 
     #[cfg(test)]
@@ -2226,7 +2272,8 @@ impl ConnectionHubController {
     }
 
     fn entry_at(&self, projected_index: usize) -> Option<&ConnectionCatalogEntry> {
-        let catalog_index = *self.projection.indices.get(projected_index)?;
+        let index = self.typed.connection_index(projected_index)?;
+        let catalog_index = *self.projection.indices.get(index)?;
         self.runtime_snapshot.catalog.get(catalog_index)
     }
 
@@ -2235,6 +2282,18 @@ impl ConnectionHubController {
     }
 
     fn content_state(&self) -> HubContentState {
+        let state = self.catalog_state();
+        // A typed server is a usable row whatever the state of the saved ones.
+        if self.typed.server().is_some()
+            && (state == HubContentState::FilteredEmpty
+                || !hub_catalog_controls_visible(state))
+        {
+            return HubContentState::Ready;
+        }
+        state
+    }
+
+    fn catalog_state(&self) -> HubContentState {
         match self.runtime_snapshot.state {
             HubRuntimeState::Initializing | HubRuntimeState::Loading { .. } => {
                 HubContentState::Loading

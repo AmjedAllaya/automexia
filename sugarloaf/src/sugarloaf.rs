@@ -240,8 +240,24 @@ impl Sugarloaf<'_> {
 
         let mut text = crate::text::Text::new(font_library);
         text.set_scale_factor(state.style.scale_factor);
-        if matches!(ctx.inner, crate::context::ContextType::Cpu(_)) {
-            text.init_cpu();
+        // Labels are rasterized into the backend's atlas as they are drawn, which
+        // is before the first render. Setting it up any later loses that frame's.
+        match &ctx.inner {
+            crate::context::ContextType::Cpu(_) => text.init_cpu(),
+            #[cfg(feature = "wgpu")]
+            crate::context::ContextType::Wgpu(_ctx) => {
+                // macOS draws this text through Metal only.
+                #[cfg(not(target_os = "macos"))]
+                text.init_wgpu(&_ctx.device, &_ctx.queue, _ctx.format);
+            }
+            #[cfg(target_os = "macos")]
+            crate::context::ContextType::Metal(ctx) => {
+                text.init_metal(&ctx.device, &ctx.command_queue)
+            }
+            #[cfg(target_os = "linux")]
+            crate::context::ContextType::Vulkan(ctx) => text.init_vulkan(ctx),
+            #[cfg(not(feature = "wgpu"))]
+            crate::context::ContextType::_Phantom(_) => {}
         }
 
         let instance = Sugarloaf {
@@ -1151,7 +1167,6 @@ impl Sugarloaf<'_> {
         // Pre-pass: per-panel grid atlas uploads + UI text overlay
         // atlas uploads. MUST happen before `cmd_begin_rendering` —
         // `vkCmdCopyBufferToImage` is invalid inside a render pass.
-        self.text.init_vulkan(ctx);
         for (grid, _) in grids.iter_mut() {
             grid.prepare_vulkan(ctx, cmd, frame.slot);
         }
@@ -1314,20 +1329,15 @@ impl Sugarloaf<'_> {
 
             self.renderer.render(ctx, &mut rpass);
 
-            // UI text pass (swash-backed). Lazy-init the
-            // wgpu pipeline + atlases on the first frame.
-            // The wgpu text backend is compiled only on
-            // non-macOS; macOS uses Metal. If a wgpu context
-            // is ever selected on macOS, text renders via
-            // the Metal path from a different sugarloaf
-            // call instead (today macOS always takes the
-            // Metal branch).
+            // UI text pass (swash-backed). The wgpu text
+            // backend is compiled only on non-macOS; macOS
+            // uses Metal. If a wgpu context is ever selected
+            // on macOS, text renders via the Metal path from
+            // a different sugarloaf call instead (today macOS
+            // always takes the Metal branch).
             #[cfg(not(target_os = "macos"))]
-            {
-                self.text.init_wgpu(&ctx.device, &ctx.queue, ctx.format);
-                self.text
-                    .render_wgpu_base(&mut rpass, [ctx.size.width, ctx.size.height]);
-            }
+            self.text
+                .render_wgpu_base(&mut rpass, [ctx.size.width, ctx.size.height]);
         }
 
         // A second load-preserving pass gives the modal phase exclusive

@@ -814,6 +814,14 @@ jobs:
           cargo test -p automexia-update -p automexia-update-helper --locked
           cargo test -p automexia-update-helper --lib --locked -- --ignored
 
+      # The file handlers that make Automexia the default terminal exist only on
+      # macOS. The tests only read the system's choice.
+      - name: Test the default terminal natively on macOS
+        shell: bash
+        run: >-
+          cargo test -p automexia-terminal --lib --bin automexia --locked --
+          default_terminal
+
       # CoreText face selection and the Metal layer only exist on macOS, so
       # their regression tests can run nowhere else on a pull request.
       - name: Test font faces and the Metal layer natively on macOS

@@ -217,8 +217,9 @@ impl QuickActionListItem {
                 }
             })
             .collect();
-        if !first.is_empty() {
-            let more = if lines.next().is_some() { " …" } else { "" };
+        let more = if lines.next().is_some() { " …" } else { "" };
+        // An action named after its command says it once.
+        if !first.is_empty() && (first != self.name || !more.is_empty()) {
             parts.push(format!("{first}{more}"));
         }
         if self.shadowed_count != 0 {
@@ -265,6 +266,8 @@ pub struct QuickActionReviewView {
     pub manageable: bool,
     /// Whether the person chose once and is being asked to choose again.
     pub confirming: bool,
+    /// Why this is shown instead of being done at once, if there is a reason.
+    pub reason: Option<crate::quick_use::ReviewReason>,
 }
 
 impl QuickActionReviewView {
@@ -307,15 +310,30 @@ impl QuickActionReviewView {
             provider_context: false,
             manageable: false,
             confirming: false,
+            reason: None,
         }
     }
 
-    /// One line under the command saying what choosing the button does.
+    /// Says why the command is shown before it is used.
+    pub fn with_reason(mut self, reason: Option<crate::quick_use::ReviewReason>) -> Self {
+        self.reason = reason;
+        if let Some(line) = reason.and_then(crate::quick_use::ReviewReason::line) {
+            self.accessibility_label.push(' ');
+            self.accessibility_label.push_str(line);
+        }
+        self
+    }
+
+    /// One line under the command: what to check, or what the button does.
     pub fn guidance(&self) -> &'static str {
         if self.confirming {
             "This can change or delete data. Choose again to confirm."
         } else if self.requires_second_confirmation {
             "Check it carefully. You will be asked to confirm."
+        } else if let Some(line) =
+            self.reason.and_then(crate::quick_use::ReviewReason::line)
+        {
+            line
         } else if self.primary_label == "Copy command" {
             "Copies it to your clipboard. Nothing runs."
         } else {
@@ -547,13 +565,10 @@ pub fn shell_hint(shell: &str) -> String {
     format!("Shown only in {shell} terminals.")
 }
 
-/// The kinds of Quick Action the guided "New" flow can start.
+/// The kinds of Quick Action that start in the editor. A command starts on the
+/// page that asks for it instead; see [`crate::quick_save`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewActionKind {
-    /// One saved line, inserted as written.
-    Command,
-    /// A program with `{blank}` words that are asked for each time.
-    Blanks,
     /// Several commands that run one after another after review.
     Steps,
     /// A shortcut to a host saved in the SSH manager.
@@ -563,8 +578,6 @@ pub enum NewActionKind {
 /// First hint shown on a brand-new draft.
 pub const fn new_draft_hint(kind: NewActionKind) -> &'static str {
     match kind {
-        NewActionKind::Command => "Name it, add the command, then Save. Nothing runs.",
-        NewActionKind::Blanks => "Name it, then Save. Blanks are asked each time.",
         NewActionKind::Steps => "Name it, add steps, then Save. You approve Run later.",
         NewActionKind::SshHost => "Name it, then Save. Saving never connects.",
     }
@@ -577,13 +590,14 @@ pub fn help_controls() -> Vec<QuickActionControl> {
     vec![
         QuickActionControl::heading("Use an action"),
         text("1. Pick an action from the list."),
-        text("2. Check the command, then Insert into terminal."),
+        text("2. Its command appears on your prompt. Nothing runs."),
         text("3. Press Enter in the terminal to run it."),
+        text("Right arrow opens an action to edit, copy or delete."),
         QuickActionControl::heading("Add an action"),
-        text("Add ready-made actions, or make a new one."),
+        text("Save the last command you ran, or type a new one."),
         text("A {blank} in a command is asked each time."),
         QuickActionControl::heading("Good to know"),
-        text("Deleting data or using admin rights asks twice."),
+        text("Deleting data or using admin rights asks first."),
         text("An action shows only in terminals using its shell."),
         text("Saved in actions/actions.toml in your config folder."),
         QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
@@ -775,15 +789,6 @@ pub fn starter_review_controls(
     rows
 }
 
-/// Title of the page that asks what kind of Quick Action to make.
-pub const CREATE_PAGE_TITLE: &str = "What do you want to make?";
-
-/// Control that starts a single saved command.
-pub const CREATE_COMMAND_CONTROL_ID: &str = "create-command";
-
-/// Control that starts a command with `{blank}` words.
-pub const CREATE_BLANKS_CONTROL_ID: &str = "create-blanks";
-
 /// Control that starts a workflow of several steps.
 pub const CREATE_STEPS_CONTROL_ID: &str = "create-steps";
 
@@ -792,40 +797,6 @@ pub const CREATE_SSH_CONTROL_ID: &str = "create-ssh";
 
 /// Prefix of the control that edits the question asked for one blank.
 pub const BLANK_QUESTION_PREFIX: &str = "blank:";
-
-/// Rows for the page that asks what to make. Text rows explain; the options
-/// start the matching editor, and the last row returns to the list. The
-/// first option is the plain single command, so choosing New and pressing
-/// Enter behaves as New always has.
-pub fn create_choice_controls() -> Vec<QuickActionControl> {
-    let text = |label: &str| QuickActionControl::new("", label, "");
-    vec![
-        text("Pick a kind. You review it before anything runs."),
-        text("A {blank} is a value you are asked for each time."),
-        QuickActionControl::new(
-            CREATE_COMMAND_CONTROL_ID,
-            "One command",
-            "A line you type often",
-        ),
-        QuickActionControl::new(
-            CREATE_BLANKS_CONTROL_ID,
-            "Command with blanks",
-            "Asks for values",
-        ),
-        QuickActionControl::new(CREATE_STEPS_CONTROL_ID, "Several steps", "Run in order"),
-        QuickActionControl::new(
-            CREATE_SSH_CONTROL_ID,
-            "Connect to a saved host",
-            "From the SSH manager",
-        ),
-        QuickActionControl::new(
-            STARTERS_CONTROL_ID,
-            "Start from a ready-made one",
-            "Git, Docker…",
-        ),
-        QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
-    ]
-}
 
 /// Control in the editor that opens the host chooser.
 pub const SSH_HOST_CONTROL_ID: &str = "ssh-host";
@@ -1013,10 +984,10 @@ impl BlanksProblem {
                 "Start with the program, like git. Blanks come after."
             }
             Self::ProgramNotAName => {
-                "A program is a name like git, not a path. Use One command."
+                "With blanks, start with a program name, not a path."
             }
             Self::BadBlank => "Write a blank as its own word, like {branch}.",
-            Self::ShellSyntax => "Quotes, pipes and $ are not expanded. Use One command.",
+            Self::ShellSyntax => "A command with blanks can't use quotes, pipes or $.",
             Self::TooManyWords => "Too many words. Use a workflow for long commands.",
             Self::TooManyBlanks => "Too many blanks. Use 32 or fewer.",
         }
@@ -1054,7 +1025,8 @@ fn is_program_name(name: &str) -> bool {
         })
 }
 
-fn is_blank_name(name: &str) -> bool {
+/// Whether `name` can be the name of a blank.
+pub(crate) fn is_blank_name(name: &str) -> bool {
     (1..=32).contains(&name.len())
         && name.is_ascii()
         && name.as_bytes()[0].is_ascii_lowercase()
@@ -2288,8 +2260,6 @@ mod guidance_tests {
                 saved: 1,
                 shell: "PowerShell",
             }),
-            new_draft_hint(NewActionKind::Command).into(),
-            new_draft_hint(NewActionKind::Blanks).into(),
             new_draft_hint(NewActionKind::Steps).into(),
             shell_hint("PowerShell"),
             risk_hint(QuickActionRisk::ReadOnly).into(),
@@ -2300,7 +2270,6 @@ mod guidance_tests {
         .into_iter()
         .flat_map(|text| text.lines().map(str::to_owned).collect::<Vec<_>>())
         .chain(help_controls().into_iter().map(|row| row.label))
-        .chain(create_choice_controls().into_iter().map(|row| row.label))
         .chain(
             [
                 BlanksProblem::Empty,
@@ -2507,33 +2476,6 @@ mod guidance_tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_new_page_offers_every_kind_then_one_way_back() {
-        let rows = create_choice_controls();
-        let ids: Vec<&str> = rows
-            .iter()
-            .filter(|row| !row.id.is_empty())
-            .map(|row| row.id.as_str())
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                CREATE_COMMAND_CONTROL_ID,
-                CREATE_BLANKS_CONTROL_ID,
-                CREATE_STEPS_CONTROL_ID,
-                CREATE_SSH_CONTROL_ID,
-                STARTERS_CONTROL_ID,
-                BACK_TO_LIST_CONTROL_ID
-            ]
-        );
-        // Explanations come first so the first highlighted row is an option, and the
-        // plain command is that first option: New then Enter behaves as it always did.
-        let first_option = rows.iter().position(|row| !row.id.is_empty()).unwrap();
-        assert!(rows[..first_option].iter().all(|row| row.id.is_empty()));
-        assert_eq!(rows[first_option].id, CREATE_COMMAND_CONTROL_ID);
-        assert_eq!(rows.last().unwrap().id, BACK_TO_LIST_CONTROL_ID);
     }
 
     #[test]
@@ -3700,12 +3642,7 @@ mod ssh_shortcut_tests {
     }
 
     #[test]
-    fn the_new_page_offers_the_shortcut_and_its_hint_never_promises_a_connection() {
-        let ids = create_choice_controls()
-            .into_iter()
-            .map(|row| row.id)
-            .collect::<Vec<_>>();
-        assert!(ids.iter().any(|id| id == CREATE_SSH_CONTROL_ID));
+    fn the_hint_of_a_new_shortcut_never_promises_a_connection() {
         let hint = new_draft_hint(NewActionKind::SshHost);
         assert!(hint.contains("never connects"), "{hint}");
     }

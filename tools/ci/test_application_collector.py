@@ -948,6 +948,20 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(len(rows), 1000)
             self.assertTrue(all(collector.SEARCH_QUERY.encode() in row for row in rows))
 
+    def test_stream_writes_short_lines_until_its_deadline(self):
+        output = io.BytesIO()
+        with patch.object(workload.sys, 'stdout', SimpleNamespace(buffer=output)), \
+             patch.object(workload.time, 'monotonic', side_effect=[0.0, 1.0, 2.0, 5.0]), \
+             patch.object(workload.time, 'sleep'):
+            workload.stream(5)
+        self.assertEqual(output.getvalue(),
+                         b'benchmark stream 000000\r\nbenchmark stream 000001\r\n')
+
+    def test_window_scenarios_need_an_opted_in_desktop(self):
+        self.assertIn('minimized', collector.DESKTOP)
+        self.assertTrue(collector.INTERACTIVE < collector.DESKTOP)
+        self.assertNotIn('idle', collector.DESKTOP)
+
     def test_hidden_and_infrastructure_windows_are_never_input_targets(self):
         self.assertTrue(native.application_surface('native-window', 1280, 720, 0, 10))
         for args in [('Winit Thread Event Target', 1280, 720, 0, 10),

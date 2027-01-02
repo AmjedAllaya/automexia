@@ -1,14 +1,15 @@
 //! Local SSH profile editing over the existing validated library. No launch authority.
-use super::direct_openssh::{
-    prepare_literal_direct_openssh_typed, split_literal_destination,
-};
+use super::direct_openssh::prepare_literal_direct_openssh_typed;
 use super::forward_spec::{format_forwards, parse_forwards, MAX_FORWARDS_TEXT_BYTES};
+use super::runtime::saved_profile_id;
+use super::saved_servers::{save_edit, suggested_name, RESERVED_NAMES};
+use super::ssh_line::SshLine;
+use super::typed_server;
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
 use automexia_connectivity::connections::{
-    ConnectionProfileV1, IdentityKind, OpaqueReference, SourceKind, TransportDescriptor,
-    MAX_PROFILES,
+    ConnectionProfileV1, IdentityKind, OpaqueReference, TransportDescriptor, MAX_PROFILES,
 };
 use automexia_ui_model::connection_hub::{AccessibilityNode, AccessibilityRole, HubKey};
 use std::{collections::BTreeSet, sync::Arc};
@@ -37,7 +38,7 @@ pub enum ProfileFocus {
 const SAVED_NOTICE: &str = "Connection saved. Saving does not connect or run commands.";
 
 /// The longest connection name, in bytes.
-const NAME_LIMIT: usize = 256;
+const NAME_LIMIT: usize = super::saved_servers::MAX_SERVER_NAME_BYTES;
 
 /// Shown when a field refuses text, so a paste that does not fit is never
 /// dropped without a word.
@@ -45,11 +46,17 @@ const TEXT_TOO_LONG: &str =
     "That text is longer than this field allows and was not added.";
 const TEXT_NOT_ALLOWED: &str =
     "That text has characters this field cannot hold and was not added.";
+/// Shown after a pasted `ssh` command lost options on the way into the form.
+const OPTIONS_LEFT_OUT: &str =
+    "Filled in from that command. It has options a saved connection does not keep, such as a key file; set those for this host in your ssh config.";
 
 /// Forget a refusal once the next edit is accepted, and only a refusal: other
 /// notices, such as a save result, stay until their own action replaces them.
 fn clear_text_notice(notice: &mut Option<&'static str>) {
-    if matches!(*notice, Some(TEXT_TOO_LONG | TEXT_NOT_ALLOWED)) {
+    if matches!(
+        *notice,
+        Some(TEXT_TOO_LONG | TEXT_NOT_ALLOWED | OPTIONS_LEFT_OUT)
+    ) {
         *notice = None;
     }
 }
@@ -89,6 +96,42 @@ pub struct ProfileDraft {
     pub source_id: Option<String>,
     original: Option<ConnectionProfileV1>,
 }
+
+impl ProfileDraft {
+    fn empty() -> Self {
+        Self {
+            name: String::new(),
+            host: String::new(),
+            user: String::new(),
+            port: String::new(),
+            forwards: String::new(),
+            source_id: None,
+            original: None,
+        }
+    }
+
+    /// Put a pasted address or `ssh` command into the fields it names. What it
+    /// leaves open keeps its text.
+    fn fill(&mut self, line: &SshLine) {
+        self.host.clone_from(&line.host);
+        if let Some(user) = &line.user {
+            self.user.clone_from(user);
+        }
+        if let Some(port) = line.port {
+            self.port = port.to_string();
+        }
+        if !line.forwards.is_empty() {
+            self.forwards = format_forwards(&line.forwards).unwrap_or_default();
+        }
+    }
+}
+
+/// What a form for one new connection starts with.
+pub(super) enum ProfileDraftSeed {
+    Server(SshLine),
+    Name(String),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileEditor {
     pub library: Arc<ConnectionLibraryDocument>,
@@ -103,6 +146,12 @@ pub struct ProfileEditor {
     base_revision: u64,
     remove_id: Option<(String, u64)>,
     replace_text: bool,
+    /// Opened for one connection from a list, so it closes instead of showing
+    /// its own list.
+    single: bool,
+    /// The connection a running save is about, and then the one it stored.
+    saving_id: Option<String>,
+    finished: bool,
 }
 impl ProfileEditor {
     pub fn new(snapshot: &HubLibrarySnapshot) -> Self {
@@ -118,7 +167,62 @@ impl ProfileEditor {
             base_revision: snapshot.revision,
             remove_id: None,
             replace_text: false,
+            single: false,
+            saving_id: None,
+            finished: false,
         }
+    }
+    /// A form for one new connection. An address that is already known only
+    /// needs a name, which is offered and replaced by typing.
+    pub(super) fn for_new(snapshot: &HubLibrarySnapshot, seed: ProfileDraftSeed) -> Self {
+        let mut editor = Self::new(snapshot);
+        editor.single = true;
+        let mut draft = ProfileDraft::empty();
+        match seed {
+            ProfileDraftSeed::Server(line) => {
+                draft.fill(&line);
+                draft.name = editor.name_for(&line.host);
+                editor.focus = ProfileFocus::Name;
+                editor.replace_text = true;
+                if !line.left_out.is_empty() {
+                    editor.notice = Some(OPTIONS_LEFT_OUT);
+                }
+            }
+            ProfileDraftSeed::Name(name) => {
+                draft.name = name;
+                editor.focus = ProfileFocus::Host;
+            }
+        }
+        editor.draft = Some(draft);
+        editor
+    }
+    /// A form for one saved connection, or the reason it has none.
+    pub(super) fn for_saved(
+        snapshot: &HubLibrarySnapshot,
+        connection_id: &str,
+    ) -> Result<Self, &'static str> {
+        let mut editor = Self::new(snapshot);
+        editor.single = true;
+        editor.selected = editor
+            .library
+            .profiles
+            .profiles
+            .iter()
+            .position(|profile| saved_profile_id(profile) == connection_id)
+            .ok_or("connection-edit-configured")?;
+        editor.open_draft(false);
+        if editor.draft.is_none() {
+            return Err("connection-edit-advanced");
+        }
+        Ok(editor)
+    }
+    /// The saved connection's identifier in the lists, once, after the form for
+    /// one connection stored it.
+    pub(super) fn take_finished(&mut self) -> Option<String> {
+        if !std::mem::take(&mut self.finished) {
+            return None;
+        }
+        self.saving_id.take()
     }
     pub fn sync(
         &mut self,
@@ -152,6 +256,7 @@ impl ProfileEditor {
                 self.pending = None;
                 self.reset_draft();
                 self.notice = Some(SAVED_NOTICE);
+                self.finished = self.single;
             }
             HubMetadataChangeState::Conflict { request, .. } if *request == pending => {
                 self.pending = None;
@@ -234,7 +339,7 @@ impl ProfileEditor {
             self.notice = None;
         }
     }
-    fn editable(profile: &ConnectionProfileV1) -> bool {
+    pub(super) fn editable(profile: &ConnectionProfileV1) -> bool {
         matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { proxy_jump, .. } if proxy_jump.is_empty())
             && profile.jump_profile_references.is_empty()
             && profile.recipe_references.is_empty()
@@ -252,9 +357,6 @@ impl ProfileEditor {
         let Some(draft) = &self.draft else {
             return ProfileEffect::None;
         };
-        if draft.name.trim().is_empty() {
-            return self.refuse_field(ProfileFocus::Name, "Enter a connection name.");
-        }
         let prepared = match prepare_literal_direct_openssh_typed(
             &draft.host,
             &draft.user,
@@ -265,40 +367,6 @@ impl ProfileEditor {
                 return self.refuse_field(error.field(), error.diagnostic());
             }
         };
-        let mut profile = draft
-            .original
-            .clone()
-            .unwrap_or_else(|| prepared.profile().clone());
-        let expected = draft.original.as_ref().map(|p| p.revision);
-        if let Some(revision) = expected {
-            let Some(next) = revision.checked_add(1) else {
-                self.notice = Some("Connection revision limit reached.");
-                return ProfileEffect::None;
-            };
-            profile.revision = next;
-        } else {
-            if self.library.profiles.profiles.len() >= MAX_PROFILES {
-                self.notice = Some("Saved connection limit reached.");
-                return ProfileEffect::None;
-            }
-            profile.id = format!("saved-{}", self.base_revision);
-            // Revisions are monotonically increasing, but imported IDs may coincide.
-            let ids = self
-                .library
-                .profiles
-                .profiles
-                .iter()
-                .map(|p| p.id.as_str())
-                .collect::<BTreeSet<_>>();
-            let Some(id) = (0..=MAX_PROFILES)
-                .map(|n| format!("{}-{n}", profile.id))
-                .find(|id| !ids.contains(id.as_str()))
-            else {
-                return ProfileEffect::None;
-            };
-            profile.id = id;
-            profile.description.clear();
-        }
         // Untouched text keeps the stored definitions, ids included.
         let unchanged = draft.original.as_ref().is_some_and(|original| {
             format_forwards(&original.tunnels).as_deref() == Some(draft.forwards.as_str())
@@ -313,11 +381,26 @@ impl ProfileEditor {
                 return self.refuse_field(ProfileFocus::Forwards, error.diagnostic());
             }
         };
-        profile.display_name = draft.name.clone();
-        profile.tunnels = tunnels;
-        profile.transport = prepared.profile().transport.clone();
-        profile.public_target = prepared.profile().public_target.clone();
-        profile.identity = prepared.profile().identity.clone();
+        let offered;
+        let name = if draft.name.trim().is_empty() {
+            offered = self.name_for(&draft.host);
+            &offered
+        } else {
+            &draft.name
+        };
+        let (expected, mut profile) = match save_edit(
+            &self.library,
+            draft.original.as_ref(),
+            prepared.profile(),
+            name,
+            tunnels,
+        ) {
+            Ok(saved) => saved,
+            Err(error) => {
+                self.notice = Some(error.diagnostic());
+                return ProfileEffect::None;
+            }
+        };
         if let Some(id) = &draft.source_id {
             let Some(source) = self
                 .library
@@ -336,10 +419,7 @@ impl ProfileEditor {
                 super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER.into();
             profile.identity.public_label = source.display_name.clone();
         }
-        profile.source.kind = SourceKind::User;
-        profile.source.reference = OpaqueReference::new("user-library");
-        profile.source.revision = profile.revision.to_string();
-        profile.approval_fingerprint = None;
+        self.saving_id = Some(saved_profile_id(&profile));
         ProfileEffect::Save {
             revision: self.base_revision,
             edit: LibraryEdit::put_profile(expected, profile),
@@ -386,6 +466,25 @@ impl ProfileEditor {
         self.focus = ProfileFocus::Name;
         self.notice = None;
         self.replace_text = false;
+    }
+    /// The name a connection gets when it is given none; the one `amx connect add`
+    /// would choose.
+    fn name_for(&self, host: &str) -> String {
+        suggested_name(host, |name| {
+            !RESERVED_NAMES
+                .iter()
+                .copied()
+                .chain(
+                    self.library
+                        .profiles
+                        .profiles
+                        .iter()
+                        .map(|profile| profile.display_name.as_str()),
+                )
+                .any(|taken| taken.eq_ignore_ascii_case(name))
+        })
+        .unwrap_or(host)
+        .to_owned()
     }
     /// `<name> copy`, then `<name> copy 2` and so on, so a copy is never
     /// mistaken for the connection it came from. The name stays within its limit.
@@ -452,6 +551,7 @@ impl ProfileEditor {
         match action {
             ProfileAction::Key(key) => return self.key(key),
             ProfileAction::Close => return ProfileEffect::Close,
+            ProfileAction::Cancel if self.single => return ProfileEffect::Close,
             ProfileAction::Cancel => {
                 self.reset_draft();
                 self.notice = None;
@@ -466,15 +566,7 @@ impl ProfileEditor {
             ProfileAction::Add if self.draft.is_none() => {
                 self.base_revision = self.library.revision;
                 self.replace_text = false;
-                self.draft = Some(ProfileDraft {
-                    name: String::new(),
-                    host: String::new(),
-                    user: String::new(),
-                    port: String::new(),
-                    forwards: String::new(),
-                    source_id: None,
-                    original: None,
-                });
+                self.draft = Some(ProfileDraft::empty());
                 self.focus = ProfileFocus::Name;
                 self.notice = None;
             }
@@ -529,29 +621,32 @@ impl ProfileEditor {
                     return ProfileEffect::None;
                 }
                 let replace = self.replace_text;
-                // A destination pasted over an empty or fully selected host
-                // field fills the host, user and port fields together.
+                // An address or an `ssh` command pasted over an empty or fully
+                // selected host field fills every field it names.
                 if self.focus == ProfileFocus::Host && value.chars().nth(1).is_some() {
                     if let Some(draft) = &mut self.draft {
                         if replace || draft.host.is_empty() {
-                            if let Some(parts) = split_literal_destination(&value) {
-                                if parts.host.len() <= 253 {
-                                    draft.host = parts.host;
-                                    if let Some(user) = parts.user {
-                                        draft.user = user;
-                                    }
-                                    if let Some(port) = parts.port {
-                                        draft.port = port;
-                                    }
+                            match typed_server::read(&value) {
+                                Some(Ok(server)) if server.line().host.len() <= 253 => {
+                                    draft.fill(server.line());
                                     self.replace_text = false;
-                                    // A pasted destination fills several fields,
-                                    // so it settles whichever one was refused.
+                                    // It settles whichever field was refused.
                                     clear_text_notice(&mut self.notice);
                                     if self.problem_field.take().is_some() {
                                         self.notice = None;
                                     }
+                                    if !server.line().left_out.is_empty() {
+                                        self.notice = Some(OPTIONS_LEFT_OUT);
+                                    }
                                     return ProfileEffect::None;
                                 }
+                                Some(Err(error)) => {
+                                    return self.refuse_field(
+                                        ProfileFocus::Host,
+                                        error.diagnostic(),
+                                    );
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -669,7 +764,11 @@ impl ProfileEditor {
                 ProfileFocus::Source => ProfileAction::CycleSource(true),
                 ProfileFocus::Save => ProfileAction::Save,
                 ProfileFocus::Cancel => ProfileAction::Cancel,
-                _ => return ProfileEffect::None,
+                ProfileFocus::Name
+                | ProfileFocus::Host
+                | ProfileFocus::User
+                | ProfileFocus::Port
+                | ProfileFocus::Forwards => ProfileAction::Save,
             }),
             _ => ProfileEffect::None,
         }

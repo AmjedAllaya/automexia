@@ -2766,11 +2766,9 @@ impl Renderer {
                     ) {
                         return false;
                     }
-                    // UI text pass. Lazy-init on the first frame with
-                    // a Metal ctx; subsequent calls are no-ops. Runs
-                    // after brush.render / above-text images so UI
-                    // labels sit on top of everything else.
-                    text.init_metal(&context.device, &context.command_queue);
+                    // UI text pass. Runs after brush.render /
+                    // above-text images so UI labels sit on top of
+                    // everything else.
                     text.render_metal_base(
                         render_encoder,
                         [context.size.width, context.size.height],

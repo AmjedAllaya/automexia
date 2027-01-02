@@ -64,25 +64,26 @@ const NOTIFICATION_IDENTITY: rio_notifier::AppIdentity = rio_notifier::AppIdenti
 enum RouteRedrawDecision {
     Ready,
     Unfocused,
-    Occluded,
+    Hidden,
 }
 
 fn prepare_route_redraw(
     pending: Option<&mut crate::context::renderable::PendingUpdate>,
     suppress_unfocused: bool,
-    suppress_occluded: bool,
+    suppress_hidden: bool,
 ) -> RouteRedrawDecision {
     // PTY notifications stay coalesced until the renderer consumes their
     // damage. Keep each pane dirty even when this wake must not draw, so the
-    // existing focus/unocclusion redraw can consume it without another event.
+    // existing focus, unocclusion or restore redraw can consume it without
+    // another event.
     if let Some(pending) = pending {
         pending.set_dirty();
     }
     if suppress_unfocused {
         return RouteRedrawDecision::Unfocused;
     }
-    if suppress_occluded {
-        return RouteRedrawDecision::Occluded;
+    if suppress_hidden {
+        return RouteRedrawDecision::Hidden;
     }
     RouteRedrawDecision::Ready
 }
@@ -335,6 +336,7 @@ pub struct Application<'a> {
     #[cfg(windows)]
     wsl_setup: wsl_setup::WslSetup,
     update_checks: Option<updates::UpdateChecks>,
+    default_terminal: default_terminal::DefaultTerminal,
     wsl_resources: wsl_resources::WslResources,
     /// The questions extensions ask, watched on their own thread.
     decisions: decisions::Decisions,
@@ -461,6 +463,7 @@ impl Application<'_> {
             update_checks: (!apart)
                 .then(|| updates::UpdateChecks::new(event_proxy.clone()))
                 .flatten(),
+            default_terminal: default_terminal::DefaultTerminal::new(apart),
             wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
             decisions: {
                 let proxy = event_proxy.clone();
@@ -1201,10 +1204,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         let suppress_unfocused =
                             self.config.renderer.disable_unfocused_render
                                 && !route.window.is_focused;
-                        let suppress_occluded =
-                            self.config.renderer.disable_occluded_render
-                                && route.window.is_occluded
-                                && !route.window.needs_render_after_occlusion;
+                        let suppress_hidden = route
+                            .window
+                            .defers_output(self.config.renderer.disable_occluded_render);
                         let pending =
                             route.window.screen.ctx_mut().get_by_route_id(route_id).map(
                                 |context| &mut context.renderable_content.pending_update,
@@ -1212,7 +1214,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         match prepare_route_redraw(
                             pending,
                             suppress_unfocused,
-                            suppress_occluded,
+                            suppress_hidden,
                         ) {
                             RouteRedrawDecision::Unfocused => {
                                 if route.window.screen.renderer.scrollbar.needs_redraw() {
@@ -1220,7 +1222,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 }
                                 return;
                             }
-                            RouteRedrawDecision::Occluded => return,
+                            RouteRedrawDecision::Hidden => return,
                             RouteRedrawDecision::Ready => {}
                         }
 
@@ -1257,10 +1259,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         let suppress_unfocused =
                             self.config.renderer.disable_unfocused_render
                                 && !route.window.is_focused;
-                        let suppress_occluded =
-                            self.config.renderer.disable_occluded_render
-                                && route.window.is_occluded
-                                && !route.window.needs_render_after_occlusion;
+                        let suppress_hidden = route
+                            .window
+                            .defers_output(self.config.renderer.disable_occluded_render);
 
                         if let Some(context) =
                             route.window.screen.ctx_mut().get_by_route_id(route_id)
@@ -1268,7 +1269,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             if prepare_route_redraw(
                                 Some(&mut context.renderable_content.pending_update),
                                 suppress_unfocused,
-                                suppress_occluded,
+                                suppress_hidden,
                             ) == RouteRedrawDecision::Ready
                             {
                                 route.request_redraw();
@@ -2027,6 +2028,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::SetDefaultTerminal(set)) => {
                 self.change_default_terminal(set, window_id);
             }
+            RioEventType::Rio(RioEvent::DefaultTerminalQuestion(ask)) => {
+                self.default_terminal_question(ask);
+            }
             RioEventType::Rio(RioEvent::Notice(text)) => {
                 updates::banner_in(&mut self.router, window_id, text);
             }
@@ -2105,6 +2109,21 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
     #[cfg(target_os = "macos")]
     fn open_urls(&mut self, active_event_loop: &ActiveEventLoop, urls: Vec<String>) {
+        // As the default terminal, Automexia is also handed programs to run,
+        // which it asks about first.
+        let urls: Vec<String> = urls
+            .into_iter()
+            .filter(|url| match default_terminal::run_request(url) {
+                Some(file) => {
+                    self.ask_to_run(file);
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        if urls.is_empty() {
+            return;
+        }
         if !self.config.navigation.is_native() {
             let config = &self.config;
             for url in urls {
@@ -2364,20 +2383,21 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         {
                             let scale = route.window.screen.sugarloaf.scale_factor();
                             let size = route.window.screen.sugarloaf.window_size();
-                            if let Some(action) =
-                                route.window.screen.renderer.confirm_quit.hit_test(
-                                    route.window.screen.mouse.x as f32 / scale,
-                                    route.window.screen.mouse.y as f32 / scale,
-                                    (size.width, size.height, scale),
-                                )
-                            {
-                                route.window.screen.renderer.confirm_quit.choose(
-                                    action == crate::renderer::confirm_quit::ConfirmQuitAction::Quit);
+                            let at = (
+                                route.window.screen.mouse.x as f32 / scale,
+                                route.window.screen.mouse.y as f32 / scale,
+                            );
+                            let size = (size.width, size.height, scale);
+                            let card = &mut route.window.screen.renderer.confirm_quit;
+                            if let Some(action) = card.hit_test(at.0, at.1, size) {
+                                card.choose(action);
                                 route
                                     .window
                                     .screen
                                     .answer_close_question(&mut self.router.clipboard);
                                 route.window.screen.answer_report_question();
+                                route.request_redraw();
+                            } else if !card.covers(at.0, at.1, size) && card.set_aside() {
                                 route.request_redraw();
                             }
                         }
@@ -2414,7 +2434,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             ) => {
                                 route.quit();
                             }
-                            None => {}
+                            // The closing confirmation has two buttons.
+                            Some(
+                                crate::renderer::confirm_quit::ConfirmQuitAction::Later,
+                            )
+                            | None => {}
                         }
                     }
                     if state == ElementState::Released && button == MouseButton::Left {
@@ -4005,6 +4029,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             }
 
             WindowEvent::RedrawRequested => {
+                if route.window.is_out_of_sight() {
+                    route.publish_accessibility();
+                    event_loop.set_control_flow(ControlFlow::Wait);
+                    return;
+                }
                 if route.window.screen.settings_view.is_open() {
                     let view = &mut route.window.screen.settings_view;
                     view.set_color_favorites(&self.user_preferences.color_favorites);
@@ -4071,24 +4100,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     }
                 }
 
-                if let Some(adapter) = &mut route.window.accessibility {
-                    let caption = adapter.publish(
-                        &route.window.winit_window,
-                        route.window.is_focused,
-                        || {
-                            route.window.screen.accessibility_frame(matches!(
-                                route.path,
-                                RoutePath::Welcome
-                            ))
-                        },
-                    );
-                    if let Some(action) = caption {
-                        route
-                            .window
-                            .screen
-                            .activate_window_control(action, &route.window.winit_window);
-                    }
-                }
+                route.publish_accessibility();
 
                 #[cfg(target_os = "windows")]
                 if !route.window.initial_frame_rendered {
@@ -4142,6 +4154,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_theme_work(event_loop);
         self.finish_profile_work(event_loop);
         self.finish_update_checks(event_loop);
+        self.finish_default_terminal();
         // Reads the providers' settings from memory only.
         self.decisions.follow();
         #[cfg(windows)]
@@ -4410,7 +4423,7 @@ mod window_damage_tests {
     fn suppressed_route_damage_remains_pending_without_requesting_redraw() {
         for (unfocused, occluded, expected) in [
             (true, false, RouteRedrawDecision::Unfocused),
-            (false, true, RouteRedrawDecision::Occluded),
+            (false, true, RouteRedrawDecision::Hidden),
             (true, true, RouteRedrawDecision::Unfocused),
         ] {
             let mut pending = PendingUpdate::default();
@@ -4452,7 +4465,7 @@ mod window_damage_tests {
         );
         assert_eq!(
             prepare_route_redraw(Some(&mut panes[1]), false, true),
-            RouteRedrawDecision::Occluded,
+            RouteRedrawDecision::Hidden,
         );
         // A repeated wake does not clear pending work or dirty unrelated panes.
         prepare_route_redraw(Some(&mut panes[1]), true, true);
@@ -4477,7 +4490,7 @@ mod window_damage_tests {
         );
         assert_eq!(
             prepare_route_redraw(None, false, true),
-            RouteRedrawDecision::Occluded
+            RouteRedrawDecision::Hidden
         );
     }
 }

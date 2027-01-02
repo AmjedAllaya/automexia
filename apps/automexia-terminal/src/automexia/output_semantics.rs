@@ -287,10 +287,11 @@ fn classify_general_text(text: &str) -> Option<SemanticSeverity> {
         "throttling",
         "unknown",
     ];
-    if WARNING_TERMS
-        .iter()
-        .any(|term| contains_phrase(text, term.trim()))
-    {
+    if WARNING_TERMS.iter().any(|term| {
+        let term = term.trim();
+        contains_phrase(text, term)
+            && !(matches!(term, "waiting" | "pending") && says_none(text))
+    }) {
         return Some(SemanticSeverity::Warning);
     }
 
@@ -528,6 +529,18 @@ fn has_failure_count_or_word(text: &str) -> bool {
     false
 }
 
+/// "0 waiting for you" and "No approvals waiting." report that nothing is held up.
+fn says_none(text: &str) -> bool {
+    let words = text.split_whitespace();
+    words.clone().next().is_some_and(|first| {
+        first.eq_ignore_ascii_case("no") || first.eq_ignore_ascii_case("nothing")
+    }) || words.clone().zip(words.skip(1)).any(|(count, word)| {
+        count == "0"
+            && (starts_ascii_case_insensitive(word, "waiting")
+                || starts_ascii_case_insensitive(word, "pending"))
+    })
+}
+
 fn contains_phrase(text: &str, phrase: &str) -> bool {
     let word = |byte: u8| {
         !byte.is_ascii() || byte.is_ascii_alphanumeric() || b"_-/".contains(&byte)
@@ -622,6 +635,28 @@ mod tests {
             classify_row_text("[DBG] cache miss"),
             Some(SemanticSeverity::Debug)
         );
+    }
+
+    #[test]
+    fn a_line_saying_nothing_waits_is_not_a_warning() {
+        for quiet in [
+            "No approvals waiting.",
+            "nothing is pending",
+            "Automexia agents · 0 panes · 0 waiting for you",
+        ] {
+            assert_eq!(classify_row_text(quiet), None, "{quiet}");
+        }
+        for held in [
+            "1 pane · 1 waiting for you",
+            "10 pending",
+            "web 0/1 Pending",
+        ] {
+            assert_eq!(
+                classify_row_text(held),
+                Some(SemanticSeverity::Warning),
+                "{held}"
+            );
+        }
     }
 
     #[test]

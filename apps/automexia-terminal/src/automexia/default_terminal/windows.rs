@@ -20,7 +20,8 @@ use winreg::RegKey;
 
 pub use handoff::Session;
 
-use super::{Computer, Edition, Registry, EDITIONS};
+use super::registry::{self, Computer, Edition, Registry, State, EDITIONS};
+use super::{Action, Standing};
 
 /// The classes that carry calls between a console host and a terminal, one for
 /// each of `EDITIONS`, in the same order.
@@ -84,7 +85,35 @@ fn missing_is_fine(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
-pub(super) struct CurrentUser;
+fn program() -> io::Result<String> {
+    std::env::current_exe()?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Automexia's folder name cannot be written to the registry.",
+            )
+        })
+}
+
+pub(super) fn standing() -> io::Result<Standing> {
+    if registry::state(&CurrentUser, &program()?)? == State::Active {
+        return Ok(Standing::Chosen);
+    }
+    Ok(match registry::edition_for(&computer()) {
+        Ok(_) => Standing::Other,
+        Err(blocker) => Standing::Unavailable(blocker.message()),
+    })
+}
+
+pub(super) fn perform(action: Action) -> io::Result<String> {
+    registry::apply(&mut CurrentUser, action, &program()?, || {
+        registry::edition_for(&computer()).map(|edition| edition.console_class)
+    })
+}
+
+struct CurrentUser;
 
 impl Registry for CurrentUser {
     fn read(&self, key: &str, value: &str) -> io::Result<Option<String>> {
@@ -125,7 +154,7 @@ fn windows_build() -> Option<(u32, u32)> {
     Some((build.parse().ok()?, revision))
 }
 
-pub(super) fn computer() -> Computer {
+fn computer() -> Computer {
     Computer {
         windows: windows_build(),
         console_files: teletypewriter::console_handoff_available(),
@@ -238,7 +267,10 @@ mod tests {
         assert!(build > 10_000);
         assert!(package_names("Automexia.NoSuchPackage_0000000000000").is_empty());
         for name in computer().packages {
-            assert!(super::super::package_version(&name).is_some(), "{name}");
+            assert!(
+                super::super::registry::package_version(&name).is_some(),
+                "{name}"
+            );
         }
     }
 

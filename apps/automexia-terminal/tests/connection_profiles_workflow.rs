@@ -680,7 +680,7 @@ fn a_refused_save_marks_the_field_to_change_and_editing_it_settles_the_refusal()
     // Each refusal names its own field, moves the cursor there and keeps
     // everything else as typed.
     for (name, host, user, port, field) in [
-        ("", "shell.example.test", "", "", ProfileFocus::Name),
+        ("", "", "", "", ProfileFocus::Host),
         ("Team shell", "", "", "", ProfileFocus::Host),
         ("Team shell", "bad host;rm", "", "", ProfileFocus::Host),
         (
@@ -726,12 +726,7 @@ fn a_refused_save_marks_the_field_to_change_and_editing_it_settles_the_refusal()
         );
 
         // Typing in another field leaves the mark; typing in this one settles it.
-        let other = if field == ProfileFocus::Name {
-            ProfileFocus::Port
-        } else {
-            ProfileFocus::Name
-        };
-        editor.apply(ProfileAction::Focus(other));
+        editor.apply(ProfileAction::Focus(ProfileFocus::Name));
         editor.apply(ProfileAction::Append("x".into()));
         editor.apply(ProfileAction::Backspace);
         assert_eq!(editor.problem_field, Some(field));

@@ -319,6 +319,40 @@ fn checking_the_configuration_and_asking_for_status() {
 }
 
 #[test]
+fn saving_listing_and_removing_servers() {
+    let mut session = Session::new();
+    session.run(&["connect"]);
+    session.run(&["connect", "add", "web-01", "deploy@web.example.com:2222"]);
+    session.run(&["connect", "add", "ssh -A -i key -p 22 ops@db.example.com"]);
+    session.run(&[
+        "connect",
+        "add",
+        "--tag",
+        "production",
+        "shop",
+        "shop.example.com",
+    ]);
+    session.run(&["connect", "add", "web-01", "other.example.com"]);
+    session.run(&["connect", "add", "--replace", "web-01", "other.example.com"]);
+    session.run(&["connect", "add", "ssh", "-J", "bastion", "app"]);
+    session.run(&["connect", "list"]);
+    session.run(&["connect", "list", "--json"]);
+    session.run(&["connect", "list", "--names"]);
+    session.run(&["connect", "db", "--print"]);
+    session.run(&["connect", "sh"]);
+    session.run(&["connect", "list", "--tag", "production"]);
+    session.run(&["connect", "--print", "web-01,tag:production"]);
+    session.run(&["connect", "web-01,db"]);
+    session.run(&["connect", "web,db", "uptime"]);
+    session.run(&["connect", "tag:web", "uptime"]);
+    session.run(&["connect", "db,shop", "uptime"]);
+    session.run(&["connect", "remove", "db"]);
+    session.run(&["connect", "remove", "db", "--yes"]);
+    session.record_files();
+    insta::assert_snapshot!(session.transcript);
+}
+
+#[test]
 fn amx_answers_as_automexia_does() {
     let session = Session::new();
     for args in [

@@ -1428,6 +1428,11 @@ settings. A fixture list that expects only one part never matches the published
 snapshot and stops with "The complete deterministic context fixture was not
 published after startup".
 
+`theme-gallery-windows.ps1` moves the pointer beside a theme card before it moves
+onto it, and waits for the first move to arrive. Two moves in quick succession
+can reach a busy window as one that ends where the pointer already was, which
+reports no move.
+
 Run the explicit Criterion model benchmark with
 `cargo test -p automexia-terminal --locked benchmark_palette_browse_search_and_back -- --ignored --nocapture`.
 It measures the actual palette browse/search/Back path with fixed public input;
