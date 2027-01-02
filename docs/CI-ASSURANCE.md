@@ -579,7 +579,7 @@ The ordinary Linux CI runs as three parallel jobs, each on its own runner:
 | Job | What it owns |
 |---|---|
 | `Rust quality and tests` (`quality`) | Pinned-toolchain and MSRV checks, formatting, Clippy, the isolated terminal-core feature builds, Nextest, the QA runner mutations, the Loom model, documentation tests, and the shell and SSH regressions |
-| `Native Linux UI and image rendering` (`native-ui`) | The image-rendering regression, then the all-feature application driven under X11 and Wayland (sessions, defaults, saved opacity, reset and restart) |
+| `Native Linux UI and image rendering` (`native-ui`) | The image-rendering regression, then the all-feature application driven under X11 and Wayland (sessions, defaults, saved opacity, reset and restart) and the drop-down window shown and hidden by its system-wide key under X11 |
 | `Linux visual baseline` (`visual-baseline`) | The reviewed raster baseline comparison and the visual comparison reports |
 
 They used to be steps of one job that took 66 to 68 minutes end to end, so the

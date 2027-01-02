@@ -411,10 +411,15 @@ jobs:
           driver=$(dpkg -L mesa-vulkan-drivers | awk '/\/lvp_icd[^/]*\.json$/ { print }')
           test -f "$driver"
           export VK_DRIVER_FILES="$driver"
-          timeout --signal=TERM --kill-after=20s 240s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --captures artifacts/native-linux-sessions
+          # The limits here only end a hang. The 16 X11 cases take about 220 s on a
+          # hosted runner and longer on a slow one, so leave them room.
+          timeout --signal=TERM --kill-after=20s 360s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --captures artifacts/native-linux-sessions
           # Includes persisted color-picker keyboard/pointer scenarios in all 16 cases.
           # This is a bounded functional driver, not a performance threshold.
           timeout --signal=TERM --kill-after=20s 600s python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --display-server wayland --captures artifacts/native-wayland-sessions --timeout 580
+      - name: Native Linux drop-down key
+        run: |
+          timeout --signal=TERM --kill-after=20s 120s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/x11-drop-down-key.py --binary target/debug/automexia
       - name: Native Linux start without a Vulkan driver
         run: |
           timeout --signal=TERM --kill-after=20s 240s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --hide-gpu --shell bash --scale 1 --captures artifacts/native-x11-no-gpu --timeout 220
