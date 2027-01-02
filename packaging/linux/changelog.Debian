@@ -1,3 +1,13 @@
+automexia-terminal (0.0.8~alpha-1) unstable; urgency=medium
+
+  * A dropped file's path is now quoted for the shell, so on Windows a file name with `&` or `;` can no longer run a command. Network folders named by terminal output are no longer looked up, and several D-Bus library flaws are fixed on Linux.
+  * Approve an AI agent's requests on cards inside the window (agent workspace, off until turned on), jump to the pane that is waiting, and see in each tab whether a program that reports its status is working, waiting, done or failed.
+  * Automexia now asks whether to be your default terminal, on Windows, Linux and macOS. On Windows it can open an administrator window. Japanese, Chinese and Korean are typed inline, password managers work in forms, and Report a Problem is in the command palette.
+  * Save a server with `amx connect add` and open it by name, or run one command on many. Save the command you just ran as a Quick Action with two keys, and open your installed shells from Profiles. A right click opens a menu, and a screenshot on the clipboard can be pasted into a program.
+  * `amx review` can run tests on the commit you are reading, apply suggested changes, show stacked pull requests, waiting deployments and your issues, and record decisions.
+
+ -- Automexia Contributors <AmjedAllaya@users.noreply.github.com>  Sun, 03 Jan 2027 00:00:00 +0000
+
 automexia-terminal (0.0.7~alpha-1) unstable; urgency=medium
 
   * Clicking a file path or `file://` link in terminal output can no longer run a program or script, and a missing name is no longer searched for on `PATH`.
