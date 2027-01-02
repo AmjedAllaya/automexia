@@ -265,7 +265,7 @@ pub enum ConnectAction {
     /// Save a server from an address or from a whole ssh command.
     #[command(
         override_usage = "automexia connect add [OPTIONS] [NAME] <ADDRESS>\n       automexia connect add [OPTIONS] [NAME] ssh <SSH OPTIONS AND HOST>",
-        after_help = "Examples:\n  automexia connect add web-01 deploy@web.example.com:2222\n  automexia connect add ssh -p 2222 deploy@web.example.com\n  automexia connect add db ssh -L 8080:db.internal:5432 ops@db.example.com\n  automexia connect add --tag production shop admin@shop.example.com\n\nWithout a name, the first part of the host name is used. Ports, users and port forwards are kept. Passwords are never asked for or stored. Options a saved server does not hold are named, not silently dropped; a line with a jump host is refused."
+        after_help = "Examples:\n  automexia connect add web-01 deploy@web.example.com:2222\n  automexia connect add ssh -p 2222 deploy@web.example.com\n  automexia connect add db ssh -L 8080:db.internal:5432 ops@db.example.com\n  automexia connect add app -J bastion deploy@app.example.com\n  automexia connect add shop ssh -i key.pem ec2-user@shop.example.com\n  automexia connect add --tag production shop admin@shop.example.com\n\nWithout a name, the first part of the host name is used. Ports, users, jump hosts, a key file and port forwards are kept. A jump host can be the full name of a saved server. Only the path of a key file is saved, never the key. Passwords are never asked for or stored. Options a saved server does not hold are named, not silently dropped; a line with a proxy command is refused."
     )]
     Add {
         /// Change the address of a server that is already saved.

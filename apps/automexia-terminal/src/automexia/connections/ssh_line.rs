@@ -6,16 +6,17 @@
 //! hand. It is pure: it never runs, resolves or stores anything, and every field
 //! passes the same validator as when it is typed into the Connection Hub.
 //!
-//! Options that would change *where* the connection goes (a jump host, a proxy, a
-//! private configuration file) are refused, because a saved copy without them
-//! would reach another machine. Options that only change *how* the session
-//! behaves are left out and reported.
+//! Jump hosts and a key file are kept. Other options that would change *where*
+//! the connection goes (a proxy command, a private configuration file) are
+//! refused, because a saved copy without them would reach another machine.
+//! Options that only change *how* the session behaves are left out and reported.
 use super::direct_openssh::{
     parse_literal_direct_openssh_port, split_literal_destination,
     validate_literal_direct_openssh_destination, validate_literal_direct_openssh_user,
     LiteralPreparationError,
 };
 use super::forward_spec::{parse_forwards, ForwardError, MAX_FORWARDS_TEXT_BYTES};
+use super::server_access::{check_key_file, parse_jumps, plain_key_file};
 use automexia_connectivity::connections::TunnelDefinitionV1;
 
 /// The longest line that is read at all.
@@ -33,19 +34,13 @@ pub struct SshLine {
     pub host: String,
     pub user: Option<String>,
     pub port: Option<u16>,
+    /// The servers it goes through, first one first.
+    pub jumps: Vec<String>,
+    /// The key file as the line names it, which may depend on its folder.
+    pub key_file: Option<String>,
     pub forwards: Vec<TunnelDefinitionV1>,
     /// Options that a saved connection does not keep, by name only.
     pub left_out: Vec<String>,
-}
-
-impl SshLine {
-    /// Whether the line named a key file, which decides if signing in can work
-    /// without a word of advice.
-    pub fn names_key_file(&self) -> bool {
-        self.left_out
-            .iter()
-            .any(|option| matches!(option.as_str(), "-i" | "-o IdentityFile"))
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +51,7 @@ pub enum SshLineError {
     MissingDestination,
     Destination(LiteralPreparationError),
     Forward(ForwardError),
-    JumpHost,
+    ProxyCommand,
     PrivateConfiguration,
     RemoteCommand,
     MissingValue,
@@ -78,8 +73,8 @@ impl SshLineError {
             }
             Self::Destination(error) => error.diagnostic(),
             Self::Forward(error) => error.diagnostic(),
-            Self::JumpHost => {
-                "That line goes through a jump host or proxy, which a saved server cannot hold yet. Give it a Host block in your OpenSSH configuration and open it by that name."
+            Self::ProxyCommand => {
+                "That line goes through a proxy command, which a saved server cannot hold. Use a jump host with -J, or give it a Host block in your OpenSSH configuration and open it by that name."
             }
             Self::PrivateConfiguration => {
                 "That line uses its own configuration file, which a saved server cannot hold. Use the address it stands for."
@@ -183,6 +178,8 @@ struct Reading {
     destination: Option<String>,
     user: Option<String>,
     port: Option<String>,
+    jumps: Option<String>,
+    key_file: Option<String>,
     forwards: String,
     left_out: Vec<String>,
 }
@@ -201,6 +198,19 @@ impl Reading {
 
     fn port(&mut self, value: &str) {
         self.port.get_or_insert_with(|| value.to_owned());
+    }
+
+    fn jumps(&mut self, value: &str) {
+        self.jumps.get_or_insert_with(|| value.to_owned());
+    }
+
+    /// `ssh` tries every key file it is given; a saved connection holds one.
+    fn key_file(&mut self, value: &str, option: &str) {
+        if self.key_file.is_some() {
+            self.leave_out(format!("another {option}"));
+        } else {
+            self.key_file = Some(plain_key_file(value));
+        }
     }
 
     fn forward(&mut self, kind: char, spec: &str) -> Result<(), SshLineError> {
@@ -240,12 +250,14 @@ impl Reading {
             self.port(value);
         } else if name.eq_ignore_ascii_case("user") {
             self.user(value);
-        } else if ["proxyjump", "proxycommand", "proxyusefdpass"]
+        } else if name.eq_ignore_ascii_case("proxyjump") {
+            self.jumps(value);
+        } else if ["proxycommand", "proxyusefdpass"]
             .iter()
             .any(|route| name.eq_ignore_ascii_case(route))
         {
             if !value.eq_ignore_ascii_case("none") {
-                return Err(SshLineError::JumpHost);
+                return Err(SshLineError::ProxyCommand);
             }
         } else if name.eq_ignore_ascii_case("hostname") {
             // The name after it would be an alias for another address.
@@ -253,7 +265,7 @@ impl Reading {
         } else if name.eq_ignore_ascii_case("remotecommand") {
             return Err(SshLineError::RemoteCommand);
         } else if name.eq_ignore_ascii_case("identityfile") {
-            self.leave_out("-o IdentityFile".into());
+            self.key_file(value, "-o IdentityFile");
         } else {
             self.leave_out(format!("-o {name}"));
         }
@@ -266,7 +278,9 @@ impl Reading {
             'l' => self.user(value),
             'L' | 'R' | 'D' => self.forward(option, value)?,
             'o' => self.named(value)?,
-            'J' | 'W' => return Err(SshLineError::JumpHost),
+            'J' => self.jumps(value),
+            'i' => self.key_file(value, "-i"),
+            'W' => return Err(SshLineError::ProxyCommand),
             'F' => return Err(SshLineError::PrivateConfiguration),
             _ => self.leave_out(format!("-{option}")),
         }
@@ -329,12 +343,25 @@ impl Reading {
                 .map_err(SshLineError::Destination)?,
             None => None,
         };
+        let jumps = match self.jumps.as_deref() {
+            None => Vec::new(),
+            Some(jumps) if jumps.eq_ignore_ascii_case("none") => Vec::new(),
+            Some(jumps) => parse_jumps(jumps).map_err(SshLineError::Destination)?,
+        };
+        let mut left_out = self.left_out;
+        if let Some(path) = &self.key_file {
+            check_key_file(path).map_err(SshLineError::Destination)?;
+            // A connection with a key file always offers only that one.
+            left_out.retain(|option| !option.eq_ignore_ascii_case("-o IdentitiesOnly"));
+        }
         Ok(SshLine {
             host,
             user,
             port,
+            jumps,
+            key_file: self.key_file,
             forwards: parse_forwards(&self.forwards).map_err(SshLineError::Forward)?,
-            left_out: self.left_out,
+            left_out,
         })
     }
 }

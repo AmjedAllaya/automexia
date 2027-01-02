@@ -146,6 +146,15 @@ fn saved_connection_binding_stays_external_and_never_falls_back_to_another_ident
     new_draft(&mut editor);
     editor.apply(ProfileAction::CycleSource(true));
     assert_eq!(editor.source_label(), "Team vault");
+    // A connection has one answer to how it signs in.
+    enter(&mut editor, ProfileFocus::KeyFile, "~/.ssh/id_team");
+    assert!(matches!(
+        editor.apply(ProfileAction::Save),
+        ProfileEffect::None
+    ));
+    assert_eq!(editor.problem_field, Some(ProfileFocus::KeyFile));
+    editor.apply(ProfileAction::SelectAll);
+    editor.apply(ProfileAction::Backspace);
     save(&runtime, &mut editor, ProfileAction::Save);
     assert_eq!(
         editor.library.profiles.profiles[0]
@@ -193,9 +202,9 @@ fn saved_connection_editor_traps_focus_rejects_commands_and_preserves_cancelled_
     let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
     new_draft(&mut editor);
     editor.apply(ProfileAction::Focus(ProfileFocus::Name));
-    // Eight stops (four text fields, forwards, source, Save, Cancel) walked
-    // twice come back to the start without ever leaving the form.
-    for _ in 0..16 {
+    // Ten stops (seven text fields, source, Save, Cancel) walked twice come
+    // back to the start without ever leaving the form.
+    for _ in 0..2 * (ProfileFocus::TEXT.len() + 3) {
         editor.apply(ProfileAction::Key(HubKey::Tab));
         assert!(!matches!(
             editor.focus,
@@ -616,15 +625,13 @@ fn duplicating_refuses_an_empty_list_and_a_profile_with_advanced_settings() {
     new_draft(&mut editor);
     save(&runtime, &mut editor, ProfileAction::Save);
 
-    // A profile with a jump host stays in its library definition, so it cannot
-    // be copied through the form either.
+    // A profile with an environment stays in its library definition, so it
+    // cannot be copied through the form either.
     put_profile_directly(&runtime, |profile| {
-        profile.transport = TransportDescriptor::OpenSshExplicit {
-            host: "shell.example.test".into(),
-            user: Some("operator".into()),
-            port: Some(2222),
-            proxy_jump: vec!["bastion.example.test".into()],
-        };
+        profile.capsule.public_environment = vec![PublicEnvironmentBinding {
+            name: "REGION".into(),
+            value: "example".into(),
+        }];
     });
     let mut editor = ProfileEditor::new(&runtime.snapshot().library);
     editor.apply(ProfileAction::Duplicate);
@@ -750,4 +757,111 @@ fn a_refused_save_marks_the_field_to_change_and_editing_it_settles_the_refusal()
     assert!(editor.problem_field.is_some());
     editor.apply(ProfileAction::Cancel);
     assert!(editor.problem_field.is_none());
+}
+
+/// The end of the command a saved connection opens with, from the user on.
+fn command_end(runtime: &ConnectionHubRuntime, name: &str) -> String {
+    let catalog = runtime.catalog();
+    let entry = catalog
+        .iter()
+        .find(|entry| entry.summary.display_name == name)
+        .unwrap();
+    let command = runtime
+        .prepare_direct_openssh(&entry.summary.id)
+        .unwrap()
+        .user_owned_command();
+    command.split_once("-oTunnel=no ").unwrap().1.to_owned()
+}
+
+#[test]
+fn a_saved_connection_keeps_its_jump_host_and_key_file() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Add);
+    enter(&mut editor, ProfileFocus::Name, "Bastion");
+    enter(
+        &mut editor,
+        ProfileFocus::Host,
+        "admin@bastion.example.test:2200",
+    );
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    new_draft(&mut editor);
+    enter(&mut editor, ProfileFocus::Jump, "bastion");
+    enter(&mut editor, ProfileFocus::KeyFile, "id_team");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let expected = "-l operator -p 2222 -J admin@bastion.example.test:2200 \
+                    -oIdentitiesOnly=yes -i ~/.ssh/id_team shell.example.test";
+    assert_eq!(command_end(&runtime, "Team shell"), expected);
+    let shown = runtime.catalog();
+    let team = shown
+        .iter()
+        .find(|entry| entry.summary.display_name == "Team shell")
+        .unwrap();
+    assert_eq!(team.summary.identity, "~/.ssh/id_team");
+
+    // It is the same after a restart, and the form shows what is stored.
+    drop(runtime);
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    assert_eq!(command_end(&runtime, "Team shell"), expected);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    let team = editor
+        .library
+        .profiles
+        .profiles
+        .iter()
+        .position(|profile| profile.display_name == "Team shell")
+        .unwrap();
+    editor.apply(ProfileAction::Select(team));
+    editor.apply(ProfileAction::Edit);
+    let draft = editor.draft.as_ref().unwrap();
+    assert_eq!(draft.jump, "admin@bastion.example.test:2200");
+    assert_eq!(draft.key_file, "~/.ssh/id_team");
+    assert!(editor
+        .accessibility_tree()
+        .iter()
+        .any(|node| node.name == "key file: ~/.ssh/id_team"));
+
+    // Empty fields go back to a direct connection and OpenSSH's own keys.
+    for field in [ProfileFocus::Jump, ProfileFocus::KeyFile] {
+        editor.apply(ProfileAction::Focus(field));
+        editor.apply(ProfileAction::SelectAll);
+        editor.apply(ProfileAction::Backspace);
+    }
+    save(&runtime, &mut editor, ProfileAction::Save);
+    assert_eq!(
+        command_end(&runtime, "Team shell"),
+        "-l operator -p 2222 shell.example.test"
+    );
+}
+
+#[test]
+fn a_jump_host_or_key_file_that_cannot_be_used_marks_its_field() {
+    let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+    new_draft(&mut editor);
+    for (field, value, reason) in [
+        (ProfileFocus::Jump, "-oProxyCommand=id", "jump host"),
+        (ProfileFocus::Jump, "a b c d e f g h i", "at most 8"),
+        (ProfileFocus::KeyFile, "~/$KEY", "no quotes"),
+        (ProfileFocus::KeyFile, "keys/web.pem", "whole path"),
+    ] {
+        enter(&mut editor, field, value);
+        assert!(matches!(
+            editor.apply(ProfileAction::Save),
+            ProfileEffect::None
+        ));
+        assert_eq!(editor.problem_field, Some(field), "{value}");
+        assert_eq!(editor.focus, field, "{value}");
+        assert!(editor.notice.unwrap().contains(reason), "{value}");
+        editor.apply(ProfileAction::SelectAll);
+        editor.apply(ProfileAction::Backspace);
+        assert_eq!(editor.problem_field, None);
+    }
+    assert!(matches!(
+        editor.apply(ProfileAction::Save),
+        ProfileEffect::Save { .. }
+    ));
 }

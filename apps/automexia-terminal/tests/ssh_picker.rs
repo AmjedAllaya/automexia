@@ -135,10 +135,10 @@ fn an_address_works_with_nothing_saved_and_nothing_scanned() {
 fn a_command_that_would_reach_another_machine_says_why() {
     let root = tempfile::tempdir().unwrap();
     let mut controller = picker(root.path());
-    assert!(controller.commit_ime("ssh -J bastion web"));
+    assert!(controller.commit_ime("ssh -W web:22 bastion"));
     let shown = view(&controller);
     assert!(shown.view.rows.is_empty());
-    assert!(shown.typed_problem.unwrap().contains("jump host"));
+    assert!(shown.typed_problem.unwrap().contains("proxy command"));
     assert_eq!(controller.selected_openssh_command(), None);
 
     // Two commands do not become one search.
@@ -169,6 +169,18 @@ fn a_search_comes_first_until_the_text_can_only_be_an_address() {
     assert_eq!(names(&controller), ["web-old"]);
     controller.set_search_text("ssh old.example.test");
     assert_eq!(names(&controller), ["web-old"]);
+    // Another way there is another connection.
+    for command in [
+        "ssh -J edge old.example.test",
+        "ssh -i ~/.ssh/old old.example.test",
+    ] {
+        controller.set_search_text(command);
+        assert_eq!(names(&controller), ["old.example.test", "web-old"]);
+        assert_eq!(
+            highlighted(&controller).as_deref(),
+            Some("old.example.test")
+        );
+    }
     controller.set_search_text("root@old.example.test");
     assert_eq!(names(&controller), ["root@old.example.test"]);
     controller.set_search_text("nothing-like-it");
@@ -221,7 +233,9 @@ fn the_typed_row_keeps_every_other_row_on_its_own_connection() {
 fn a_typed_address_is_saved_in_one_step_and_then_highlighted() {
     let root = tempfile::tempdir().unwrap();
     let mut controller = picker(root.path());
-    controller.commit_ime("ssh -i key.pem -L 8080:db:80 -p 2222 deploy@web.example.com");
+    controller.commit_ime(
+        "ssh -C -i key.pem -J bastion -L 8080:db:80 -p 2222 deploy@web.example.com",
+    );
     assert!(controller.begin_new_server());
     let editor = controller.profile_editor().unwrap();
     let draft = editor.draft.as_ref().unwrap();
@@ -230,7 +244,12 @@ fn a_typed_address_is_saved_in_one_step_and_then_highlighted() {
         ["web", "web.example.com", "deploy", "2222"]
     );
     assert_eq!(draft.forwards, "L8080:db:80");
-    assert!(editor.notice.unwrap().contains("key file"));
+    // A name without a folder is one of OpenSSH's own, and the form says so.
+    assert_eq!(
+        [&draft.jump, &draft.key_file],
+        ["bastion", "~/.ssh/key.pem"]
+    );
+    assert!(editor.notice.unwrap().contains("does not keep"));
     assert!(editor.notice_is_problem());
 
     // The offered name is replaced by typing, and Enter saves.

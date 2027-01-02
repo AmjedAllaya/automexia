@@ -5,16 +5,17 @@
 
 use std::{fmt, net::Ipv6Addr};
 
+use super::server_access::check_jumps;
 use automexia_connectivity::connections::{
-    prepare_direct_openssh, resolve_connection_plan, review_direct_openssh, AuthState,
-    ConnectionModelErrorCode, ConnectionObservation, ConnectionProfileV1,
-    ConnectionSource, DestinationSurface, DirectOpenSshLaunchBinding,
-    DirectOpenSshPreparation, DirectOpenSshReview, EnvironmentCapsuleTemplate,
-    EnvironmentClassification, EnvironmentKind, EnvironmentRisk, HostTrustState,
-    IdentityKind, IdentityReference, OpaqueReference, PlanContext, ProviderKind,
-    ResolvedConnectionPlan, ResolvedExecutable, SourceKind as ModelSourceKind, ToolState,
-    TransportDescriptor, TransportState, CONNECTION_SCHEMA_VERSION,
-    MAX_DIRECT_OPENSSH_DESTINATION_BYTES,
+    key_file_identity, prepare_direct_openssh, resolve_connection_plan,
+    review_direct_openssh, AuthState, ConnectionModelErrorCode, ConnectionObservation,
+    ConnectionProfileV1, ConnectionSource, DestinationSurface,
+    DirectOpenSshLaunchBinding, DirectOpenSshPreparation, DirectOpenSshReview,
+    EnvironmentCapsuleTemplate, EnvironmentClassification, EnvironmentKind,
+    EnvironmentRisk, HostTrustState, IdentityKind, IdentityReference, OpaqueReference,
+    PlanContext, ProviderKind, ResolvedConnectionPlan, ResolvedExecutable,
+    SourceKind as ModelSourceKind, ToolState, TransportDescriptor, TransportState,
+    CONNECTION_SCHEMA_VERSION, MAX_DIRECT_OPENSSH_DESTINATION_BYTES,
 };
 use automexia_devops_ssh::{
     ConnectionMetadata, ConnectionRecord, IdentityHint, SourceKind,
@@ -240,6 +241,10 @@ pub(super) enum LiteralPreparationError {
     UnsafeDestination,
     UnsafeUser,
     InvalidPort,
+    UnsafeJumpHost,
+    TooManyJumpHosts,
+    UnsafeKeyFile,
+    RelativeKeyFile,
     InvalidModel,
 }
 
@@ -249,6 +254,8 @@ impl LiteralPreparationError {
         match self {
             Self::UnsafeUser => super::ProfileFocus::User,
             Self::InvalidPort => super::ProfileFocus::Port,
+            Self::UnsafeJumpHost | Self::TooManyJumpHosts => super::ProfileFocus::Jump,
+            Self::UnsafeKeyFile | Self::RelativeKeyFile => super::ProfileFocus::KeyFile,
             Self::Required
             | Self::LimitExceeded
             | Self::UnsafeDestination
@@ -266,6 +273,16 @@ impl LiteralPreparationError {
                 "Use an optional user with letters, numbers, dots, underscores, or hyphens."
             }
             Self::InvalidPort => "Use an optional port from 1 through 65535.",
+            Self::UnsafeJumpHost => {
+                "Write each jump host as a saved connection's name, an alias from your ssh config, or user@host:port."
+            }
+            Self::TooManyJumpHosts => "A connection can go through at most 8 jump hosts.",
+            Self::UnsafeKeyFile => {
+                "Write the key file as one path, such as ~/.ssh/id_web. It can have letters, digits, spaces and . _ - + = , @ ( ), but no quotes, $ or %."
+            }
+            Self::RelativeKeyFile => {
+                "Write the whole path of the key file, such as ~/keys/web.pem."
+            }
             Self::InvalidModel => "The SSH route could not be prepared safely.",
         }
     }
@@ -406,19 +423,53 @@ pub(super) fn parse_literal_direct_openssh_port(
         .ok_or(LiteralPreparationError::InvalidPort)
 }
 
-/// Compose transient typed fields into a pure non-activated preparation. The
-/// values are not persisted, added to history, logged, resolved, or executed.
+/// One server as typed, field by field. Empty text means the field was left
+/// open.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LiteralServer<'a> {
+    pub(super) host: &'a str,
+    pub(super) user: &'a str,
+    pub(super) port: &'a str,
+    pub(super) jumps: &'a [String],
+    pub(super) key_file: Option<&'a str>,
+}
+
 pub(super) fn prepare_literal_direct_openssh_typed(
-    destination: &str,
+    host: &str,
     user: &str,
     port: &str,
 ) -> Result<DirectOpenSshPreparation, LiteralPreparationError> {
+    prepare_literal_server(&LiteralServer {
+        host,
+        user,
+        port,
+        ..LiteralServer::default()
+    })
+}
+
+/// Compose transient typed fields into a pure non-activated preparation. The
+/// values are not persisted, added to history, logged, resolved, or executed.
+pub(super) fn prepare_literal_server(
+    server: &LiteralServer<'_>,
+) -> Result<DirectOpenSshPreparation, LiteralPreparationError> {
+    let LiteralServer {
+        host: destination,
+        user,
+        port,
+        jumps,
+        key_file,
+    } = *server;
     validate_literal_direct_openssh_destination(destination)?;
     validate_literal_direct_openssh_user(user)?;
     let port = parse_literal_direct_openssh_port(port)?;
+    check_jumps(jumps)?;
 
-    let id =
-        stable_literal_profile_id(&format!("{user}\u{1f}{destination}\u{1f}{port:?}"));
+    let mut identity = format!("{user}\u{1f}{destination}\u{1f}{port:?}");
+    for part in jumps.iter().map(String::as_str).chain(key_file) {
+        identity.push('\u{1f}');
+        identity.push_str(part);
+    }
+    let id = stable_literal_profile_id(&identity);
     // An IPv6 literal is bracketed in the public target, exactly as the
     // connectivity model composes it, so a trailing port stays unambiguous.
     let display_host = if destination.contains(':') {
@@ -451,15 +502,19 @@ pub(super) fn prepare_literal_direct_openssh_typed(
             host: destination.into(),
             port,
             user: (!user.is_empty()).then(|| user.to_owned()),
-            proxy_jump: Vec::new(),
+            proxy_jump: jumps.to_vec(),
         },
         public_target,
         jump_profile_references: Vec::new(),
-        identity: IdentityReference {
-            kind: IdentityKind::Agent,
-            reference: OpaqueReference::new(format!("{id}-identity")),
-            public_label: "OpenSSH agent or default identity".into(),
-            owner: "open-ssh".into(),
+        identity: match key_file {
+            Some(path) => key_file_identity(path)
+                .map_err(|_| LiteralPreparationError::UnsafeKeyFile)?,
+            None => IdentityReference {
+                kind: IdentityKind::Agent,
+                reference: OpaqueReference::new(format!("{id}-identity")),
+                public_label: "OpenSSH agent or default identity".into(),
+                owner: "open-ssh".into(),
+            },
         },
         capsule: EnvironmentCapsuleTemplate {
             revision: 1,

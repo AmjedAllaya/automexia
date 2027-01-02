@@ -113,35 +113,68 @@ fn forwards_are_kept_with_a_loopback_listener() {
 #[test]
 fn options_that_only_change_the_session_are_named_but_not_kept() {
     let line = parse_line(
-        "ssh -A -i 'my key.pem' -v -v -o ServerAliveInterval=60 -o StrictHostKeyChecking=no ec2-user@web.example.com",
+        "ssh -A -v -v -o ServerAliveInterval=60 -o StrictHostKeyChecking=no ec2-user@web.example.com",
     )
     .unwrap();
-    assert!(line.names_key_file());
     assert_eq!(
         line.left_out,
         [
             "-A",
-            "-i",
             "-v",
             "-o ServerAliveInterval",
             "-o StrictHostKeyChecking"
         ]
     );
-    // The value is private and is never repeated.
-    assert!(!format!("{line:?}").contains("my key"));
-    assert!(!parse_line("ssh -v web").unwrap().names_key_file());
-    assert!(parse_line("ssh -oIdentityFile=~/.ssh/k web")
-        .unwrap()
-        .names_key_file());
+}
+
+#[test]
+fn a_key_file_is_kept_as_the_line_names_it() {
+    for (text, path) in [
+        ("ssh -i 'my key.pem' ec2-user@web", "my key.pem"),
+        ("ssh -i~/.ssh/web web", "~/.ssh/web"),
+        ("ssh -oIdentityFile=~/.ssh/web web", "~/.ssh/web"),
+        ("ssh -o 'IdentityFile \"~/.ssh/a b\"' web", "~/.ssh/a b"),
+        ("ssh -i ~/.ssh/web -o IdentitiesOnly=yes web", "~/.ssh/web"),
+    ] {
+        let line = parse_line(text).unwrap();
+        assert_eq!(line.key_file.as_deref(), Some(path), "{text}");
+        assert!(line.left_out.is_empty(), "{text}");
+    }
+    // ssh tries them all; a saved connection holds one.
+    let line = parse_line("ssh -i a.pem -i b.pem web").unwrap();
+    assert_eq!(line.key_file.as_deref(), Some("a.pem"));
+    assert_eq!(line.left_out, ["another -i"]);
+    // Alone it says nothing about a file.
+    let line = parse_line("ssh -o IdentitiesOnly=yes web").unwrap();
+    assert_eq!(line.key_file, None);
+    assert_eq!(line.left_out, ["-o IdentitiesOnly"]);
+}
+
+#[test]
+fn jump_hosts_are_kept_in_order() {
+    for (text, jumps) in [
+        ("ssh -J bastion web", vec!["bastion"]),
+        (
+            "ssh -J ops@a.example.com:2200,b web",
+            vec!["ops@a.example.com:2200", "b"],
+        ),
+        ("ssh -o ProxyJump=bastion web", vec!["bastion"]),
+        ("ssh -J first -o ProxyJump=second web", vec!["first"]),
+        ("ssh -J none web", vec![]),
+        ("ssh -o ProxyJump=none -o ProxyCommand=none web", vec![]),
+    ] {
+        assert_eq!(parse_line(text).unwrap().jumps, jumps, "{text}");
+    }
 }
 
 #[test]
 fn a_line_that_would_reach_another_machine_is_refused() {
     for (line, error) in [
-        ("ssh -J bastion web", SshLineError::JumpHost),
-        ("ssh -W web:22 bastion", SshLineError::JumpHost),
-        ("ssh -o ProxyJump=bastion web", SshLineError::JumpHost),
-        ("ssh -o 'ProxyCommand nc %h %p' web", SshLineError::JumpHost),
+        ("ssh -W web:22 bastion", SshLineError::ProxyCommand),
+        (
+            "ssh -o 'ProxyCommand nc %h %p' web",
+            SshLineError::ProxyCommand,
+        ),
         ("ssh -F other.conf web", SshLineError::PrivateConfiguration),
         (
             "ssh -o HostName=10.0.0.9 web",
@@ -156,7 +189,6 @@ fn a_line_that_would_reach_another_machine_is_refused() {
     ] {
         assert_eq!(parse_line(line), Err(error), "{line:?}");
     }
-    assert!(parse_line("ssh -o ProxyJump=none web").is_ok());
 }
 
 #[test]
@@ -196,6 +228,18 @@ fn incomplete_and_hostile_lines_are_refused_without_repeating_them() {
         (
             "ssh -l '$(id)' web",
             SshLineError::Destination(LiteralPreparationError::UnsafeUser),
+        ),
+        (
+            "ssh -J '$(id)' web",
+            SshLineError::Destination(LiteralPreparationError::UnsafeJumpHost),
+        ),
+        (
+            "ssh -i '$(id)' web",
+            SshLineError::Destination(LiteralPreparationError::UnsafeKeyFile),
+        ),
+        (
+            "ssh -i '' web",
+            SshLineError::Destination(LiteralPreparationError::UnsafeKeyFile),
         ),
     ] {
         assert_eq!(parse_line(line), Err(error), "{line:?}");
