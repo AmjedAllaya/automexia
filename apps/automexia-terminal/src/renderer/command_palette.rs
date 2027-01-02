@@ -2651,6 +2651,15 @@ fn draw_command_icon(
     }
 }
 
+/// Whether every word of `query_lower` is in `title`. Scattered letters would offer
+/// unrelated choices under the actions that were found.
+fn has_every_word(title: &str, query_lower: &str) -> bool {
+    let title = title.to_lowercase();
+    query_lower
+        .split_whitespace()
+        .all(|word| title.contains(word))
+}
+
 /// Fuzzy match: checks if all query chars appear in order in the target.
 /// Returns a score (higher = better match), or None if no match.
 #[cfg(test)]
@@ -4198,7 +4207,7 @@ impl CommandPalette {
                 let save_keys = self.palette_shortcut(PaletteAction::SaveLastCommand);
                 let matching: Vec<(i32, PaletteRow<'_>)> =
                     home_controls(*home, searching, save_keys)
-                        .filter(|(_, title, _)| score(title).is_some())
+                        .filter(|(_, title, _)| has_every_word(title, &query))
                         .map(|(id, title, detail)| {
                             (
                                 0,
@@ -6565,6 +6574,14 @@ mod tests {
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_search_offers_only_the_choices_that_have_its_words() {
+        assert!(has_every_word("Import and export", ""));
+        assert!(has_every_word("Import and export", "export imp"));
+        assert!(!has_every_word("Import and export", "pod"));
+        assert!(!has_every_word("Import and export", "import pod"));
     }
 
     #[test]

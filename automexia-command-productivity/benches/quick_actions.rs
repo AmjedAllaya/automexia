@@ -398,8 +398,8 @@ fn bounded_search_scoring(criterion: &mut Criterion) {
         shell: ShellKind::Bash,
     };
     for (name, count, padded, query, expected_score) in [
-        ("inventory_1024", 1_024, false, "benchmark 1023", 1432),
-        ("maximum_candidate", 1, true, "ab", -116),
+        ("inventory_1024", 1_024, false, "benchmark 1023", 2_069),
+        ("maximum_candidate", 1, true, "ab", 700),
     ] {
         let mut actions = automexia_command_productivity::actions::parse_quick_actions(
             &source_with_actions(count),

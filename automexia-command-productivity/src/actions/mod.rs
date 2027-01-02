@@ -10,6 +10,7 @@ mod model;
 mod packs;
 mod projection;
 mod provider;
+mod search;
 mod table_row;
 mod usage;
 mod validation;

@@ -75,7 +75,7 @@ class CommandProductivityPolicyTests(unittest.TestCase):
         self.assertEqual(counts["providers"], 11)
         self.assertEqual(counts["threats"], 16)
         self.assertGreater(counts["runtime_files"], 100)
-        self.assertEqual(counts["cp2_pure_action_files"], 10)
+        self.assertEqual(counts["cp2_pure_action_files"], 11)
         self.assertEqual(counts["cp4_pure_action_files"], 1)
         self.assertEqual(counts["cp4_provider_action_files"], 6)
         self.assertEqual(counts["cp5_suggestion_source_files"], 10)
