@@ -550,6 +550,17 @@ fn readable_keys(label: &str) -> String {
         .join("+")
 }
 
+/// A label for configured keys, in this system's words.
+fn keys_label(keys: String) -> String {
+    if crate::bindings::registry::platform_family()
+        == automexia_keybindings::PlatformFamily::Macos
+    {
+        keys.replace("super+", "cmd+")
+    } else {
+        keys
+    }
+}
+
 fn command_presentation(action: PaletteAction) -> RowPresentation {
     use PaletteAction::*;
     match action {
@@ -2807,7 +2818,7 @@ impl CommandPalette {
         for command in COMMANDS {
             let binding = registry_binding_for_command(registry, command.action);
             let label = if let Some(binding) = binding {
-                binding.trigger_label()
+                keys_label(binding.trigger_label())
             } else if strict_profile
                 || legacy_unbinds
                     .iter()
@@ -2919,7 +2930,7 @@ impl CommandPalette {
                         continue;
                     }
                 }
-                label = trigger.to_string();
+                label = keys_label(trigger.to_string());
                 // Dedicated Copy/Paste keys are rare. Prefer an ordinary chord
                 // when available, but retain the hardware key as a fallback.
                 if matches!(

@@ -13,6 +13,8 @@ This page is the practical shortcut guide: the keys users reach for every day, h
 
 Open the command palette with `Ctrl+Shift+P` on Windows/Linux/BSD or `Cmd+Shift+P` on macOS. If you forget a key chord, use the palette rather than guessing.
 
+On macOS the palette's key badges write the Command key as `cmd`.
+
 ## Customize a shortcut in the palette
 
 In current source builds, open the command palette, find a command, and either
