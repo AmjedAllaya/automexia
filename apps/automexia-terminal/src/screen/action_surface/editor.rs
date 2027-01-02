@@ -7,9 +7,10 @@ use crate::automexia::quick_actions::{
 use automexia_command_productivity::actions::{
     materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
     ActionTemplate, QuickActionDocument, QuickActionError, ValidationCode,
-    WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy, MAX_WORKFLOW_STEPS,
-    QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
+    WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy, MAX_STRING_BYTES,
+    MAX_WORKFLOW_STEPS, QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
 };
+use automexia_ui_model::action_values::ValueStep;
 use automexia_ui_model::quick_action_manager::is_editable;
 use automexia_ui_model::quick_actions::{
     blank_question_label, blanks_summary, column_for, column_name_problem,
@@ -739,6 +740,21 @@ impl Screen<'_> {
         if *key == Key::Named(NamedKey::ArrowRight) && modifiers.is_empty() && in_list {
             return repeat || self.show_highlighted_action();
         }
+        if self.renderer.command_palette.is_action_values() {
+            match key {
+                Key::Named(NamedKey::Tab) if modifiers.is_empty() => {
+                    return repeat || self.step_action_value(ValueStep::Next);
+                }
+                Key::Named(NamedKey::Tab) if modifiers == ModifiersState::SHIFT => {
+                    return repeat || self.step_action_value(ValueStep::Previous);
+                }
+                Key::Named(NamedKey::ArrowRight) if modifiers.is_empty() => {
+                    self.edit_suggested_value();
+                    return true;
+                }
+                _ => {}
+            }
+        }
         let command = modifiers
             .intersects(ModifiersState::CONTROL | ModifiersState::SUPER)
             && !modifiers.alt_key();
@@ -747,7 +763,7 @@ impl Screen<'_> {
         };
         if command
             && value.eq_ignore_ascii_case("a")
-            && self.renderer.command_palette.is_action_text()
+            && self.renderer.command_palette.takes_action_text()
         {
             self.renderer.command_palette.select_action_query();
             return true;

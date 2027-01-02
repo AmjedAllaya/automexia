@@ -28,10 +28,10 @@ use std::fmt;
 
 pub use activation::{
     check_value_for_shell, expand_for_shell, expand_ssh_host, merge_action_search_hits,
-    validate_search_query, ActionConflict, ActionIndex, ActionLayer, ActionSearchHit,
-    ExpandedAction, ExpansionError, IndexError, LayerIdentity, PlaceholderBindings,
-    ResolvedSshHost, SearchContext, MAX_EXPANDED_COMMAND_BYTES, MAX_QUERY_BYTES,
-    MAX_SEARCH_RESULTS,
+    preview_for_shell, validate_search_query, ActionConflict, ActionIndex, ActionLayer,
+    ActionSearchHit, ExpandedAction, ExpansionError, IndexError, LayerIdentity,
+    PlaceholderBindings, ResolvedSshHost, SearchContext, MAX_EXPANDED_COMMAND_BYTES,
+    MAX_QUERY_BYTES, MAX_SEARCH_RESULTS,
 };
 pub use imports::{
     build_trusted_task_bridge, looks_like_secret, preview_native_alias_import,
