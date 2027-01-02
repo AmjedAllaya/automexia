@@ -639,6 +639,60 @@ pub fn expand_for_shell(
     })
 }
 
+/// The command as it stands while its values are still being typed. What is filled
+/// in reads exactly as [`expand_for_shell`] would write it, and a blank that has no
+/// value yet, or one this shell cannot take, as `{name}`. It is for reading only.
+pub fn preview_for_shell(
+    action: &QuickAction,
+    shell: ShellKind,
+    bindings: &PlaceholderBindings,
+) -> String {
+    let (executable_id, arguments) = match &action.template {
+        ActionTemplate::TypedArgv {
+            executable_id,
+            arguments,
+        } => (executable_id, arguments),
+        ActionTemplate::RawInsertOnly { text, .. } => return text.clone(),
+        ActionTemplate::Workflow { .. } | ActionTemplate::SshHost { .. } => {
+            return String::new()
+        }
+    };
+    let written = |value: &str| {
+        check_value_for_shell(shell, value)
+            .and_then(|()| quote_argument(shell, value))
+            .ok()
+    };
+    let mut preview = executable_id.clone();
+    for argument in arguments {
+        let word = match argument {
+            ArgumentToken::Literal { value } => {
+                written(value).unwrap_or_else(|| value.clone())
+            }
+            ArgumentToken::Placeholder { name } => {
+                let blank = action
+                    .placeholders
+                    .iter()
+                    .find(|placeholder| placeholder.name == *name);
+                bindings
+                    .get(name)
+                    .filter(|value| {
+                        !value.is_empty() || blank.is_some_and(|blank| !blank.required)
+                    })
+                    .or_else(|| blank.and_then(|blank| blank.default.as_deref()))
+                    .and_then(written)
+                    .unwrap_or_else(|| format!("{{{name}}}"))
+            }
+        };
+        if preview.len() + 1 + word.len() > MAX_EXPANDED_COMMAND_BYTES {
+            preview.push_str(" …");
+            break;
+        }
+        preview.push(' ');
+        preview.push_str(&word);
+    }
+    preview
+}
+
 /// The command that opens one saved SSH host, as the SSH manager prepared it.
 ///
 /// Quick Actions never builds this itself and never stores it: it is asked for

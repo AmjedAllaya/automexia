@@ -50,24 +50,6 @@ impl TableRow {
     }
 }
 
-/// The first placeholder at or after `from` that has no value yet, so a value
-/// the row already supplied is not asked for again.
-pub(super) fn first_unfilled(
-    action: &QuickAction,
-    bindings: &PlaceholderBindings,
-    from: usize,
-) -> usize {
-    let mut index = from;
-    while action
-        .placeholders
-        .get(index)
-        .is_some_and(|placeholder| bindings.get(&placeholder.name).is_some())
-    {
-        index += 1;
-    }
-    index
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,7 +119,6 @@ mod tests {
         let bindings = row(&["web-1", "1/1"]).bindings_for(&action).unwrap();
         assert_eq!(bindings.get("pod"), Some("web-1"));
         assert_eq!(bindings.get("container"), None);
-        assert_eq!(first_unfilled(&action, &bindings, 0), 1);
     }
 
     #[test]
@@ -145,19 +126,6 @@ mod tests {
         let action = pod_action();
         let bindings = row(&["<none>", "1/1"]).bindings_for(&action).unwrap();
         assert_eq!(bindings.get("pod"), None);
-        assert_eq!(first_unfilled(&action, &bindings, 0), 0);
-    }
-
-    #[test]
-    fn a_value_typed_earlier_is_never_asked_for_again() {
-        let action = pod_action();
-        let mut bindings = PlaceholderBindings::default();
-        bindings.insert("pod", "typed");
-        bindings.insert("container", "app");
-        assert_eq!(first_unfilled(&action, &bindings, 0), 2);
-        assert_eq!(first_unfilled(&action, &bindings, 2), 2);
-        // Past the end is simply the end.
-        assert_eq!(first_unfilled(&action, &bindings, 9), 9);
     }
 
     #[test]

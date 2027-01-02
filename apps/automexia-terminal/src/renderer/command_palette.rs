@@ -21,6 +21,7 @@ use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 use std::time::Instant;
 
+mod action_values;
 mod last_command;
 mod navigation;
 use crate::context::command_actions::CommandTarget;
@@ -1334,8 +1335,10 @@ enum PaletteMode {
         notice: String,
         home: HomeState,
     },
-    QuickActionPlaceholder {
+    /// The field for one value of an action, with its rows below it.
+    QuickActionValues {
         prompt: String,
+        controls: Vec<automexia_ui_model::quick_actions::QuickActionControl>,
     },
     QuickActionReview(QuickActionReviewView),
 }
@@ -3344,16 +3347,6 @@ impl CommandPalette {
         }
     }
 
-    pub fn enter_action_placeholder(&mut self, prompt: String) {
-        self.mode = PaletteMode::QuickActionPlaceholder { prompt };
-        self.query.clear();
-        self.selected_index = 0;
-        self.scroll_offset = 0;
-        self.caret_blink_start = Instant::now();
-        self.last_scroll_time = None;
-        self.wheel_accumulated_y = 0.0;
-    }
-
     pub fn enter_action_review(&mut self, view: QuickActionReviewView) {
         // The first rows are the exact, non-actionable command, one row per piece.
         // Focus the primary insert/copy operation right below it, and scroll only
@@ -3370,10 +3363,6 @@ impl CommandPalette {
 
     pub fn is_action_search(&self) -> bool {
         matches!(self.mode, PaletteMode::QuickActions { .. })
-    }
-
-    pub fn is_action_placeholder(&self) -> bool {
-        matches!(self.mode, PaletteMode::QuickActionPlaceholder { .. })
     }
 
     pub fn is_action_review(&self) -> bool {
@@ -3401,19 +3390,19 @@ impl CommandPalette {
     }
 
     pub fn action_query_prefix(&self) -> String {
-        if self.is_action_text() && self.query_selected {
+        if self.takes_action_text() && self.query_selected {
             String::new()
         } else {
             self.query.clone()
         }
     }
     pub fn select_action_query(&mut self) {
-        if self.is_action_text() {
+        if self.takes_action_text() {
             self.query_selected = true;
         }
     }
     pub fn action_query_selected(&self) -> bool {
-        self.is_action_text() && self.query_selected
+        self.takes_action_text() && self.query_selected
     }
 
     /// Reset fractional motion at native gesture boundaries. This never
@@ -3535,7 +3524,7 @@ impl CommandPalette {
                 PaletteMode::QuickActionText { prompt, .. } => prompt.as_str(),
                 PaletteMode::QuickActions { .. } => "Quick Actions",
                 PaletteMode::QuickActionReview(_) => "Review Quick Action",
-                PaletteMode::QuickActionPlaceholder { prompt } => prompt.as_str(),
+                PaletteMode::QuickActionValues { prompt, .. } => prompt.as_str(),
                 PaletteMode::WhatsNew(_) => "What's new",
                 _ => "Items",
             } };
@@ -3831,17 +3820,14 @@ impl CommandPalette {
         if crate::bindings::menu_back_shortcut(
             key,
             modifiers,
-            self.query.is_empty()
-                && !self.is_action_text()
-                && !self.is_action_placeholder(),
+            self.query.is_empty() && !self.takes_action_text(),
         ) {
             if self.is_composing() {
                 return true;
             }
             if self.is_action_search()
                 || self.is_action_page()
-                || self.is_action_text()
-                || self.is_action_placeholder()
+                || self.takes_action_text()
                 || self.is_action_review()
             {
                 // The Screen workflow owner must cancel drafts/reviews first.
@@ -4018,7 +4004,8 @@ impl CommandPalette {
             PaletteMode::QuickActionText { controls, .. } if controls.is_empty() => {
                 vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
-            PaletteMode::QuickActionText { controls, .. } => controls
+            PaletteMode::QuickActionText { controls, .. }
+            | PaletteMode::QuickActionValues { controls, .. } => controls
                 .iter()
                 .map(|control| {
                     (
@@ -4250,9 +4237,6 @@ impl CommandPalette {
                     ));
                 }
                 rows
-            }
-            PaletteMode::QuickActionPlaceholder { .. } => {
-                vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
             PaletteMode::QuickActionReview(view) => {
                 if !view.copy_allowed {
@@ -4715,7 +4699,7 @@ impl CommandPalette {
             PaletteMode::WhatsNew(_) => "Search what's new...",
             PaletteMode::Market(_) => "Search extensions...",
             PaletteMode::QuickActions { .. } => "Search Quick Actions...",
-            PaletteMode::QuickActionPlaceholder { ref prompt } => prompt,
+            PaletteMode::QuickActionValues { ref prompt, .. } => prompt,
             PaletteMode::QuickActionReview(ref view) => &view.title,
         };
         let input_text_width = (input_width
@@ -5094,7 +5078,9 @@ impl CommandPalette {
             } else if matches!(&self.mode, PaletteMode::QuickActionText { controls, .. } if !controls.is_empty())
             {
                 "Type, then Enter | Tab / Arrows: other choices | Esc: back"
-            } else if self.is_action_text() || self.is_action_placeholder() {
+            } else if let PaletteMode::QuickActionValues { controls, .. } = &self.mode {
+                action_values::keys_hint(controls)
+            } else if self.is_action_text() {
                 "Enter: continue | Esc / Alt+Left: back"
             } else if self.is_action_search()
                 && self.get_selected_action_item_id().is_some()

@@ -4196,6 +4196,10 @@ impl Screen<'_> {
         if self.renderer.command_palette.activate_navigation() {
             return;
         }
+        if self.renderer.command_palette.is_action_values() {
+            self.choose_action_value();
+            return;
+        }
         if self.renderer.command_palette.is_action_text() {
             match self.renderer.command_palette.selected_action_control() {
                 Some(control) if control != ACCEPT_TEXT_CONTROL_ID => {
@@ -4215,8 +4219,6 @@ impl Screen<'_> {
             self.renderer.command_palette.selected_last_command_action()
         {
             self.apply_last_command_action(target, action, clipboard);
-        } else if self.renderer.command_palette.is_action_placeholder() {
-            self.submit_action_placeholder(self.renderer.command_palette.query.clone());
         } else if let Some(id) =
             self.renderer.command_palette.get_selected_action_item_id()
         {
