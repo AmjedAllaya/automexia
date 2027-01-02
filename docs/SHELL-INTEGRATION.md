@@ -132,6 +132,10 @@ rows, so the editor can draw its prompt on a row that no prompt mark covers. The
 first `OSC 133;B` of a prompt claims that row as the input row. A later `B`, or
 one a command prints after it started, claims nothing.
 
+`OSC 133;C` at the first column of an empty row means the command line ended
+above it. That row is the start of the output, also when an erase sent after
+Enter, such as PowerShell's, reached it first.
+
 CMD publishes a short identity reference on every prompt to stay below its
 511-character prompt-format limit. Long user and executable names are registered
 once per identity in the terminal's bounded metadata map. Nested shells restore

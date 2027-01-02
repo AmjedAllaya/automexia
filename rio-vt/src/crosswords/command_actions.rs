@@ -522,14 +522,20 @@ impl<U: EventListener> Crosswords<U> {
     pub(super) fn complete_command_input_boundary(&mut self) {
         let cursor = self.grid.cursor.pos;
         let mut line = cursor.row;
-        if self.grid[line].semantic_input.is_none() {
-            if cursor.col != Column(0)
-                || !self.grid[line].is_clear()
-                || line <= self.grid.topmost_line()
-            {
-                return;
-            }
+        // An empty row under the cursor is where the output starts. An erase
+        // sent after Enter, as PowerShell's is, may have claimed it for the
+        // command line; left claimed, the command above is never finished.
+        if cursor.col == Column(0)
+            && line > self.grid.topmost_line()
+            && self.grid[line].is_clear()
+            && self.grid[line]
+                .semantic_input
+                .is_none_or(|input| input.continuation)
+        {
+            self.grid[line].clear_semantic_metadata();
             line -= 1i32;
+        } else if self.grid[line].semantic_input.is_none() {
+            return;
         }
         let prompt_id = self.grid[line].semantic_prompt_id;
         // Inspect only the bounded input suffix ending at C, never search for
