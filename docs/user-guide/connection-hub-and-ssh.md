@@ -42,9 +42,9 @@ whole `ssh` command, and press Enter. It works before you have saved or scanned
 anything. A plain host name is a search first; it is offered as an address when
 nothing matches, or after the matches when it is a full name such as
 `web.example.com`. If a saved server already has that address, you get the saved
-one. Options the command cannot keep, such as `-i key.pem`, are named in the row.
-A command with a jump host is refused, because the same command without it would
-reach another machine.
+one. A jump host (`-J`) and a key file (`-i`) are kept. Options the command cannot
+keep, such as `-C`, are named in the row. A command with a `ProxyCommand` is
+refused, because the same command without it would reach another machine.
 
 **Save it.** `Ctrl+N` opens the form with everything filled in, including a name.
 Type another name if you like, and press Enter. You return to the list with the new
@@ -111,12 +111,22 @@ $ amx connect add ssh -p 2222 deploy@web.example.com
 - **Scripts and finders.** `amx connect list --json` is stable, and
   `amx connect "$(amx connect list --names | fzf)"` picks with a fuzzy finder.
 
-User, port and `-L`, `-R` and `-D` forwards are saved. Other options are not, and
-the command names the ones it left out. A key file (`-i`) is one of them: set
-`IdentityFile` for the host in your OpenSSH configuration, or load the key with
-`ssh-add`. A line with a jump host (`-J`) is refused; give that server a `Host`
-block in your OpenSSH configuration and open it by that name. Passwords are never
-asked for or stored.
+User, port, jump hosts (`-J`), a key file (`-i`) and `-L`, `-R` and `-D` forwards are
+saved. Other options are not, and the command names the ones it left out. Passwords
+are never asked for or stored.
+
+A server behind a bastion takes the bastion's saved name, and a cloud machine takes
+the command its console shows:
+
+```console
+$ amx connect add bastion admin@203.0.113.5:2222
+$ amx connect add app -J bastion deploy@app.example.com
+Saved app (deploy@app.example.com, through admin@203.0.113.5:2222). Open it with: amx connect app
+$ amx connect add shop ssh -i key.pem ec2-user@shop.example.com
+Saved shop (ec2-user@shop.example.com, key file ~/Downloads/key.pem). Open it with: amx connect shop
+```
+
+See [Jump hosts and key files](#jump-hosts-and-key-files) for how both work.
 
 These are the same servers as in the Connection Hub and the SSH picker. Opening
 either shows what you saved at the prompt. The command runs `ssh` in your own
@@ -352,7 +362,7 @@ fill these fields too.
 
 The host field takes the same names, aliases and IPv6 addresses as the single-host
 review. Paste a destination or a whole `ssh` command into it to fill every field it
-names, port forwards included. Tab and Shift+Tab stay within the form. Left/Right or
+names, jump hosts, key file and port forwards included. Tab and Shift+Tab stay within the form. Left/Right or
 Enter changes the credential source. Press Enter in any text field, or on **Save**,
 to save; saving never launches a process.
 Once a save has been accepted, Escape can leave the editor while the save finishes.
@@ -374,11 +384,34 @@ field longer than it allows, or that contains control or bidirectional
 characters, changes nothing and shows a short notice (also announced to screen
 readers) until the next accepted edit. The connection and vault editors behave the
 same way.
-The visual editor handles simple explicit SSH hosts. Advanced imported transports,
-jumps, forwards the notation below cannot say, and recipes retain their existing
+The visual editor handles SSH hosts typed by address. Advanced imported transports,
+forwards the notation below cannot say, and recipes retain their existing
 library definitions and are not silently simplified by this editor. A source-bound
 connection cannot fall back to another identity while managed credential-aware
 launching is unavailable.
+
+### Jump hosts and key files
+
+**Jump host** is the server to go through first. Write a saved connection's full
+name, an alias from your `ssh` configuration, or `user@host:port`, and separate
+several with commas, the first one first. A saved name becomes that connection's
+address when you save, together with the servers it goes through itself. Changing
+the bastion later does not change the servers behind it, so a connection never
+takes another way without you.
+
+**Key file** is the path of the private key for this server, such as
+`~/.ssh/id_web`. A name without a folder is one in `~/.ssh`. Automexia saves the
+path and never reads the key; `ssh` asks for its passphrase as usual. With a key
+file, `ssh` offers only that key, so a server that allows few attempts does not
+turn you away because your agent has many. The path can have letters, digits,
+spaces and `. _ - + = , @ ( )`. Leave the field empty to use your agent's keys.
+Use either a key file or a credential source.
+
+The key file is for the server itself. `ssh` signs in to a jump host with your
+agent's keys or the settings in your `ssh` configuration, so load the key of a
+bastion with `ssh-add`, or give it a `Host` block. A connection that also has port
+forwards ignores your `ssh` configuration file, so its jump hosts need to be
+addresses or saved connections.
 
 ### Port forwards
 

@@ -41,6 +41,7 @@ from that gate.
    configuration file) are refused, because a copy without them would reach
    another machine. Options that only change the session are left out and named.
    A key file is left out with a word on how to set it; its path is not printed.
+   [ADR 0139](0139-jump-hosts-and-key-files.md) keeps jump hosts and a key file.
 7. **Last use is recorded when the person opens a server.** It is a time in the
    existing private metadata file. It orders the list and the Hub's Recent filter.
    A failure to write it never delays or stops a connection.

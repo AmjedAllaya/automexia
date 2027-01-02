@@ -14,6 +14,7 @@ mod planner;
 mod provider_auth;
 mod state;
 mod strict_json;
+mod typed_route;
 mod validation;
 mod workspace;
 
@@ -52,6 +53,10 @@ pub use provider_auth::*;
 pub use state::{apply_auth_event, apply_result_event};
 #[doc(hidden)]
 pub use strict_json::from_json_slice_without_duplicate_keys;
+pub use typed_route::{
+    key_file, key_file_identity, validate_jump_route, validate_key_file,
+    KEY_FILE_IDENTITY_OWNER, MAX_KEY_FILE_BYTES,
+};
 pub use validation::{
     parse_connection_definition_json, parse_connection_intent_json,
     parse_connection_observation_json, parse_connection_receipt_json,

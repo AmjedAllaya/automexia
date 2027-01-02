@@ -63,6 +63,7 @@ migrate to an encrypted version-2 envelope; unsupported newer versions are prese
 A saved file that opens but cannot be understood, such as a damaged one, is renamed
 to `<name>.unreadable` and recovery carries on with a new session; one copy of each
 is kept. Newer versions and files that cannot be decrypted stay where they are.
+The short message about this, like other such messages, shows just above the status bar.
 Only one Automexia process owns this store. Saves coalesce and occur at most every
 10 seconds, plus a final close checkpoint. A sudden crash may lose the latest interval.
 A terminal whose output, size and screen have not changed since the last save costs

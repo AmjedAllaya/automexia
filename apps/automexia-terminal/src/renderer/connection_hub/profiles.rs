@@ -29,11 +29,15 @@ struct ProfileLayout {
     bottom: f32,
 }
 
+/// What the longest hint takes at the form's full width.
+const NOTE_LINES: f32 = 3.0;
+const NOTE_LINE_HEIGHT: f32 = 17.0;
+
 fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout {
     let viewport = Viewport::from_physical(dimensions.0, dimensions.1, dimensions.2);
     let width = (viewport.width - 24.0).clamp(1.0, 780.0);
     let preferred_height = if editor.draft.is_some() {
-        560.0
+        676.0
     } else if editor.confirming_remove {
         240.0
     } else {
@@ -107,15 +111,19 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         });
     } else if let Some(draft) = &editor.draft {
         let available = (footer_y - card.y - 78.0).max(1.0);
-        let count = ((available / 32.0).floor() as usize).clamp(1, 6);
-        let focused: usize = match editor.focus {
-            Focus::Name => 0,
-            Focus::Host => 1,
-            Focus::User => 2,
-            Focus::Port => 3,
-            Focus::Forwards => 4,
-            _ => 5,
+        // A hint or a refusal needs its lines more than the form needs to show
+        // every field at once; the focused field is always in view.
+        let notes = NOTE_LINES * NOTE_LINE_HEIGHT;
+        let available = if available >= notes + 4.0 * 32.0 {
+            available - notes
+        } else {
+            available
         };
+        let count = ((available / 32.0).floor() as usize).clamp(1, Focus::TEXT.len() + 1);
+        let focused = Focus::TEXT
+            .iter()
+            .position(|focus| *focus == editor.focus)
+            .unwrap_or(Focus::TEXT.len());
         let start = focused.saturating_sub(count - 1);
         let row_height = (available / count as f32).min(58.0);
         for (index, (label, value, placeholder, focus, action)) in [
@@ -146,6 +154,20 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 "Optional: usually 22",
                 Focus::Port,
                 Action::Focus(Focus::Port),
+            ),
+            (
+                "Jump host (optional)",
+                draft.jump.clone(),
+                "Optional: a saved connection's name or user@host:port",
+                Focus::Jump,
+                Action::Focus(Focus::Jump),
+            ),
+            (
+                "Key file (optional)",
+                draft.key_file.clone(),
+                "Optional: ~/.ssh/id_web",
+                Focus::KeyFile,
+                Action::Focus(Focus::KeyFile),
             ),
             (
                 "Port forwards (optional)",
@@ -313,6 +335,12 @@ fn field_hint(focus: Focus) -> &'static str {
         }
         Focus::User => "Leave empty to let ssh choose the user.",
         Focus::Port => "Leave empty to let ssh choose the port, usually 22.",
+        Focus::Jump => {
+            "The server to go through first. Separate several with commas. ssh signs in to it with your agent's keys or your ssh config."
+        }
+        Focus::KeyFile => {
+            "Only the path is saved, never the key. A name without a folder means ~/.ssh. Leave it empty to use your agent's keys and ssh's own."
+        }
         Focus::Forwards => {
             "L8080:db.internal:5432 reaches a host through the server. R9000:localhost:3000 shares a local port with the server. D1080 starts a SOCKS proxy. Listeners stay on loopback. A connection with forwards ignores your ssh config file."
         }
@@ -478,7 +506,9 @@ pub(super) fn render(
     };
     let problem = editor.notice_is_problem();
     let message = editor.notice.unwrap_or(message);
-    let line_count = ((layout.bottom - layout.note_y) / 17.0).floor().max(0.0) as usize;
+    let line_count = ((layout.bottom - layout.note_y) / NOTE_LINE_HEIGHT)
+        .floor()
+        .max(0.0) as usize;
     for (index, line) in wrap_without_truncation(
         message,
         ((layout.card.width - 32.0) / 7.0).max(1.0) as usize,
@@ -489,7 +519,7 @@ pub(super) fn render(
     {
         sugarloaf.text_mut().draw(
             layout.card.x + 16.0,
-            layout.note_y + index as f32 * 17.0,
+            layout.note_y + index as f32 * NOTE_LINE_HEIGHT,
             line,
             if problem { &problem_note } else { &muted },
         );
@@ -533,6 +563,8 @@ mod tests {
                 Focus::Host,
                 Focus::User,
                 Focus::Port,
+                Focus::Jump,
+                Focus::KeyFile,
                 Focus::Forwards,
                 Focus::Source,
                 Focus::Save,
@@ -680,15 +712,20 @@ mod tests {
             .iter()
             .filter(|control| control.value.is_some())
             .collect::<Vec<_>>();
-        assert_eq!(fields.len(), 6);
+        assert_eq!(fields.len(), 8);
         assert!(fields.iter().all(|control| control.rect.height >= 42.0));
-        assert!(fields[..5]
+        assert!(fields[..7]
             .iter()
             .all(|control| !control.placeholder.is_empty()));
         // Only the host is needed, so only the host field is marked.
         assert_eq!(fields.iter().filter(|control| control.problem).count(), 1);
         assert!(fields[1].problem);
         // There is room below the form for the three lines of the longest hint.
-        assert!(layout.note_y + 3.0 * 17.0 <= layout.bottom);
+        let notes = NOTE_LINES * NOTE_LINE_HEIGHT;
+        assert!(layout.note_y + notes <= layout.bottom);
+        // A window of 800 by 600 shows fewer fields, and still the whole notice.
+        let small = super::layout(&editor, (800.0, 600.0, 1.0));
+        assert!(small.note_y + notes <= small.bottom);
+        assert!(small.controls.iter().filter(|c| c.value.is_some()).count() >= 7);
     }
 }
