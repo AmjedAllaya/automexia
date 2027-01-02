@@ -1,6 +1,7 @@
 use rio_backend::config::presentation::FooterAppearance;
 #[cfg(test)]
 mod compute_tests;
+pub(crate) mod every_pane;
 mod recovery;
 
 use crate::context::Context;
@@ -381,6 +382,8 @@ pub struct ContextGrid<T: EventListener> {
     border_config: BorderConfig,
     active_border_config: BorderConfig,
     zoomed: Option<ZoomState>,
+    /// What is typed goes to every pane of this tab. Never saved.
+    every_pane: bool,
 }
 
 #[derive(Clone)]
@@ -1345,6 +1348,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
             border_config,
             active_border_config,
             zoomed: None,
+            every_pane: false,
         };
         grid.calculate_positions();
         grid
@@ -2578,6 +2582,8 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         // Rebuild the saved unzoom styles at the new extent and DPI too;
         // otherwise unzoom would restore the pre-park root size and margins.
         let was_zoomed = self.restore_zoom_styles();
+        // A tab that comes back types into its focused pane, like a new one.
+        self.every_pane = false;
         self.width = width;
         self.height = height;
         self.update_scaled_margin(margin);
@@ -2741,6 +2747,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         if self.panel_count() == 1 {
             self.reset_panel_styles_to_flexible();
         }
+        self.settle_every_pane();
         Some(rich_text_ids)
     }
 

@@ -234,6 +234,16 @@ impl Screen<'_> {
                 });
             }
         }
+        if let Some(typing) = grid.pane_typing(&grid.current) {
+            let mut status = Node::new(Role::Status);
+            status.set_label(typing.spoken());
+            status.set_live(Live::Polite);
+            elements.push(Element {
+                key: Key { owner, item: 4098 },
+                parent: Some(key),
+                node: status,
+            });
+        }
         if let Some(notice) = self.renderer.session_footer.notice(context.route_id) {
             let mut status = Node::new(Role::Status);
             status.set_label(sanitize_accessible_text(notice));

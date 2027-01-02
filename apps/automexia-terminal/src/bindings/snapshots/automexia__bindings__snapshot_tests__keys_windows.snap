@@ -127,6 +127,7 @@ ModifiersState(SHIFT | CONTROL) Keycode { key: Character("e"), location: Standar
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("m"), location: Standard } -> OpenExtensionMarketplace [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("l"), location: Standard } -> OpenFontBrowser [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(CONTROL | ALT) Keycode { key: Character("i"), location: Standard } -> PreviewSelectedImage [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+ModifiersState(SHIFT | CONTROL | ALT) Keycode { key: Character("i"), location: Standard } -> TypeIntoEveryPane [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("a"), location: Standard } -> SelectAll [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(CONTROL) Keycode { key: Character("f"), location: Standard } -> SearchForward [when BindingMode(0x0), unless BindingMode(VI)]
 ModifiersState(SHIFT | CONTROL) Keycode { key: Character("f"), location: Standard } -> SearchGlobalForward [when BindingMode(0x0), unless BindingMode(VI)]

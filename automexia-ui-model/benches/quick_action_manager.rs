@@ -79,6 +79,7 @@ fn quick_action_manager(criterion: &mut Criterion) {
                 "",
                 None,
                 None,
+                false,
             ))
         });
     });

@@ -1,7 +1,7 @@
 //! Lifecycle-owned CP2.2 service activation and latest-state search worker.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
     path::{Path, PathBuf},
     sync::{
@@ -13,20 +13,23 @@ use std::{
 
 use automexia_command_productivity::actions::{
     merge_action_search_hits, revalidate_provider_action, validate_search_query,
-    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionSearchHit, IndexError,
-    LayerIdentity, ProviderActionBinding, ProviderActionReview, ProviderActionSnapshot,
-    QuickAction, SearchContext,
+    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionSearchHit,
+    ActionUsage, IndexError, LayerIdentity, ProviderActionBinding, ProviderActionReview,
+    ProviderActionSnapshot, QuickAction, SearchContext, UsageChange,
 };
 use automexia_extension_runtime::{
     BoundedWorker, CompletionWake, RefreshSubmission, WorkerShutdownStatus,
 };
 
+use super::usage::{UsageSaveError, UsageStore};
 use super::{
     apply_import, export_to_path, preview_import, BulkChange, ExportPreview,
     ImportPreview, QuickActionMonitor, QuickActionService, QuickActionStore,
     ServiceStatus, StoreError, StoreErrorCode, TransferError, WorkspaceActionStore,
     WorkspaceTrustStore, WORKSPACE_ACTION_DIRECTORY_NAME, WORKSPACE_ACTION_FILE_NAME,
 };
+
+use crate::automexia::runtime::unix_time_ms;
 
 /// How often an idle worker looks for file watcher events. A search or an edit
 /// wakes it at once, so this only delays seeing a file that another program
@@ -42,6 +45,8 @@ const WORKSPACE_AUTHORIZATION_TTL: Duration = Duration::from_millis(100);
 const WORKSPACE_AUTHORIZATION_TTL: Duration = Duration::from_secs(30);
 const MAX_WORKSPACE_CACHE_ENTRIES: usize = 32;
 const MAX_RESULT_ROUTES: usize = 32;
+/// Uses and pins that wait to be saved. Past this, the oldest is not saved.
+const MAX_USAGE_CHANGES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickActionRuntimeErrorCode {
@@ -154,9 +159,10 @@ struct RouteWorkspaceAuthorization {
 #[derive(Default)]
 struct PendingState {
     latest_by_route: BTreeMap<usize, SearchRequest>,
-    mutations: std::collections::VecDeque<MutationRequest>,
+    mutations: VecDeque<MutationRequest>,
     mutation_routes: BTreeMap<usize, u64>,
     mutation_results: BTreeMap<usize, MutationResult>,
+    usage_changes: VecDeque<UsageChange>,
     shutdown: bool,
 }
 
@@ -243,7 +249,12 @@ struct WorkerShared {
     workspace_trust_root: PathBuf,
     workspace_authorizations: Arc<Mutex<BTreeMap<usize, RouteWorkspaceAuthorization>>>,
     provider_snapshots: Arc<Mutex<BTreeMap<usize, Arc<PublishedProviderSnapshot>>>>,
+    usage: SharedUsage,
+    usage_store: UsageStore,
 }
+
+/// What is known about use and pins, saved or not. Lock it after the pending state.
+type SharedUsage = Arc<Mutex<Arc<ActionUsage>>>;
 
 struct WorkerRun {
     monitor: QuickActionMonitor,
@@ -275,6 +286,7 @@ struct RuntimeInner {
     results: Arc<Mutex<BTreeMap<usize, QuickActionSearchResult>>>,
     workspace_authorizations: Arc<Mutex<BTreeMap<usize, RouteWorkspaceAuthorization>>>,
     provider_snapshots: Arc<Mutex<BTreeMap<usize, Arc<PublishedProviderSnapshot>>>>,
+    usage: SharedUsage,
     next_request: AtomicU64,
     worker: Option<BoundedWorker<WorkerRun>>,
 }
@@ -360,6 +372,40 @@ impl QuickActionRuntime {
         Ok(request_id)
     }
 
+    /// Remembers that the person just used an action, so the ones they use most are
+    /// listed first. It counts at once and is saved by the worker.
+    pub fn record_use(&self, action_id: &str) {
+        self.remember(UsageChange::Used {
+            id: action_id.to_owned(),
+            at_ms: unix_time_ms(),
+        });
+    }
+
+    /// Keeps an action at the top of the list, or lets it go back to its place.
+    pub fn set_pinned(&self, action_id: &str, pinned: bool) {
+        self.remember(UsageChange::Pinned {
+            id: action_id.to_owned(),
+            pinned,
+        });
+    }
+
+    pub fn is_pinned(&self, action_id: &str) -> bool {
+        lock(&self.0.usage).is_pinned(action_id)
+    }
+
+    fn remember(&self, change: UsageChange) {
+        if !self.0.worker_running() {
+            return;
+        }
+        let mut pending = lock(&self.0.pending.0);
+        if pending.shutdown {
+            return;
+        }
+        remember_usage(&mut pending, &self.0.usage, change);
+        drop(pending);
+        self.0.pending.1.notify_all();
+    }
+
     pub fn take_mutation_result(
         &self,
         route_id: usize,
@@ -381,6 +427,8 @@ impl QuickActionRuntime {
     pub fn open(root: impl AsRef<Path>) -> Result<Self, QuickActionRuntimeErrorCode> {
         let store = QuickActionStore::open_or_create(root)?;
         let workspace_trust_root = store.root().join("workspace-trust");
+        let usage_store = UsageStore::new(store.root());
+        let usage = SharedUsage::default();
         let service = QuickActionService::open(store)?;
         let monitor = QuickActionMonitor::start(
             service.clone(),
@@ -404,6 +452,8 @@ impl QuickActionRuntime {
                 workspace_trust_root,
                 workspace_authorizations: Arc::clone(&workspace_authorizations),
                 provider_snapshots: Arc::clone(&provider_snapshots),
+                usage: Arc::clone(&usage),
+                usage_store,
             },
         )
         .ok_or(QuickActionRuntimeErrorCode::WorkerUnavailable)?;
@@ -415,6 +465,7 @@ impl QuickActionRuntime {
             results,
             workspace_authorizations,
             provider_snapshots,
+            usage,
             next_request: AtomicU64::new(1),
             worker: Some(worker),
         })))
@@ -429,6 +480,7 @@ impl QuickActionRuntime {
             results: Arc::new(Mutex::new(BTreeMap::new())),
             workspace_authorizations: Arc::new(Mutex::new(BTreeMap::new())),
             provider_snapshots: Arc::new(Mutex::new(BTreeMap::new())),
+            usage: SharedUsage::default(),
             next_request: AtomicU64::new(1),
             worker: None,
         }))
@@ -857,8 +909,12 @@ fn run_worker(run: WorkerRun) {
         workspace_trust_root,
         workspace_authorizations,
         provider_snapshots,
+        usage,
+        mut usage_store,
     } = shared;
     let mut workspace_cache = WorkspaceIndexCache::new(workspace_trust_root);
+    // Uses and pins another window kept from being saved. They are tried again.
+    let mut unsaved_usage = Vec::new();
     loop {
         if lock(&pending.0).shutdown {
             break;
@@ -867,8 +923,10 @@ fn run_worker(run: WorkerRun) {
         if let Some(request) = mutation {
             let service = monitor.service();
             let mut transfer = None;
+            let mut created = None;
             let saved = match request.operation {
                 ActionMutation::Create(action) => {
+                    created = Some(action.id.clone());
                     service.create(request.revision, action)
                 }
                 ActionMutation::Update(action) => {
@@ -888,6 +946,11 @@ fn run_worker(run: WorkerRun) {
                 index = candidate;
             }
             let mut state = lock(&pending.0);
+            if let (Ok(_), Some(id)) = (&result, created) {
+                // Made to be used: it must not start at the end of a long list.
+                let at_ms = unix_time_ms();
+                remember_usage(&mut state, &usage, UsageChange::Used { id, at_ms });
+            }
             if !state.shutdown
                 && state.mutation_routes.get(&request.route_id)
                     == Some(&request.request_id)
@@ -922,6 +985,7 @@ fn run_worker(run: WorkerRun) {
                     !state.shutdown
                         && state.latest_by_route.is_empty()
                         && state.mutations.is_empty()
+                        && state.usage_changes.is_empty()
                 })
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.shutdown {
@@ -947,8 +1011,10 @@ fn run_worker(run: WorkerRun) {
             }
             std::mem::take(&mut state.latest_by_route)
         };
-        if request.is_empty() {
-            continue;
+        if !request.is_empty() {
+            if let Some(current) = usage_store.changed() {
+                publish_usage(&pending.0, &usage, current, &unsaved_usage);
+            }
         }
         for (_, request) in request {
             if lock(&pending.0).shutdown {
@@ -985,9 +1051,15 @@ fn run_worker(run: WorkerRun) {
                 .as_ref()
                 .map(|authorization| authorization.workspace_identity.clone());
             context.workspace_trusted = authorization.is_some();
-            let search = |index: &ActionIndex| match &request.table_header {
-                Some(header) => index.search_for_table(&request.query, &context, header),
-                None => index.search(&request.query, &context),
+            let known_usage = Arc::clone(&lock(&usage));
+            let now_ms = unix_time_ms();
+            let search = |index: &ActionIndex| {
+                index.search_ranked(
+                    &request.query,
+                    &context,
+                    request.table_header.as_deref(),
+                    |id| known_usage.standing(id, now_ms),
+                )
             };
             let base_hits = search(&request_index).unwrap_or_default();
             let hits = published_provider
@@ -1034,7 +1106,55 @@ fn run_worker(run: WorkerRun) {
             drop(state);
             request.wake.wake();
         }
+        // After the searches, so nobody waits for the disk to see their list.
+        unsaved_usage.extend(std::mem::take(&mut lock(&pending.0).usage_changes));
+        if !unsaved_usage.is_empty() {
+            let snapshot = monitor.service().snapshot();
+            let saved: BTreeSet<&str> = snapshot
+                .actions()
+                .document()
+                .actions
+                .iter()
+                .map(|action| action.id.as_str())
+                .collect();
+            let outcome =
+                usage_store.save(&unsaved_usage, unix_time_ms(), |id| saved.contains(id));
+            match outcome {
+                Ok(current) => {
+                    unsaved_usage.clear();
+                    publish_usage(&pending.0, &usage, current, &unsaved_usage);
+                }
+                Err(UsageSaveError::Busy) => {
+                    let extra = unsaved_usage.len().saturating_sub(MAX_USAGE_CHANGES);
+                    unsaved_usage.drain(..extra);
+                }
+                Err(UsageSaveError::Unavailable) => unsaved_usage.clear(),
+            }
+        }
     }
+}
+
+/// Takes in one use or pin: it counts at once and waits for the worker to save it.
+fn remember_usage(state: &mut PendingState, usage: &SharedUsage, change: UsageChange) {
+    Arc::make_mut(&mut lock(usage)).apply(&change);
+    if state.usage_changes.len() >= MAX_USAGE_CHANGES {
+        state.usage_changes.pop_front();
+    }
+    state.usage_changes.push_back(change);
+}
+
+/// Replaces what is known with what the file says, plus what is not in it yet.
+fn publish_usage(
+    pending: &Mutex<PendingState>,
+    usage: &SharedUsage,
+    mut current: ActionUsage,
+    unsaved: &[UsageChange],
+) {
+    let state = lock(pending);
+    for change in unsaved.iter().chain(&state.usage_changes) {
+        current.apply(change);
+    }
+    *lock(usage) = Arc::new(current);
 }
 
 fn index_for_service(
@@ -1356,6 +1476,163 @@ mod tests {
         );
         let result = runtime.take_result(8, 1).unwrap();
         assert_eq!(result.query, "action 499");
+    }
+
+    /// The identifiers a search finds, in the order the list shows them.
+    fn listed(runtime: &QuickActionRuntime, query: &str) -> Vec<String> {
+        let (sender, receiver) = mpsc::channel();
+        let SearchSubmission::Queued { request_id } = runtime.submit(
+            8,
+            query.into(),
+            context(),
+            Box::new(move || {
+                let _ = sender.send(());
+            }),
+        ) else {
+            panic!("the search must be queued");
+        };
+        receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        let result = runtime.take_result(8, request_id).unwrap();
+        let ids = result.hits.iter().map(|hit| hit.action.id.clone());
+        ids.collect()
+    }
+
+    fn four_saved_actions(root: &Path) -> QuickActionStore {
+        let store = QuickActionStore::open_or_create(root).unwrap();
+        QuickActionService::open(store.clone())
+            .unwrap()
+            .replace(
+                0,
+                automexia_command_productivity::actions::QuickActionDocument {
+                    schema_version: 1,
+                    revision: 1,
+                    actions: (0..4).map(action).collect(),
+                },
+            )
+            .unwrap();
+        store
+    }
+
+    fn wait_for_saved_usage(root: &Path, wanted: impl Fn(&ActionUsage) -> bool) {
+        let path = root.join(super::super::usage::USAGE_FILE_NAME);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| ActionUsage::parse(&bytes).ok())
+            .is_some_and(|usage| wanted(&usage))
+        {
+            assert!(Instant::now() < deadline, "the use was never saved");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    const IDS: [&str; 4] = [
+        "search.action-0",
+        "search.action-1",
+        "search.action-2",
+        "search.action-3",
+    ];
+
+    #[test]
+    fn used_and_pinned_actions_come_first_in_every_window_and_next_time() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actions");
+        let store = four_saved_actions(&path);
+        let before = std::fs::read(path.join("actions.toml")).unwrap();
+        let first = QuickActionRuntime::open(&path).unwrap();
+        let second = QuickActionRuntime::open(&path).unwrap();
+        assert_eq!(listed(&first, ""), IDS);
+        assert_eq!(listed(&second, ""), IDS);
+
+        // It counts at once in the window it happened in.
+        first.record_use(IDS[2]);
+        assert_eq!(listed(&first, "")[0], IDS[2]);
+        wait_for_saved_usage(&path, |usage| !usage.is_empty());
+        // The other window adds to it instead of replacing it.
+        second.set_pinned(IDS[3], true);
+        assert!(second.is_pinned(IDS[3]));
+        wait_for_saved_usage(&path, |usage| usage.is_pinned(IDS[3]));
+        let order = [IDS[3], IDS[2], IDS[0], IDS[1]];
+        assert_eq!(listed(&second, ""), order);
+        assert_eq!(listed(&first, ""), order);
+        assert!(first.is_pinned(IDS[3]));
+
+        drop((first, second));
+        let next_time = QuickActionRuntime::open(&path).unwrap();
+        assert_eq!(listed(&next_time, ""), order);
+        next_time.set_pinned(IDS[3], false);
+        assert_eq!(listed(&next_time, "")[0], IDS[2]);
+        // Using an action never changes what is saved.
+        assert_eq!(
+            std::fs::read(store.root().join("actions.toml")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_new_action_starts_at_the_top() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actions");
+        four_saved_actions(&path);
+        let runtime = QuickActionRuntime::open(&path).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        runtime
+            .submit_mutation(
+                9,
+                1,
+                ActionMutation::Create(action(9)),
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+            )
+            .unwrap();
+        receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(listed(&runtime, "")[0], "search.action-9");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_used_costs_only_the_order() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actions");
+        four_saved_actions(&path);
+        let file = path.join(super::super::usage::USAGE_FILE_NAME);
+
+        // Damaged: it starts again from nothing.
+        std::fs::write(&file, b"{ not json").unwrap();
+        let runtime = QuickActionRuntime::open(&path).unwrap();
+        assert_eq!(listed(&runtime, ""), IDS);
+        runtime.record_use(IDS[1]);
+        wait_for_saved_usage(&path, |usage| !usage.is_empty());
+        drop(runtime);
+
+        // Written by a later version: left as it is, and this version goes on.
+        let later = br#"{"schema_version":99,"better":true}"#;
+        std::fs::write(&file, later).unwrap();
+        let runtime = QuickActionRuntime::open(&path).unwrap();
+        assert_eq!(listed(&runtime, ""), IDS);
+        runtime.record_use(IDS[1]);
+        assert_eq!(listed(&runtime, "")[0], IDS[1]);
+        assert_eq!(listed(&runtime, "")[0], IDS[1]);
+        assert_eq!(std::fs::read(&file).unwrap(), later);
+    }
+
+    #[test]
+    fn a_use_is_saved_once_another_window_has_finished_writing() {
+        use crate::automexia::private_fs::{open_private_lock, WriteLock};
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actions");
+        four_saved_actions(&path);
+        let runtime = QuickActionRuntime::open(&path).unwrap();
+        let writing =
+            WriteLock::try_acquire(open_private_lock(&path.join(".usage.lock")).unwrap())
+                .unwrap();
+        runtime.record_use(IDS[1]);
+        // Searching goes on, and the use counts, while it waits.
+        assert_eq!(listed(&runtime, "")[0], IDS[1]);
+        assert_eq!(listed(&runtime, "")[0], IDS[1]);
+        assert!(!path.join(super::super::usage::USAGE_FILE_NAME).exists());
+        drop(writing);
+        wait_for_saved_usage(&path, |usage| !usage.is_empty());
     }
 
     #[test]

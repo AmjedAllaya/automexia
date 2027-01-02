@@ -2,6 +2,7 @@ pub mod activity;
 pub(crate) mod attention;
 mod closing_routes;
 pub(crate) mod command_actions;
+mod every_pane;
 mod exit;
 pub mod external_tool_runner;
 mod focus;

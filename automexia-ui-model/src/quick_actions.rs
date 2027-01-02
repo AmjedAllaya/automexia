@@ -129,6 +129,8 @@ pub struct QuickActionListItem {
     pub provider_context: bool,
     /// Whether the row opens a saved SSH host, so it can be told apart at a glance.
     pub ssh_host: bool,
+    /// Whether the person keeps it at the top of the list.
+    pub pinned: bool,
 }
 
 impl QuickActionListItem {
@@ -164,7 +166,17 @@ impl QuickActionListItem {
             shadowed_count,
             provider_context: false,
             ssh_host: false,
+            pinned: false,
         }
+    }
+
+    /// Marks the row as one the person keeps at the top.
+    pub fn with_pin(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        if pinned {
+            self.accessibility_label.push_str(", pinned");
+        }
+        self
     }
 
     /// Marks the row as a shortcut to an SSH host. `summary` says which: the
@@ -3786,7 +3798,15 @@ mod ssh_shortcut_tests {
         let action = shortcut(Some("saved-profile-a"), Some("uptime"));
         let all = [action.clone()];
         let page = |status| {
-            manager_detail(&action, &all, ShellKind::Bash, "", None, Some(status))
+            manager_detail(
+                &action,
+                &all,
+                ShellKind::Bash,
+                "",
+                None,
+                Some(status),
+                false,
+            )
         };
         let text = |status| {
             page(status)
@@ -3810,7 +3830,8 @@ mod ssh_shortcut_tests {
             shell: ShellKind::Bash,
             text: "ls".into(),
         };
-        let plain = manager_detail(&ordinary, &[], ShellKind::Bash, "", None, None);
+        let plain =
+            manager_detail(&ordinary, &[], ShellKind::Bash, "", None, None, false);
         assert!(plain.controls.iter().all(|row| row.label != "Host"));
     }
 

@@ -14,10 +14,10 @@ use std::{
 use super::table_row::normalized_header;
 use super::validation::starts_like_ssh_option;
 use super::{
-    validate_quick_actions, ActionScope, ActionTemplate, ArgumentToken, ExecutionMode,
-    PlaceholderSensitivity, ProviderActionBinding, ProviderActionSnapshot, QuickAction,
-    QuickActionDocument, RiskClass, ShellKind, MAX_ACTIONS, MAX_STRING_BYTES,
-    QUICK_ACTION_SCHEMA_VERSION,
+    validate_quick_actions, ActionScope, ActionStanding, ActionTemplate, ArgumentToken,
+    ExecutionMode, PlaceholderSensitivity, ProviderActionBinding, ProviderActionSnapshot,
+    QuickAction, QuickActionDocument, RiskClass, ShellKind, MAX_ACTIONS,
+    MAX_STRING_BYTES, QUICK_ACTION_SCHEMA_VERSION,
 };
 
 pub const MAX_QUERY_BYTES: usize = MAX_STRING_BYTES;
@@ -108,6 +108,8 @@ pub struct ActionSearchHit {
     pub source_revision: u64,
     pub score: i32,
     pub shadowed_count: usize,
+    /// How much the person uses it, and whether they pinned it.
+    pub standing: ActionStanding,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -271,7 +273,9 @@ impl ActionIndex {
         query: &str,
         context: &SearchContext,
     ) -> Result<Vec<ActionSearchHit>, IndexError> {
-        self.search_inner(query, context, None)
+        self.search_ranked(query, context, None::<&[&str]>, |_| {
+            ActionStanding::default()
+        })
     }
 
     /// Like `search`, but only actions whose `table_row` binding matches the
@@ -285,16 +289,22 @@ impl ActionIndex {
         context: &SearchContext,
         header: &[S],
     ) -> Result<Vec<ActionSearchHit>, IndexError> {
-        self.search_inner(query, context, Some(normalized_header(header).as_slice()))
+        self.search_ranked(query, context, Some(header), |_| ActionStanding::default())
     }
 
-    fn search_inner(
+    /// Like `search`, and `search_for_table` when there is a `table_header`, with
+    /// pinned and much used actions first. `standing` says how an action stands.
+    /// It is applied before the result is bounded, so a crowded index cannot push
+    /// a pinned action out of the list. With a query, the match still counts most.
+    pub fn search_ranked<S: AsRef<str>>(
         &self,
         query: &str,
         context: &SearchContext,
-        table_header: Option<&[String]>,
+        table_header: Option<&[S]>,
+        standing: impl Fn(&str) -> ActionStanding,
     ) -> Result<Vec<ActionSearchHit>, IndexError> {
         validate_search_query(query)?;
+        let table_header = table_header.map(normalized_header);
         let normalized = query.trim().to_lowercase();
         let mut winners: BTreeMap<&str, (&IndexedAction, usize)> = BTreeMap::new();
         for entry in self
@@ -311,7 +321,7 @@ impl ActionIndex {
         let mut hits = winners
             .into_values()
             .filter_map(|(entry, shadowed_count)| {
-                if let Some(header) = table_header {
+                if let Some(header) = &table_header {
                     entry
                         .action
                         .table_row
@@ -320,6 +330,12 @@ impl ActionIndex {
                         .then_some(())?;
                 }
                 let score = search_score(&normalized, &entry.action)?;
+                let standing = standing(&entry.action.id);
+                let score = if normalized.is_empty() {
+                    score
+                } else {
+                    score.saturating_add(standing.search_boost())
+                };
                 Some(ActionSearchHit {
                     action: Arc::clone(&entry.action),
                     provider: entry.provider.as_ref().map(Arc::clone),
@@ -327,6 +343,7 @@ impl ActionIndex {
                     source_revision: entry.revision,
                     score,
                     shadowed_count,
+                    standing,
                 })
             })
             .collect::<Vec<_>>();
@@ -378,16 +395,13 @@ pub fn merge_action_search_hits(
 }
 
 fn sort_and_truncate_hits(hits: &mut Vec<ActionSearchHit>) {
-    hits.sort_by(|left, right| {
-        Reverse(left.score)
-            .cmp(&Reverse(right.score))
-            .then_with(|| {
-                left.action
-                    .display_name
-                    .to_lowercase()
-                    .cmp(&right.action.display_name.to_lowercase())
-            })
-            .then_with(|| left.action.id.cmp(&right.action.id))
+    hits.sort_by_cached_key(|hit| {
+        (
+            Reverse(hit.score),
+            Reverse(hit.standing.order()),
+            hit.action.display_name.to_lowercase(),
+            hit.action.id.clone(),
+        )
     });
     hits.truncate(MAX_SEARCH_RESULTS);
 }

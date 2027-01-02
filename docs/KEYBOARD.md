@@ -58,6 +58,7 @@ The configurable action is `CopyTableOutput`; it is also under **Tools** as
 | `Alt+Arrow` | Select the nearest pane geometrically. |
 | `F6` / `Shift+F6` | Cycle to next / previous pane. |
 | `Ctrl+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. See [program and agent status](guide/terminal-experience.md#program-and-agent-status). |
+| `Ctrl+Alt+Shift+I` | [Type into every pane](user-guide/workspace.md#type-into-every-pane) of the tab, or into one again. |
 | `Alt+Shift+Arrow` | Resize the selected split on Windows: its divider moves the way the arrow points. |
 | `Ctrl+Alt+Shift+Arrow` | Resize the selected split on Linux/BSD: its divider moves the way the arrow points. |
 
@@ -92,7 +93,7 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `F11` or `Alt+Enter` | Toggle fullscreen on Windows. |
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
-| `Ctrl+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Ctrl+E` edits it and `Ctrl+C` copies it. |
+| `Ctrl+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Ctrl+E` edits it, `Ctrl+C` copies it and `Ctrl+P` pins it to the top. |
 | `Ctrl+Shift+E` | Save the last command as a Quick Action: shows it, suggests a name, Enter saves. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
@@ -177,6 +178,7 @@ adds Enter to an unfinished command.
 | `Cmd+Alt+Arrow` | Select a neighboring pane. |
 | `Cmd+]` / `Cmd+[` | Cycle next / previous pane. |
 | `Cmd+Shift+I` | Go to the pane whose program waits for you, or finished or failed unnoticed. |
+| `Cmd+Alt+Shift+I` | [Type into every pane](user-guide/workspace.md#type-into-every-pane) of the tab, or into one again. |
 | `Ctrl+Cmd+Arrow` | Resize the selected split: its divider moves the way the arrow points. |
 | `Cmd+C` / `Cmd+V` | Copy / paste. `Ctrl+C` remains selection-aware as described above. |
 | `Cmd+A` | Select all. |
@@ -188,7 +190,7 @@ adds Enter to an unfinished command.
 | `Ctrl+Cmd+F` | Toggle fullscreen. |
 | `Cmd+Alt+I` | Preview selected image. |
 | `Cmd+Shift+P` | Open command palette. |
-| `Cmd+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Cmd+E` edits it and `Cmd+C` copies it. |
+| `Cmd+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Cmd+E` edits it, `Cmd+C` copies it and `Cmd+P` pins it to the top. |
 | `Cmd+Shift+L` | List registered font families. |
 | `Cmd+Alt+Shift+T` | Toggle light/dark appearance. |
 | `Cmd+,` | Open the configuration file. |
@@ -459,7 +461,8 @@ SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,
 SplitRight, SplitDown, CloneSplitRight, CloneSplitDown,
 SelectNextSplit, SelectPrevSplit, SelectPaneLeft, SelectPaneRight,
-SelectPaneUp, SelectPaneDown, JumpToWaitingPane, SelectNextSplitOrTab,
+SelectPaneUp, SelectPaneDown, JumpToWaitingPane, TypeIntoEveryPane,
+SelectNextSplitOrTab,
 SelectPrevSplitOrTab, MoveDividerUp, MoveDividerDown, MoveDividerLeft,
 MoveDividerRight, ToggleViMode, ToggleAppearanceTheme, ToggleFullscreen,
 OpenCommandPalette, OpenConnectionHub, OpenActionCenter, SaveLastCommand,
@@ -552,6 +555,16 @@ The classic profile adds `Ctrl+Shift+E` (Windows/Linux/BSD) or `Cmd+Shift+E`
 search and Vi modes. It reads the command that finished last in the pane, asks for
 a name and saves it; nothing runs and nothing is written to the pane. See
 [Save a command in two keys](user-guide/quick-actions.md#save-a-command-in-two-keys).
+
+## Type into every pane
+
+The classic profile adds `Ctrl+Alt+Shift+I` (Windows/Linux/BSD) or
+`Cmd+Alt+Shift+I` (macOS) for **Type Into Every Pane**, also in the command
+palette. `TypeIntoEveryPane` is a configurable action. It works while a
+full-screen program is open, so typing can always be brought back to one pane, and
+is inactive in search and Vi modes. Keys that Automexia acts on itself, such as
+copying or moving between panes, still act on the selected pane only. See
+[Type into every pane](user-guide/workspace.md#type-into-every-pane).
 
 ## Git screen command
 

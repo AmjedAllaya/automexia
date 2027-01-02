@@ -18,7 +18,7 @@ use automexia_ui_model::quick_action_manager::{
     MANAGER_BULK_ON_CONTROL_ID, MANAGER_CONFIRM_DELETE_CONTROL_ID,
     MANAGER_DELETE_CONTROL_ID, MANAGER_DUPLICATE_CONTROL_ID, MANAGER_EDIT_CONTROL_ID,
     MANAGER_FILTER_CONTROL_ID, MANAGER_OPEN_PREFIX, MANAGER_PAGE_TITLE,
-    MANAGER_TOGGLE_CONTROL_ID, MANAGER_UNDO_CONTROL_ID,
+    MANAGER_PIN_CONTROL_ID, MANAGER_TOGGLE_CONTROL_ID, MANAGER_UNDO_CONTROL_ID,
 };
 
 /// The page of the manager that is open. Only identifiers are kept; every page
@@ -254,6 +254,7 @@ impl Screen<'_> {
             MANAGER_UNDO_CONTROL_ID => self.manager_undo(),
             MANAGER_EDIT_CONTROL_ID => self.manager_edit(false),
             MANAGER_DUPLICATE_CONTROL_ID => self.manager_edit(true),
+            MANAGER_PIN_CONTROL_ID => self.manager_pin(),
             MANAGER_TOGGLE_CONTROL_ID => self.manager_toggle(),
             MANAGER_DELETE_CONTROL_ID => {
                 if let Some(View::Detail(id)) = self.action_surface.manager.view.clone() {
@@ -409,6 +410,7 @@ impl Screen<'_> {
                         &notice,
                         undo.as_deref(),
                         ssh_host_status(action, standing.as_ref()),
+                        self.action_surface.runtime.is_pinned(&id),
                     )
                 });
                 (View::Detail(id), page, None)
@@ -489,6 +491,19 @@ impl Screen<'_> {
             .runtime
             .service()
             .map(|service| service.snapshot())
+    }
+
+    /// Keeps the action being looked at at the top of the list, or lets it go.
+    fn manager_pin(&mut self) {
+        let Some(View::Detail(id)) = self.action_surface.manager.view.clone() else {
+            return;
+        };
+        let runtime = &self.action_surface.runtime;
+        runtime.set_pinned(&id, !runtime.is_pinned(&id));
+        let manager = &mut self.action_surface.manager;
+        manager.notice.clear();
+        manager.focus = Some(MANAGER_PIN_CONTROL_ID.into());
+        self.show_manager();
     }
 
     fn manager_toggle(&mut self) {
