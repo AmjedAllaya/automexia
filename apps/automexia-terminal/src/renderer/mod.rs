@@ -1232,10 +1232,17 @@ impl Renderer {
                 .render(sugarloaf, dimensions, &self.named_colors);
         }
         if self.confirm_quit.is_active() || self.confirm_quit.has_notice() {
+            let footer = self.presentation.interface.footer;
+            let bar = if footer.is_visible() {
+                footer.height()
+            } else {
+                0.0
+            };
             self.confirm_quit.render(
                 sugarloaf,
                 dimensions,
                 &ui_theme::UiTheme::from_colors(&self.named_colors),
+                bar,
             );
         }
     }
