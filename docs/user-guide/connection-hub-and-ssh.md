@@ -174,6 +174,47 @@ These are the same servers as in the Connection Hub and the SSH picker. Opening
 either shows what you saved at the prompt. The command runs `ssh` in your own
 pane, so **Connect** in the Hub stays off as before.
 
+### Import servers from a cloud or a list
+
+Save all the servers of a cloud account in one step. Automexia asks the cloud's own
+command, `aws`, `gcloud` or `az`, so sign in there first. It shows what it found and
+saves it after you agree:
+
+```console
+$ amx connect import aws --user ec2-user --key ~/.ssh/shop.pem -- --region eu-west-1
+Asking aws for your servers.
+  shop-db   ec2-user@203.0.113.6  new
+  shop-web  ec2-user@203.0.113.5  new
+Save 2 servers? (y, n, or part of a name to keep only those) y
+Saved 2 new servers. Open one with: amx connect shop-db
+```
+
+- **Choose.** At the question, part of a name keeps only the servers with it. Words
+  after `--` go to the cloud's command: `-- --profile prod`, `-- --project shop` or
+  `-- --resource-group web`.
+- **Import again** whenever you like. New servers are added, and a server that got
+  another address is brought up to date. Names, tags and ports you changed stay.
+  Nothing is removed: use `amx connect remove` for that.
+- **Behind a bastion or a VPN**, add `--private` for the private addresses, and
+  `--jump bastion` to go through a saved server.
+- **Tags.** Each server gets the tag `aws`, `gcloud` or `azure`, and the ones you add
+  with `--tag`. A label `env`, `environment` or `stage` becomes a tag too, and
+  `prod` becomes `production`, which asks before it opens. So
+  `amx connect tag:aws uptime` runs on all of them.
+- **Left out** are Windows machines and machines without an address, and the command
+  says how many.
+
+Any other tool can feed a list. Each line is a name and an address, or a whole `ssh`
+command:
+
+```console
+$ hcloud server list -o noheader -o columns=name,ipv4 | amx connect import - --tag hetzner --yes
+$ amx connect import - --yes < servers.txt
+```
+
+Without `--yes` the command shows what it would save and ends. Automexia never sees
+your cloud credentials, and asks a cloud only when you run this command.
+
 ### Run one command on several servers
 
 Name the servers with commas, or give them a tag and use that:

@@ -132,6 +132,8 @@ pub enum LibraryEdit {
         expected_entity_revision: Option<u64>,
         profile: Box<ConnectionProfileV1>,
     },
+    /// Store several connections at once: all of them or none.
+    PutProfiles { profiles: Vec<ProfilePut> },
     RemoveProfile {
         expected_entity_revision: u64,
         profile_id: String,
@@ -156,6 +158,14 @@ pub enum LibraryEdit {
     /// revision is the only guard: preferences hold no entity, approval or
     /// credential, so a save never invalidates anything.
     SetPreferences { preferences: HubPreferences },
+}
+
+/// One connection of [`LibraryEdit::PutProfiles`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfilePut {
+    /// The revision it replaces; absent for a new connection.
+    pub expected_entity_revision: Option<u64>,
+    pub profile: ConnectionProfileV1,
 }
 
 impl LibraryEdit {
@@ -1020,6 +1030,65 @@ fn validate_entity_revision(
         _ => Err(LibraryError::new(LibraryErrorCode::InvalidEdit)),
     }
 }
+
+/// Put one connection into the document and bring what refers to it up to date.
+/// Returns how many approvals that ended.
+fn put_profile(
+    document: &mut ConnectionLibraryDocument,
+    expected_entity_revision: Option<u64>,
+    mut profile: ConnectionProfileV1,
+) -> Result<usize, LibraryError> {
+    let existing_index = document
+        .profiles
+        .profiles
+        .iter()
+        .position(|candidate| candidate.id == profile.id);
+    validate_entity_revision(
+        existing_index.map(|index| document.profiles.profiles[index].revision),
+        expected_entity_revision,
+        profile.revision,
+    )?;
+    validate_profile_document(&ConnectionProfileDocumentV1 {
+        schema_version: 1,
+        revision: 0,
+        profiles: vec![profile.clone()],
+    })
+    .map_err(|_| LibraryError::new(LibraryErrorCode::InvalidEdit))?;
+    let mut invalidated = clear_approval(&mut profile.approval_fingerprint);
+    let profile_fingerprint = fingerprint_profile(&profile)
+        .map_err(|_| LibraryError::new(LibraryErrorCode::InvalidEdit))?;
+    let profile_id = profile.id.clone();
+    if let Some(index) = existing_index {
+        document.profiles.profiles[index] = profile.clone();
+    } else {
+        if document.profiles.profiles.len() >= MAX_PROFILES {
+            return Err(LibraryError::new(LibraryErrorCode::InvalidEdit));
+        }
+        document.profiles.profiles.push(profile.clone());
+    }
+    let recipe_fingerprints = profile
+        .recipe_references
+        .iter()
+        .map(|reference| reference.fingerprint.clone())
+        .collect::<Vec<_>>();
+    for workspace in &mut document.workspaces.workspaces {
+        let mut changed = false;
+        for connection in &mut workspace.connections {
+            if connection.profile_id == profile_id {
+                connection.profile_revision = profile.revision;
+                connection.profile_fingerprint = profile_fingerprint.clone();
+                connection.recipe_fingerprints = recipe_fingerprints.clone();
+                changed = true;
+            }
+        }
+        if changed {
+            workspace.revision = next_entity_revision(workspace.revision)?;
+            invalidated += clear_approval(&mut workspace.approval_fingerprint);
+        }
+    }
+    Ok(invalidated)
+}
+
 pub fn preview_library_edit(
     current: &ConnectionLibraryDocument,
     edit: LibraryEdit,
@@ -1082,58 +1151,24 @@ pub fn preview_library_edit(
             expected_entity_revision,
             profile,
         } => {
-            let mut profile = *profile;
-            let existing_index = document
-                .profiles
-                .profiles
-                .iter()
-                .position(|candidate| candidate.id == profile.id);
-            validate_entity_revision(
-                existing_index.map(|index| document.profiles.profiles[index].revision),
-                expected_entity_revision,
-                profile.revision,
-            )?;
-            validate_profile_document(&ConnectionProfileDocumentV1 {
-                schema_version: 1,
-                revision: 0,
-                profiles: vec![profile.clone()],
-            })
-            .map_err(|_| LibraryError::new(LibraryErrorCode::InvalidEdit))?;
-            invalidated_approval_count +=
-                clear_approval(&mut profile.approval_fingerprint);
-            let profile_fingerprint = fingerprint_profile(&profile)
-                .map_err(|_| LibraryError::new(LibraryErrorCode::InvalidEdit))?;
             let profile_id = profile.id.clone();
-            if let Some(index) = existing_index {
-                document.profiles.profiles[index] = profile.clone();
-            } else {
-                if document.profiles.profiles.len() >= MAX_PROFILES {
-                    return Err(LibraryError::new(LibraryErrorCode::InvalidEdit));
-                }
-                document.profiles.profiles.push(profile.clone());
-            }
-            let recipe_fingerprints = profile
-                .recipe_references
-                .iter()
-                .map(|reference| reference.fingerprint.clone())
-                .collect::<Vec<_>>();
-            for workspace in &mut document.workspaces.workspaces {
-                let mut changed = false;
-                for connection in &mut workspace.connections {
-                    if connection.profile_id == profile_id {
-                        connection.profile_revision = profile.revision;
-                        connection.profile_fingerprint = profile_fingerprint.clone();
-                        connection.recipe_fingerprints = recipe_fingerprints.clone();
-                        changed = true;
-                    }
-                }
-                if changed {
-                    workspace.revision = next_entity_revision(workspace.revision)?;
-                    invalidated_approval_count +=
-                        clear_approval(&mut workspace.approval_fingerprint);
-                }
-            }
+            invalidated_approval_count +=
+                put_profile(&mut document, expected_entity_revision, *profile)?;
             format!("profile:{profile_id}")
+        }
+        LibraryEdit::PutProfiles { profiles } => {
+            if profiles.is_empty() || profiles.len() > MAX_PROFILES {
+                return Err(LibraryError::new(LibraryErrorCode::InvalidEdit));
+            }
+            let count = profiles.len();
+            for put in profiles {
+                invalidated_approval_count += put_profile(
+                    &mut document,
+                    put.expected_entity_revision,
+                    put.profile,
+                )?;
+            }
+            format!("profiles:{count}")
         }
         LibraryEdit::RemoveProfile {
             expected_entity_revision,

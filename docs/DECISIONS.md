@@ -94,6 +94,7 @@ listed or summarized here.
 | [0139](adr/0139-jump-hosts-and-key-files.md) | A saved server holds its jump hosts and the path of a key file, without a change of the file format |
 | [0141](adr/0141-type-into-every-pane.md) | What is typed can go to every pane of a tab at once, always marked on screen |
 | [0142](adr/0142-hosts-of-the-ssh-settings.md) | `amx connect` lists the hosts of `~/.ssh/config` beside the saved servers and opens them by name alone |
+| [0143](adr/0143-import-servers.md) | `amx connect import` asks a cloud's own command or reads a list, shows the servers and saves them in one write |
 | [0144](adr/0144-servers-side-by-side.md) | Servers marked in the SSH picker get a pane each in a new tab, with their commands waiting at the prompts |
 
 ## When an ADR is required

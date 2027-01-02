@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 /// The longest name, in bytes; the Connection Hub's form has the same limit.
 pub const MAX_SERVER_NAME_BYTES: usize = 256;
 /// Words `amx connect` reads as its own, which a new server may not be called.
-pub const RESERVED_NAMES: [&str; 5] = ["add", "help", "list", "open", "remove"];
+pub const RESERVED_NAMES: [&str; 6] = ["add", "help", "import", "list", "open", "remove"];
 
 /// One saved server, or one host of the person's SSH settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,27 +280,63 @@ pub(super) fn save_edit(
     name: &str,
     tunnels: Vec<TunnelDefinitionV1>,
 ) -> Result<(Option<u64>, ConnectionProfileV1), BuildError> {
-    let mut profile = original.cloned().unwrap_or_else(|| prepared.clone());
-    let expected = original.map(|profile| profile.revision);
-    if let Some(revision) = expected {
-        profile.revision = revision.checked_add(1).ok_or(BuildError::RevisionLimit)?;
-    } else {
-        if library.profiles.profiles.len() >= MAX_PROFILES {
-            return Err(BuildError::Full);
-        }
-        // Revisions only increase, but an imported entry may hold the same id.
-        let taken = library
-            .profiles
-            .profiles
-            .iter()
-            .map(|profile| profile.id.as_str())
-            .collect::<BTreeSet<_>>();
-        profile.id = (0..=MAX_PROFILES)
-            .map(|number| format!("saved-{}-{number}", library.revision))
-            .find(|id| !taken.contains(id.as_str()))
-            .ok_or(BuildError::NoFreeId)?;
-        profile.description.clear();
+    if let Some(original) = original {
+        let next = next_entry(original, prepared, name, tunnels)?;
+        return Ok((Some(original.revision), next));
     }
+    if library.profiles.profiles.len() >= MAX_PROFILES {
+        return Err(BuildError::Full);
+    }
+    // Revisions only increase, but an imported entry may hold the same id.
+    let taken = library
+        .profiles
+        .profiles
+        .iter()
+        .map(|profile| profile.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let id = (0..=MAX_PROFILES)
+        .map(|number| format!("saved-{}-{number}", library.revision))
+        .find(|id| !taken.contains(id.as_str()))
+        .ok_or(BuildError::NoFreeId)?;
+    Ok((None, new_entry(id, prepared, name, tunnels)))
+}
+
+/// A new entry with an identifier that is known to be free.
+pub(super) fn new_entry(
+    id: String,
+    prepared: &ConnectionProfileV1,
+    name: &str,
+    tunnels: Vec<TunnelDefinitionV1>,
+) -> ConnectionProfileV1 {
+    let mut profile = prepared.clone();
+    profile.id = id;
+    profile.description.clear();
+    fill(&mut profile, prepared, name, tunnels);
+    profile
+}
+
+/// The next revision of `original`, which keeps its identifier and its marks.
+pub(super) fn next_entry(
+    original: &ConnectionProfileV1,
+    prepared: &ConnectionProfileV1,
+    name: &str,
+    tunnels: Vec<TunnelDefinitionV1>,
+) -> Result<ConnectionProfileV1, BuildError> {
+    let mut profile = original.clone();
+    profile.revision = original
+        .revision
+        .checked_add(1)
+        .ok_or(BuildError::RevisionLimit)?;
+    fill(&mut profile, prepared, name, tunnels);
+    Ok(profile)
+}
+
+fn fill(
+    profile: &mut ConnectionProfileV1,
+    prepared: &ConnectionProfileV1,
+    name: &str,
+    tunnels: Vec<TunnelDefinitionV1>,
+) {
     profile.display_name = name.to_owned();
     profile.tunnels = tunnels;
     profile.transport = prepared.transport.clone();
@@ -310,7 +346,6 @@ pub(super) fn save_edit(
     profile.source.reference = OpaqueReference::new("user-library");
     profile.source.revision = profile.revision.to_string();
     profile.approval_fingerprint = None;
-    Ok((expected, profile))
 }
 
 #[cfg(test)]
