@@ -438,6 +438,10 @@ impl Application<'_> {
         // over, runs beside the ordinary ones. It leaves their session,
         // updates, global hotkey and warm WSL to them.
         let apart = runs_apart();
+        #[cfg(windows)]
+        if !apart {
+            default_terminal::repair_moved_copy();
+        }
 
         let mut application = Application {
             recovery: recovery::Recovery::new(&config, event_proxy.clone(), apart),

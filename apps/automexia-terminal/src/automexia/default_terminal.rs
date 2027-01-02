@@ -92,6 +92,15 @@ pub fn standing() -> io::Result<Standing> {
     platform::standing()
 }
 
+/// Keep a choice of Automexia working after its folder moved. This writes
+/// settings, so it belongs on a worker thread.
+#[cfg(windows)]
+pub fn repair() {
+    if let Err(error) = platform::repair() {
+        tracing::warn!("could not repair the default terminal: {error}");
+    }
+}
+
 /// Carry out one action and say what happened, in words for the person. A
 /// person who made Automexia the default is not asked about it again.
 pub fn perform(action: Action) -> io::Result<String> {

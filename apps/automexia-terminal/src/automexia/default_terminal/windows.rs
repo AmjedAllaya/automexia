@@ -107,6 +107,13 @@ pub(super) fn standing() -> io::Result<Standing> {
     })
 }
 
+pub(super) fn repair() -> io::Result<()> {
+    // Only a file that is certainly absent counts, not one that cannot be read.
+    registry::repair(&mut CurrentUser, &program()?, |path| {
+        matches!(std::path::Path::new(path).try_exists(), Ok(false))
+    })
+}
+
 pub(super) fn perform(action: Action) -> io::Result<String> {
     registry::apply(&mut CurrentUser, action, &program()?, || {
         registry::edition_for(&computer()).map(|edition| edition.console_class)

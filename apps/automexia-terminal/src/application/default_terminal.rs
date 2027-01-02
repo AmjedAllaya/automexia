@@ -93,6 +93,12 @@ fn in_background(task: impl FnOnce() + Send + 'static) -> bool {
         .is_ok()
 }
 
+/// A moved or updated copy keeps the person's default terminal working.
+#[cfg(windows)]
+pub(super) fn repair_moved_copy() {
+    in_background(default_terminal::repair);
+}
+
 impl Application<'_> {
     /// This start was made to run one program, so it does not ask.
     pub(crate) fn do_not_ask_about_default_terminal(&mut self) {
