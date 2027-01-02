@@ -180,7 +180,8 @@ fn all_platform_palette_labels_match_real_defaults_not_platform_guesses() {
         palette.set_effective_bindings(&bindings, None);
         let shortcut = |action| {
             let command = COMMANDS.iter().find(|c| c.action == action).unwrap();
-            palette.command_shortcut(command)
+            // A Mac shows Super as Command; compare the same keys on every system.
+            palette.command_shortcut(command).replace("cmd+", "super+")
         };
         let (settings, fresh, clone, copy) = match platform {
             Windows => ("ctrl+,", "shift+alt+j", "alt+j", "ctrl+shift+c"),
@@ -1330,8 +1331,13 @@ fn table_mode_advertises_its_new_shortcut_over_the_retained_one() {
         &[],
     );
     palette.set_effective_bindings(&default_key_bindings(&config), snapshot.as_ref());
-    let shortcut = palette.command_shortcut(table).to_lowercase();
-    assert!(shortcut.ends_with("shift+x"), "{shortcut}");
+    let expected =
+        if registry::platform_family() == automexia_keybindings::PlatformFamily::Macos {
+            "shift+cmd+x"
+        } else {
+            "ctrl+shift+x"
+        };
+    assert_eq!(palette.command_shortcut(table).to_lowercase(), expected);
 }
 
 #[test]
