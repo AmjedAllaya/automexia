@@ -9,15 +9,17 @@ pub(crate) enum LastCommandAction {
     Reinsert,
     Jump,
     SendToAgent,
+    Save,
 }
 impl LastCommandAction {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::CopyCommand,
         Self::CopyOutput,
         Self::SelectOutput,
         Self::Reinsert,
         Self::Jump,
         Self::SendToAgent,
+        Self::Save,
     ];
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -27,6 +29,7 @@ impl LastCommandAction {
             Self::Reinsert => "Reinsert command",
             Self::Jump => "Jump to start",
             Self::SendToAgent => "Send to agent",
+            Self::Save => automexia_ui_model::quick_save::SAVE_COMMAND_LABEL,
         }
     }
     pub(super) fn presentation(self) -> RowPresentation {
@@ -37,6 +40,7 @@ impl LastCommandAction {
                 Self::Reinsert => CommandIcon::Paste,
                 Self::Jump => CommandIcon::History,
                 Self::SendToAgent => CommandIcon::Paste,
+                Self::Save => CommandIcon::Plus,
             },
             accent: UiAccent::Cyan,
         }
@@ -130,7 +134,8 @@ mod tests {
                 "Select output",
                 "Reinsert command",
                 "Jump to start",
-                "Send to agent"
+                "Send to agent",
+                automexia_ui_model::quick_save::SAVE_COMMAND_LABEL
             ]
         );
         palette.move_selection_down();

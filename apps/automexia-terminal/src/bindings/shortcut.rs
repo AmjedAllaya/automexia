@@ -52,6 +52,7 @@ pub(crate) fn palette_binding_target(
         | ViewTableOutput
         | CopyTableOutput
         | LastCommandActions
+        | SaveLastCommand
         | OpenSettings
         | OpenCustomizations
         | OpenTerminalAppearance
@@ -140,6 +141,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         ViewTableOutput => Action::ViewTableOutput,
         CopyTableOutput => Action::CopyTableOutput,
         LastCommandActions => Action::LastCommandActions,
+        SaveLastCommand => Action::SaveLastCommand,
         ClearScreen => Action::ClearScreen,
         OpenMarket => Action::OpenExtensionMarketplace,
         OpenConnections => Action::OpenConnectionHub,

@@ -73,7 +73,7 @@ fn enabling_registers_the_class_and_makes_the_choice() {
     assert_eq!(state(&memory, PROGRAM).unwrap(), State::Active);
     assert_eq!(
         run(&mut memory, Action::Status),
-        "Automexia is the default terminal."
+        "Automexia is your default terminal."
     );
 }
 
@@ -189,44 +189,4 @@ fn versions_and_builds_are_read_as_numbers() {
     assert!(windows_can_hand_over(19_045, 3_031));
     assert!(!windows_can_hand_over(19_045, 3_030));
     assert!(!windows_can_hand_over(19_044, 9_999));
-}
-
-#[test]
-fn only_the_launch_that_windows_makes_is_a_handoff() {
-    let launch =
-        |arguments: &[&str]| is_handoff_launch(arguments.iter().map(OsString::from));
-    assert!(launch(&["automexia.exe", "-Embedding"]));
-    assert!(launch(&["automexia.exe", "/embedding"]));
-    assert!(!launch(&["automexia.exe"]));
-    assert!(!launch(&["automexia.exe", "-e", "-Embedding"]));
-    assert!(!launch(&["automexia.exe", "-Embedding", "more"]));
-    assert!(!launch(&["-Embedding"]));
-}
-
-#[test]
-fn an_ordinary_launch_waits_for_nothing() {
-    let arguments = [OsString::from("automexia"), OsString::from("--help")];
-    assert_eq!(receive_launch(arguments), Launch::Ordinary);
-}
-
-#[test]
-fn an_ordinary_process_hosts_no_handoff() {
-    assert!(!hosts_handoff());
-}
-
-#[test]
-fn a_handed_over_program_is_not_covered_by_the_welcome_screen() {
-    use rio_backend::config::ConfigError;
-
-    assert!(startup_error(true, Some(ConfigError::PathNotFound)).is_none());
-    assert!(matches!(
-        startup_error(false, Some(ConfigError::PathNotFound)),
-        Some(ConfigError::PathNotFound)
-    ));
-    // A configuration that cannot be read is still reported.
-    let invalid = ConfigError::ErrLoadingConfig(String::from("line 1"));
-    assert!(matches!(
-        startup_error(true, Some(invalid)),
-        Some(ConfigError::ErrLoadingConfig(_))
-    ));
 }

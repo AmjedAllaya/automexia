@@ -67,6 +67,9 @@ pub(in super::super) struct Manager {
     /// change is checked against it, so it only ever changes what the person
     /// was shown: if another window saved since, the change is refused.
     revision: u64,
+    /// Whether the page was opened from the action list, so Back leads there
+    /// and not to the manager's own list.
+    from_list: bool,
 }
 
 impl Manager {
@@ -94,6 +97,7 @@ impl Manager {
     fn up(&mut self) -> bool {
         self.notice.clear();
         match self.view.clone() {
+            Some(View::Detail(_)) if self.from_list => return false,
             Some(View::Detail(id)) => {
                 self.focus = Some(format!("{MANAGER_OPEN_PREFIX}{id}"));
                 self.view = Some(View::List);
@@ -266,6 +270,25 @@ impl Screen<'_> {
             _ => {}
         }
         true
+    }
+
+    /// Opens an action's page from the action list. Back from it returns there.
+    pub(in crate::screen::action_surface) fn manage_listed_action(&mut self, id: &str) {
+        let manager = &mut self.action_surface.manager;
+        manager.reset();
+        manager.view = Some(View::Detail(id.to_owned()));
+        manager.focus = Some(USE_CONTROL_ID.into());
+        manager.from_list = true;
+        self.show_manager();
+    }
+
+    /// Uses the action whose page is open.
+    pub(super) fn use_managed_action(&mut self, wanted: ActionUse) {
+        if let Some(View::Detail(id)) = self.action_surface.manager.view.clone() {
+            self.action_surface.manager.reset();
+            self.action_surface.place = None;
+            self.use_action(&id, wanted);
+        }
     }
 
     /// Opens the page of the action under review, to change or delete it.
@@ -444,6 +467,8 @@ impl Screen<'_> {
                 View::Detail(_) => first_use(),
                 _ => None,
             });
+        // Once the manager's own list was shown, its pages lead back to it.
+        manager.from_list &= view != View::List;
         manager.view = Some(view);
         manager.showing = true;
         self.renderer
@@ -714,10 +739,11 @@ mod tests {
             }),
             inflight: None,
             revision: 4,
+            from_list: true,
         };
         assert!(manager.is_open());
         manager.reset();
-        assert!(!manager.is_open());
+        assert!(!manager.is_open() && !manager.from_list);
         assert!(manager.undo.is_none() && manager.notice.is_empty());
         assert_eq!(manager.filter, ManagerFilter::Off);
     }

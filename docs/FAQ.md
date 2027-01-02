@@ -23,10 +23,11 @@ command behavior.
 
 ## What are Quick Actions?
 
-A [Quick Action](user-guide/quick-actions.md) is a saved command you review before
-it reaches the terminal. Open them with `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS),
-choose an action, read the exact command, and then insert it on your prompt or
-copy it. Nothing runs until you press Enter. **How Quick Actions work** inside
+A [Quick Action](user-guide/quick-actions.md) is a saved command that one key puts on
+your prompt. Open them with `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS) and press Enter
+on an action. Nothing runs until you press Enter again at the prompt. One that can
+delete data shows its exact command and asks first. To make one, run a command, press
+`Ctrl+Shift+E` (`Cmd+Shift+E` on macOS) and press Enter. **How Quick Actions work** inside
 the list is a short in-app guide.
 
 ## Does Automexia press Enter for me?

@@ -269,11 +269,14 @@ CP2_ACTIVATION_WIRING_FILES = {
     "apps/automexia-terminal/src/screen/action_surface.rs",
     "apps/automexia-terminal/src/screen/action_surface/editor.rs",
     "apps/automexia-terminal/src/screen/action_surface/editor/manager.rs",
+    "apps/automexia-terminal/src/screen/action_surface/editor/quick_save.rs",
     "apps/automexia-terminal/src/screen/action_surface/table_rows.rs",
     "apps/automexia-terminal/src/screen/action_surface/workflow.rs",
     "automexia-ui-model/src/lib.rs",
     "automexia-ui-model/src/quick_action_manager.rs",
     "automexia-ui-model/src/quick_actions.rs",
+    "automexia-ui-model/src/quick_save.rs",
+    "automexia-ui-model/src/quick_use.rs",
     "automexia-ui-model/src/tables/explore.rs",
 }
 CP2_PERSISTENCE_FORBIDDEN_MARKERS = {

@@ -92,7 +92,8 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `F11` or `Alt+Enter` | Toggle fullscreen on Windows. |
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
-| `Ctrl+Shift+O` | Open Quick Actions: saved commands you review before use. |
+| `Ctrl+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Ctrl+E` edits it and `Ctrl+C` copies it. |
+| `Ctrl+Shift+E` | Save the last command as a Quick Action: shows it, suggests a name, Enter saves. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
 | `Ctrl+Alt+Space` | Toggle the quake window on Windows. |
@@ -187,7 +188,7 @@ adds Enter to an unfinished command.
 | `Ctrl+Cmd+F` | Toggle fullscreen. |
 | `Cmd+Alt+I` | Preview selected image. |
 | `Cmd+Shift+P` | Open command palette. |
-| `Cmd+Shift+O` | Open Quick Actions: saved commands you review before use. |
+| `Cmd+Shift+O` | Open Quick Actions. In the list, Enter puts the command on your prompt, Right opens the action, `Cmd+E` edits it and `Cmd+C` copies it. |
 | `Cmd+Shift+L` | List registered font families. |
 | `Cmd+Alt+Shift+T` | Toggle light/dark appearance. |
 | `Cmd+,` | Open the configuration file. |
@@ -207,7 +208,7 @@ forwarded to the shell. Search and Vi mode retain their own input ownership.
 
 **Last-command actions** is under **Search & History** and global palette search.
 Arrow keys choose Copy command, Copy output, Select output, Reinsert command,
-Jump to start, or Send to agent; Enter activates only that choice. Reinsertion leaves execution to
+Jump to start, Send to agent, or Save as Quick Action; Enter activates only that choice. Reinsertion leaves execution to
 a separate Enter in the shell. `Ctrl+Shift+F8` opens the submenu directly in
 the Automexia binding profile; its configurable action is `LastCommandActions`.
 Use the palette's shortcut editor to change it. See the
@@ -461,7 +462,7 @@ SelectNextSplit, SelectPrevSplit, SelectPaneLeft, SelectPaneRight,
 SelectPaneUp, SelectPaneDown, JumpToWaitingPane, SelectNextSplitOrTab,
 SelectPrevSplitOrTab, MoveDividerUp, MoveDividerDown, MoveDividerLeft,
 MoveDividerRight, ToggleViMode, ToggleAppearanceTheme, ToggleFullscreen,
-OpenCommandPalette, OpenConnectionHub, OpenActionCenter,
+OpenCommandPalette, OpenConnectionHub, OpenActionCenter, SaveLastCommand,
 OpenExtensionMarketplace, OpenFontBrowser, PreviewSelectedImage, ReceiveChar,
 ReviewApproval, None
 ```
@@ -469,8 +470,9 @@ ReviewApproval, None
 `OpenAsAdministrator` works on Windows only; elsewhere the key goes to the
 terminal program. See
 [Open as Administrator](user-guide/start-and-launch.md#9-open-as-administrator-on-windows).
-The same is true of `SetDefaultTerminal` and `RestoreDefaultTerminal`; see
-[default terminal](user-guide/start-and-launch.md#10-make-automexia-the-default-terminal-on-windows).
+`SetDefaultTerminal` and `RestoreDefaultTerminal` work on Windows, Linux, BSD
+and macOS; see
+[default terminal](user-guide/start-and-launch.md#10-make-automexia-your-default-terminal).
 
 Parameterized actions are `SelectTab(N)`, `Scroll(N)`, and `Run(PROGRAM
 ARGS...)`. `Run` currently uses a simple whitespace split, not shell parsing;
@@ -539,8 +541,17 @@ The classic profile adds `Ctrl+Shift+J` (Windows/Linux/BSD) or `Cmd+Shift+J`
 `Ctrl/Cmd+Shift+P` command palette. `OpenSshPicker` is a configurable action;
 custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
-its existing shell behavior. Selection opens a review, not a network connection;
+its existing shell behavior. Enter puts a command at the prompt and never runs it;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).
+
+## Save the last command
+
+The classic profile adds `Ctrl+Shift+E` (Windows/Linux/BSD) or `Cmd+Shift+E`
+(macOS) for **Save Last Command as Quick Action**, also in the command palette.
+`SaveLastCommand` is a configurable action. It is inactive in alternate-screen,
+search and Vi modes. It reads the command that finished last in the pane, asks for
+a name and saves it; nothing runs and nothing is written to the pane. See
+[Save a command in two keys](user-guide/quick-actions.md#save-a-command-in-two-keys).
 
 ## Git screen command
 

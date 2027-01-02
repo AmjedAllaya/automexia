@@ -36,6 +36,18 @@ fn font_picker_bitmap_glyphs_keep_texels_aligned_at_fractional_positions() {
 }
 
 #[test]
+fn labels_drawn_before_the_backend_is_set_up_are_lost() {
+    // Why Sugarloaf::new sets the backend up: nothing keeps a label for later.
+    let mut text = Text::new(&fixture_fonts());
+    let opts = DrawOpts::default();
+    text.draw(0.0, 0.0, "status", &opts);
+    text.init_cpu();
+    assert!(text.instances.is_empty());
+    text.draw(0.0, 0.0, "status", &opts);
+    assert!(!text.instances.is_empty());
+}
+
+#[test]
 fn mixed_unicode_labels_select_fallback_for_each_grapheme_run() {
     let fonts = fixture_fonts();
     fonts.inner.write().insert(

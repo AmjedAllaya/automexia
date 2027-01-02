@@ -46,7 +46,9 @@ failure; see [ADR 0070](adr/0070-validated-startup-configuration.md).
 
 The main file must be a regular UTF-8 file no larger than 4 MiB. Each theme
 must be a regular UTF-8 file no larger than 1 MiB. Parse/read/theme failure is
-reported and runtime reload keeps the last known-good configuration.
+reported and runtime reload keeps the last known-good configuration. The warning
+is drawn as soon as the file is saved, even in a window where nothing else is
+happening.
 
 At startup there is no earlier configuration to keep, so a theme that cannot be
 used costs only its colors: the shell, keys, fonts and every other setting still
@@ -884,7 +886,7 @@ digest; this does not renew publisher signature trust after local profile tamper
 | `renderer.backend` | platform backend / native default | Metal on macOS, Vulkan on Linux, WGPU umbrella elsewhere. Availability depends on compiled features. |
 | `renderer.strategy` | `Events` or `Game` / `Events` | Event-driven rendering avoids continuous idle work. |
 | `renderer.disable-unfocused-render` | bool / `false` | Stop repainting unfocused windows; may delay purely visual idle updates. |
-| `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. |
+| `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. A minimized window is not repainted on Windows, macOS or X11, whatever this says; Wayland does not tell an application that it is minimized. |
 | `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. Linux also switches to it on its own when Vulkan cannot start; see below. |
 | `renderer.filters` | filter array / `[]` | WGPU-only shader filters. Treat third-party shader code as untrusted review input. |
 | `keyboard.disable-ctlseqs-alt` | bool / macOS true, others false | Use conventional Alt/Option word sequences instead of modified control sequences. |

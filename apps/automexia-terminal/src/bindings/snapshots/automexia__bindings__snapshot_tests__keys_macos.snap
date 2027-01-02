@@ -125,6 +125,7 @@ ModifiersState(SHIFT | SUPER) Keycode { key: Character("g"), location: Standard 
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("r"), location: Standard } -> OpenReviews [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("y"), location: Standard } -> ReviewApproval [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("o"), location: Standard } -> OpenActionCenter [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
+ModifiersState(SHIFT | SUPER) Keycode { key: Character("e"), location: Standard } -> SaveLastCommand [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("m"), location: Standard } -> OpenExtensionMarketplace [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("l"), location: Standard } -> OpenFontBrowser [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | ALT | SUPER) Keycode { key: Character("t"), location: Standard } -> ToggleAppearanceTheme [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]

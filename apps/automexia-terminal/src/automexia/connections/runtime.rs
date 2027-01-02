@@ -305,6 +305,8 @@ enum Work {
         edit: Box<super::library::LibraryEdit>,
     },
     FlushReceipts,
+    ReloadSaved,
+    RecordUse(library_worker::ConnectionUse),
     #[cfg(test)]
     TestBarrier {
         started: mpsc::Sender<()>,
@@ -331,6 +333,8 @@ struct RuntimeData {
     initialized: bool,
     shutdown: bool,
     active_cancellation: Option<ScanCancellation>,
+    /// A reload of the saved connections is already on its way.
+    reload_queued: bool,
     state: HubRuntimeState,
     catalog: Arc<Vec<ConnectionCatalogEntry>>,
     records: Arc<Vec<ConnectionRecord>>,
@@ -429,6 +433,7 @@ impl ConnectionHubRuntime {
                 initialized: false,
                 shutdown: false,
                 active_cancellation: None,
+                reload_queued: false,
                 state: HubRuntimeState::Initializing,
                 catalog: Arc::new(Vec::new()),
                 records: Arc::new(Vec::new()),
@@ -484,6 +489,7 @@ impl ConnectionHubRuntime {
                     initialized: true,
                     shutdown: false,
                     active_cancellation: None,
+                    reload_queued: false,
                     state: HubRuntimeState::Error {
                         diagnostic_code: STORE_DIAGNOSTIC,
                         failed_request: 1,
@@ -1106,8 +1112,10 @@ fn worker_loop(inner: Weak<RuntimeInner>, receiver: mpsc::Receiver<WorkRequest>)
         } = work_request;
         let is_initialization = matches!(&work, Work::Initialize(_));
         let is_receipt_flush = matches!(&work, Work::FlushReceipts);
+        let is_reload = matches!(&work, Work::ReloadSaved | Work::RecordUse(_));
         if !is_initialization
             && !is_receipt_flush
+            && !is_reload
             && !is_current_request(&runtime, request)
         {
             if matches!(&work, Work::ApplyLibrary { .. }) {
@@ -1147,6 +1155,12 @@ fn worker_loop(inner: Weak<RuntimeInner>, receiver: mpsc::Receiver<WorkRequest>)
                 stores.as_ref(),
             ),
             Work::FlushReceipts => flush_pending_receipts(&runtime, stores.as_ref()),
+            Work::ReloadSaved => {
+                library_worker::complete_reload(&runtime, stores.as_ref())
+            }
+            Work::RecordUse(used) => {
+                library_worker::complete_use(&runtime, &used, stores.as_ref())
+            }
             #[cfg(test)]
             Work::TestBarrier { started, release } => {
                 let _ = started.send(());
@@ -1743,7 +1757,7 @@ fn metadata_with_change(
     next
 }
 
-fn saved_profile_id(profile: &ConnectionProfileV1) -> String {
+pub(super) fn saved_profile_id(profile: &ConnectionProfileV1) -> String {
     // Separate persisted profiles from inventory aliases, including equal names.
     format!(
         "saved-profile-{}",
@@ -2054,6 +2068,107 @@ mod tests {
                 .load()
                 .unwrap();
         assert_eq!(persisted.document, *runtime.snapshot().library.document);
+    }
+
+    #[test]
+    fn a_reload_shows_what_another_process_saved_and_stays_silent_otherwise() {
+        use crate::automexia::connections::{
+            direct_openssh::prepare_literal_direct_openssh_typed, preview_library_edit,
+            LibraryEdit,
+        };
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(runtime.state(), HubRuntimeState::InitialSetup);
+        let (woken, wakes) = mpsc::channel();
+        let reload = || {
+            let woken = woken.clone();
+            runtime.reload_saved(Box::new(move || woken.send(()).unwrap()));
+        };
+        let settled = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while lock(&runtime.inner.data).reload_queued {
+                assert!(Instant::now() < deadline, "the reload must finish");
+                thread::yield_now();
+            }
+        };
+        reload();
+        settled();
+        assert!(wakes.try_recv().is_err(), "nothing changed on disk");
+        assert_eq!(runtime.state(), HubRuntimeState::InitialSetup);
+
+        // Another process saves a server while a review is open here.
+        let store =
+            ConnectionLibraryStore::open(temporary.path().join("connections")).unwrap();
+        let prepared =
+            prepare_literal_direct_openssh_typed("web.example.com", "", "").unwrap();
+        let mut profile = prepared.profile().clone();
+        profile.display_name = "web".into();
+        let document = store.load().unwrap().document;
+        store
+            .commit_edit(
+                &preview_library_edit(&document, LibraryEdit::put_profile(None, profile))
+                    .unwrap(),
+            )
+            .unwrap();
+        let (source, _) = test_inventory(temporary.path());
+        let review = runtime
+            .review_exact_files(vec![source], GrantKind::User, Box::new(|| {}))
+            .unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let paused = pause_worker(&runtime);
+        reload();
+        reload();
+        drop(paused);
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        settled();
+        assert!(wakes.try_recv().is_err(), "one waiting reload is enough");
+        assert_eq!(catalog_names(&runtime), ["web"]);
+        let snapshot = runtime.snapshot();
+        assert_eq!(snapshot.library.revision, 1);
+        assert_eq!(snapshot.state, HubRuntimeState::Ready { generation: 1 });
+        assert!(
+            matches!(snapshot.grant_review, GrantReviewState::Ready { request, .. } if request == review),
+            "a reload must not take an open review away"
+        );
+
+        // Last use is metadata and arrives the same way.
+        let metadata =
+            MetadataStore::new(temporary.path().join("extensions/devops-ssh")).unwrap();
+        let mut document = metadata.load().unwrap();
+        document.connections.push(ConnectionMetadata {
+            connection_id: runtime.catalog()[0].summary.id.clone(),
+            last_used_at_ms: Some(7),
+            ..ConnectionMetadata::default()
+        });
+        metadata
+            .compare_and_swap(document.revision, &document)
+            .unwrap();
+        reload();
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(runtime.catalog()[0].last_used_at_ms, Some(7));
+
+        // A use is written next to what is on disk now, not over it.
+        runtime.record_use(&runtime.catalog()[0], 9, {
+            let woken = woken.clone();
+            Box::new(move || woken.send(()).unwrap())
+        });
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(runtime.catalog()[0].last_used_at_ms, Some(9));
+        let stored = metadata.load().unwrap();
+        assert_eq!(stored.connections.len(), 1);
+        assert_eq!(stored.connections[0].last_used_at_ms, Some(9));
+
+        // A file that cannot be read keeps the last good list.
+        settled();
+        std::fs::write(store.path(), b"not json").unwrap();
+        reload();
+        settled();
+        assert!(wakes.try_recv().is_err());
+        assert_eq!(catalog_names(&runtime), ["web"]);
+        runtime.shutdown();
+        reload();
+        assert!(!lock(&runtime.inner.data).reload_queued);
     }
 
     #[test]
