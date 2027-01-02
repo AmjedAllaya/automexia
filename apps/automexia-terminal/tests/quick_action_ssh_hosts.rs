@@ -289,16 +289,16 @@ fn a_host_with_saved_port_forwards_keeps_them_before_the_destination() {
     // The shortcut adds nothing of its own: the command on the host is one
     // quoted word after the destination, past every forward.
     let remote = expand_ssh_host(
-        &shortcut(Some(&id), Some("uptime")),
+        &shortcut(Some(&id), Some("df -h")),
         ShellKind::Bash,
         &ready.host,
     )
     .unwrap();
-    assert_eq!(remote.command, format!("{managers_command} 'uptime'"));
+    assert_eq!(remote.command, format!("{managers_command} 'df -h'"));
     let destination = remote.command.find("fwd.example.test").unwrap();
     assert!(remote.command.find("8080:db.internal:5432").unwrap() < destination);
     assert!(remote.command.find("1080").unwrap() < destination);
-    assert!(remote.command.find("'uptime'").unwrap() > destination);
+    assert!(remote.command.find("'df -h'").unwrap() > destination);
 }
 
 #[test]

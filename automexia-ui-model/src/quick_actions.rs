@@ -659,12 +659,12 @@ pub fn find_starter(
 }
 
 /// The command a starter would insert, shown before anything is saved.
-/// Parameters appear as `<name>`; exact quoting is shown at review time.
+/// Blanks appear as `{name}`, as they are typed; exact quoting is shown at review time.
 pub fn starter_command_preview(entry: &PackAction) -> String {
     template_command_preview(&entry.action.template)
 }
 
-/// A template's command as words, with each parameter shown as `<name>`. It is
+/// A template's command as words, with each blank shown as `{name}`, as it is typed. It is
 /// for reading a saved action; the exact, quoted command is built at review.
 pub fn template_command_preview(template: &ActionTemplate) -> String {
     match template {
@@ -674,7 +674,7 @@ pub fn template_command_preview(template: &ActionTemplate) -> String {
         } => std::iter::once(executable_id.clone())
             .chain(arguments.iter().map(|argument| match argument {
                 ArgumentToken::Literal { value } => value.clone(),
-                ArgumentToken::Placeholder { name } => format!("<{name}>"),
+                ArgumentToken::Placeholder { name } => format!("{{{name}}}"),
             }))
             .collect::<Vec<_>>()
             .join(" "),
@@ -2454,7 +2454,7 @@ mod guidance_tests {
         let (_, with_parameter) = find_starter("kubernetes.use-context").unwrap();
         assert_eq!(
             starter_command_preview(with_parameter),
-            "kubectl config use-context <context>"
+            "kubectl config use-context {context}"
         );
         let review = starter_review_controls(with_parameter, false);
         assert!(review
@@ -2711,13 +2711,13 @@ mod guidance_tests {
     #[test]
     fn a_ready_preview_shows_the_command_and_a_way_to_try_values() {
         let rows = preview_controls(&preview(PreviewBody::Command {
-            command: Ok("git 'switch' 'example-branch'".into()),
+            command: Ok("git switch example-branch".into()),
             samples: vec![("branch".into(), "example-branch".into())],
         }));
         let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels[0], "Ready to save. Saving never runs it.");
         assert!(labels.contains(&"In Bash the command is:"));
-        assert!(labels.contains(&"git 'switch' 'example-branch'"));
+        assert!(labels.contains(&"git switch example-branch"));
         let tryable: Vec<(&str, &str)> = rows
             .iter()
             .filter(|row| row.id.starts_with(SAMPLE_VALUE_PREFIX))
@@ -2850,14 +2850,14 @@ mod guidance_tests {
             expand_for_shell(&action, ShellKind::Bash, &bindings)
                 .unwrap()
                 .command,
-            "git 'switch' 'example-branch'"
+            "git switch example-branch"
         );
         // Shell-specific quoting is exactly what the preview will show.
         assert_eq!(
             expand_for_shell(&action, ShellKind::Cmd, &bindings)
                 .unwrap()
                 .command,
-            "git \"switch\" \"example-branch\""
+            "git switch example-branch"
         );
         // A value the shell cannot carry safely is explained, not silently altered.
         bindings.insert("branch", "a&b");
@@ -2930,7 +2930,7 @@ mod guidance_tests {
         assert_eq!(
             preview(&[]),
             PreviewBody::Command {
-                command: Ok("git 'switch' 'example-branch'".into()),
+                command: Ok("git switch example-branch".into()),
                 samples: vec![("branch".into(), "example-branch".into())],
             }
         );
@@ -2938,7 +2938,7 @@ mod guidance_tests {
         assert_eq!(
             preview(&typed),
             PreviewBody::Command {
-                command: Ok("git 'switch' 'it'\\''s'".into()),
+                command: Ok("git switch 'it'\\''s'".into()),
                 samples: vec![("branch".into(), "it's".into())],
             }
         );

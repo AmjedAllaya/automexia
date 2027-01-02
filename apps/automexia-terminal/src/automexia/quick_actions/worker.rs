@@ -2060,7 +2060,7 @@ mod tests {
             expand_for_shell(&saved, ShellKind::Bash, &bindings)
                 .unwrap()
                 .command,
-            "git 'switch' 'release/1.0'"
+            "git switch release/1.0"
         );
         // A value is data, never shell syntax: it stays one quoted word.
         bindings.insert("branch", "x; rm -rf y");
@@ -2068,7 +2068,7 @@ mod tests {
             expand_for_shell(&saved, ShellKind::Bash, &bindings)
                 .unwrap()
                 .command,
-            "git 'switch' 'x; rm -rf y'"
+            "git switch 'x; rm -rf y'"
         );
         // Without a value the blank is required.
         assert!(expand_for_shell(

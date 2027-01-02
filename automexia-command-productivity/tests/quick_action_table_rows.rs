@@ -133,7 +133,7 @@ fn the_documented_authoring_format_parses_matches_and_expands() {
         expand_for_shell(action, ShellKind::Zsh, &bindings)
             .unwrap()
             .command,
-        "kubectl 'logs' 'web-7d9f' '-n' 'prod'"
+        "kubectl logs web-7d9f -n prod"
     );
     assert_eq!(
         parse_quick_actions(&parsed.to_toml().unwrap()).unwrap(),
@@ -479,23 +479,23 @@ fn a_row_fills_the_command_with_each_cell_quoted_for_the_shell() {
     let row = ["prod", "web-7d9f", "1/1", "Running"];
     assert_eq!(
         expand(ShellKind::Bash, &row).unwrap(),
-        "kubectl 'logs' 'web-7d9f' '-n' 'prod'"
+        "kubectl logs web-7d9f -n prod"
     );
     assert_eq!(
         expand(ShellKind::Zsh, &row).unwrap(),
-        "kubectl 'logs' 'web-7d9f' '-n' 'prod'"
+        "kubectl logs web-7d9f -n prod"
     );
     assert_eq!(
         expand(ShellKind::Fish, &row).unwrap(),
-        "kubectl 'logs' 'web-7d9f' '-n' 'prod'"
+        "kubectl logs web-7d9f -n prod"
     );
     assert_eq!(
         expand(ShellKind::Powershell, &row).unwrap(),
-        "kubectl 'logs' 'web-7d9f' '-n' 'prod'"
+        "kubectl logs web-7d9f -n prod"
     );
     assert_eq!(
         expand(ShellKind::Cmd, &row).unwrap(),
-        "kubectl \"logs\" \"web-7d9f\" \"-n\" \"prod\""
+        "kubectl logs web-7d9f -n prod"
     );
 }
 
@@ -503,7 +503,7 @@ fn a_row_fills_the_command_with_each_cell_quoted_for_the_shell() {
 fn an_unset_cell_falls_back_to_the_default_or_the_required_error() {
     assert_eq!(
         expand(ShellKind::Bash, &["<none>", "web", "1/1", "Running"]).unwrap(),
-        "kubectl 'logs' 'web' '-n' 'default'"
+        "kubectl logs web -n default"
     );
     assert_eq!(
         expand(ShellKind::Bash, &["prod", "-", "1/1", "Running"]),
@@ -516,11 +516,11 @@ fn shell_syntax_in_a_cell_stays_inside_one_argument() {
     let hostile = "x'; rm -rf ~ #$(id) `id` \"q\" \\ | & > <";
     assert_eq!(
         expand(ShellKind::Bash, &["prod", hostile, "1/1", "Running"]).unwrap(),
-        "kubectl 'logs' 'x'\\''; rm -rf ~ #$(id) `id` \"q\" \\ | & > <' '-n' 'prod'"
+        "kubectl logs 'x'\\''; rm -rf ~ #$(id) `id` \"q\" \\ | & > <' -n prod"
     );
     assert_eq!(
         expand(ShellKind::Powershell, &["prod", hostile, "1/1", "Running"]).unwrap(),
-        "kubectl 'logs' 'x''; rm -rf ~ #$(id) `id` \"q\" \\ | & > <' '-n' 'prod'"
+        "kubectl logs 'x''; rm -rf ~ #$(id) `id` \"q\" \\ | & > <' -n prod"
     );
 }
 

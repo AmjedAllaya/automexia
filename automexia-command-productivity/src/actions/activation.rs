@@ -710,7 +710,51 @@ fn validate_insert_value(value: &str) -> Result<(), ExpansionError> {
     Ok(())
 }
 
+/// Whether `shell` reads the word exactly as it is written, so that it needs no
+/// quotes. Anything not known to be plain is quoted.
+fn is_plain_word(shell: ShellKind, value: &str) -> bool {
+    let Some(first) = value.chars().next() else {
+        return false;
+    };
+    // `=` starts a path lookup in Zsh, `@` a splat in PowerShell, and `+` and `@`
+    // mean nothing anywhere else, so only the inside of a word may have them.
+    if !(first.is_alphanumeric() || "_-./".contains(first)) {
+        return false;
+    }
+    let windows = matches!(shell, ShellKind::Powershell | ShellKind::Cmd);
+    let plain = value.chars().all(|character| {
+        character.is_alphanumeric()
+            || "_-./:@+".contains(character)
+            // CMD splits words at `=` and `,`, and PowerShell makes a list of `,`.
+            || (character == '=' && shell != ShellKind::Cmd)
+            || (character == ',' && !windows)
+            || (character == '\\' && windows)
+    });
+    plain && (shell != ShellKind::Powershell || is_plain_powershell_word(value))
+}
+
+/// PowerShell also reads numbers, such as `1kb`, and splits a word that starts like
+/// a parameter at its first `.` or `:`.
+fn is_plain_powershell_word(value: &str) -> bool {
+    let starts_with_digit = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    if let Some(parameter) = value.strip_prefix('-') {
+        return !starts_with_digit(parameter)
+            && !parameter.contains(['.', ':'])
+            && parameter.contains(char::is_alphanumeric);
+    }
+    if starts_with_digit(value.trim_start_matches('.')) {
+        // A whole number is passed on as it is written.
+        return value.len() < 10
+            && !(value.len() > 1 && value.starts_with('0'))
+            && value.bytes().all(|byte| byte.is_ascii_digit());
+    }
+    true
+}
+
 fn quote_argument(shell: ShellKind, value: &str) -> Result<String, ExpansionError> {
+    if is_plain_word(shell, value) {
+        return Ok(value.to_owned());
+    }
     match shell {
         ShellKind::Powershell => {
             if value.chars().any(|character| {

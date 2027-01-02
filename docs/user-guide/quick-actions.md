@@ -217,10 +217,10 @@ To change the wording of a question, choose **More options** and open, for
 example, **Question for {branch}**. Editing the command later keeps the questions
 for blanks that are still there.
 
-When you use the action Automexia asks for each value, then shows the exact
-command before anything reaches your terminal. Each value is passed as one
-word, quoted for your shell, so a value such as `x; rm -rf y` stays text and
-cannot add a second command.
+When you use the action Automexia asks for each value, then puts the command on your
+prompt. Each value is passed as one word. It is quoted for your shell where your shell
+needs that, so a value such as `x; rm -rf y` stays text and cannot add a second
+command, while an ordinary one reads as you would type it: `git switch main`.
 
 Every word is passed exactly as written, so pipes, redirects, quotes, `$` and
 backticks are not expanded next to a blank. Automexia says so instead of saving

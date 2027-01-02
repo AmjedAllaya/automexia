@@ -391,7 +391,7 @@ fn a_command_on_the_host_is_one_quoted_word_after_the_destination() {
     let host = prepared().command;
     assert_eq!(
         expand(ShellKind::Bash, Some("uptime")).unwrap(),
-        format!("{host} 'uptime'")
+        format!("{host} uptime")
     );
     assert_eq!(
         expand(ShellKind::Zsh, Some("systemctl status nginx")).unwrap(),
