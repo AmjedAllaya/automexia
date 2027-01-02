@@ -64,6 +64,11 @@ controls into Appearance, Terminal, Keyboard, Window, Profiles, Shell and Advanc
 These are application defaults. Named profile launch settings belong to the Profiles
 editor and apply when creating a terminal with that profile.
 
+In the search box of Settings or Customizations, **Enter** goes to the highlighted
+result. A page, list or value editor opens. A switch, choice or action is only
+highlighted, so a search never changes a value by itself, and a second **Enter**
+changes or runs it. With no result, **Enter** does nothing.
+
 Every value control displays its owner and when a change takes effect:
 
 | Owner | Meaning |

@@ -895,6 +895,21 @@ mod tests {
         assert!(v.accessibility_summary().contains("Saving does not launch"));
     }
     #[test]
+    fn enter_in_profile_search_opens_the_result_of_the_list_of_profiles() {
+        let mut v = view();
+        v.fit(1000.0, 800.0, 16.0);
+        v.focus = Focus::Search;
+        assert!(v.paste("new"));
+        v.key(
+            &Key::Named(NamedKey::Enter),
+            Some("\r"),
+            ModifiersState::empty(),
+            false,
+        );
+        assert!(v.take_profile_intent().is_none());
+        assert!(v.profiles.as_ref().unwrap().draft.is_some());
+    }
+    #[test]
     fn profiles_edits_are_drafts_and_escape_requires_confirmation() {
         let mut v = view();
         v.profile_action("new");

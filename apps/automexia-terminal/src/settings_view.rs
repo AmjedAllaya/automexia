@@ -2520,6 +2520,16 @@ impl SettingsView {
                     self.focus = Focus::List;
                     self.reveal_focus = true;
                 }
+                Key::Named(NamedKey::Enter) => {
+                    // Enter is never search text, although it arrives as "\r".
+                    if !repeat
+                        && !modifiers.control_key()
+                        && !modifiers.super_key()
+                        && !modifiers.alt_key()
+                    {
+                        self.open_search_result();
+                    }
+                }
                 Key::Named(NamedKey::ArrowLeft) => {
                     self.caret = self.query()[..self.caret]
                         .grapheme_indices(true)
@@ -2649,6 +2659,39 @@ impl SettingsView {
     }
     fn focused_entry(&self) -> Option<&SettingDescriptor> {
         self.catalog.as_ref()?.get(self.view.as_ref()?.focused()?)
+    }
+    /// Moves from the search box to the highlighted result, and opens it when it
+    /// leads to a page or an editor. A switch, a choice or an action only takes
+    /// the focus, so a search never changes anything by itself.
+    fn open_search_result(&mut self) {
+        let Some(id) = self.view.as_ref().and_then(ViewState::focused).cloned() else {
+            return;
+        };
+        self.focus = Focus::List;
+        self.reveal_focus = true;
+        let kind = self.focused_entry().map(|entry| &entry.kind);
+        if matches!(
+            kind,
+            Some(SettingKind::Number { .. } | SettingKind::ContinuousNumber { .. })
+        ) {
+            self.open_numeric();
+            return;
+        }
+        let profile_list = self.profiles.as_ref().is_some_and(|profiles| {
+            profiles.draft.is_none() && profiles.selected.is_none()
+        });
+        if matches!(
+            kind,
+            Some(SettingKind::Color { .. } | SettingKind::Text { .. })
+        ) || self.is_category_root()
+            || self.is_package_list()
+            || profile_list
+            || id.as_str() == "profiles.open"
+            || slot_id_from_page(&id).is_some()
+            || crate::settings_catalog::is_font_family_setting(id.as_str())
+        {
+            self.change_value(1);
+        }
     }
     fn queue(&mut self, change: Change) {
         if self.pending.is_some() || self.is_category_root() || self.is_package_list() {
