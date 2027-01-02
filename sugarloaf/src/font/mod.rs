@@ -1080,6 +1080,14 @@ impl FontLibraryData {
             }
         }
 
+        // The bundled symbols-only Nerd Font backs whatever face is configured,
+        // so prompt, file-listing and tag icons never become empty boxes, or
+        // another system font's unrelated glyph for the same private-use
+        // codepoint. It has no letters or digits, so it never replaces them.
+        if let Ok(icons) = FontData::from_static_slice(rio_fonts::SYMBOLS_NERD_FONT) {
+            self.insert(icons);
+        }
+
         // On macOS, append CoreText's default cascade list for the primary
         // font. Dynamic fallback: we let CoreText name every font it would
         // normally fall back to (emoji, CJK, symbols, script typefaces) so
@@ -3024,5 +3032,37 @@ mod glyph_registry_install_tests {
 
         assert!(library.glyph_registry_for(1).unwrap().ptr_eq(&a));
         assert!(library.glyph_registry_for(2).unwrap().ptr_eq(&b));
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod bundled_icon_tests {
+    use super::*;
+
+    fn is_bundled_icons(font: &FontData) -> bool {
+        font.data.as_ref().is_some_and(|data| {
+            std::ptr::eq(
+                data.as_ref().as_ptr(),
+                rio_fonts::SYMBOLS_NERD_FONT.as_ptr(),
+            )
+        })
+    }
+
+    #[test]
+    fn every_configured_font_is_backed_by_the_bundled_icons() {
+        for family in [None, Some("Automexia Missing Test Family".to_owned())] {
+            let mut library = FontLibraryData::default();
+            library.load(SugarloafFonts {
+                family: family.clone(),
+                disable_warnings_not_found: true,
+                ..SugarloafFonts::default()
+            });
+            let bundled = (0..library.len())
+                .filter(|id| is_bundled_icons(library.get(id)))
+                .collect::<Vec<_>>();
+            assert_eq!(bundled.len(), 1, "{family:?}");
+            // Behind the four configured slots, so the chosen font comes first.
+            assert!(bundled[0] >= 4, "{family:?}");
+        }
     }
 }
