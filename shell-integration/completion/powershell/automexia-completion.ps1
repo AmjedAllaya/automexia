@@ -134,6 +134,48 @@ if (-not $global:AutomexiaCompletionAdapterLoaded) {
         }
     }
 
+    # Tab after `amx connect`: names, lists, tags and options, as `amx` itself
+    # knows them. No file is loaded for it, so it needs no override decision.
+    if ($env:AUTOMEXIA_COMPLETION_DISABLED -ne '1' -and
+        (-not $configRoot -or ($script:AutomexiaCompletionPathSafe -and
+            -not [IO.File]::Exists((Join-Path $script:AutomexiaCompletionRoot '.disabled'))))) {
+        Register-ArgumentCompleter -Native -CommandName amx -ScriptBlock {
+            param($wordToComplete, $commandAst, $cursorPosition)
+            $typed = ''
+            $words = [Collections.Generic.List[string]]::new()
+            foreach ($element in $commandAst.CommandElements) {
+                $extent = $element.Extent
+                if ($extent.StartOffset -ge $cursorPosition) { break }
+                if ($extent.EndOffset -ge $cursorPosition) {
+                    $typed = $extent.Text.Substring(0, $cursorPosition - $extent.StartOffset)
+                } else {
+                    $words.Add($extent.Text.Trim([char[]]@('"', "'")))
+                }
+            }
+            if ($words.Count -lt 2 -or $words[1] -cne 'connect') { return }
+            # PowerShell replaces only what follows the last comma, except in a
+            # quoted word.
+            $kept = ''
+            if ($typed -match '^["'']') {
+                $typed = $typed.Trim([char[]]@('"', "'"))
+            } else {
+                $typed = $typed -replace '\s', ''
+                $kept = $typed.Substring(0, $typed.LastIndexOf(',') + 1)
+            }
+            $words.Add($typed)
+            $asked = @($words | Select-Object -Skip 2 | ForEach-Object { "=$_" })
+            amx connect list --complete @asked 2>$null | ForEach-Object {
+                if (-not $_.StartsWith($kept, [StringComparison]::Ordinal)) { return }
+                $answer = $_.Substring($kept.Length)
+                $text = $answer
+                if ($answer -notmatch '^[\w.-][\w.:@%+/-]*$') {
+                    $text = "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($answer) + "'"
+                }
+                [Management.Automation.CompletionResult]::new($text, $answer, 'ParameterValue', $answer)
+            }
+        }
+    }
+
     function global:Get-AutomexiaCompletionHealth {
         [CmdletBinding()]
         param()

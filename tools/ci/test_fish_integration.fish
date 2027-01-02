@@ -27,6 +27,24 @@ string match -q '*managed-candidate*' -- (complete -c kubectl); or exit 1
 string match -q '*state=ready*' -- (automexia_aliases_health); or exit 1
 test (axt) = first; or exit 1
 
+# Tab after `amx connect` asks amx for the answers, and only there.
+functions -c amx __automexia_saved_amx
+functions -e amx
+function amx --inherit-variable fixture
+    printf '%s\n' $argv >"$fixture/amx-words"
+    printf '%s\n' web-01 'Front $(door)'
+end
+string match -q '*__automexia_complete_connect*' -- (complete -c amx); or exit 1
+set -l answers (complete -C 'amx connect we')
+contains -- web-01 $answers; or exit 1
+test (string join ' ' <"$fixture/amx-words") = 'connect list --complete =we'; or exit 1
+rm -f -- "$fixture/amx-words"
+set answers (complete -C 'amx cd we')
+not test -e "$fixture/amx-words"; or exit 1
+functions -e amx
+functions -c __automexia_saved_amx amx
+functions -e __automexia_saved_amx
+
 # Time the operation inside Fish, excluding interpreter startup. Keep 20
 # post-warmup samples of three reloads each.
 set performance_failed 0

@@ -110,6 +110,25 @@ grep -qF 'automexia-eza-filter.pl' "$root/shell-integration/zsh/automexia.zsh"
 [[ $_comps[docker] == _files ]]
 [[ $__automexia_completion_loaded == kubectl ]]
 [[ $__automexia_completion_collisions == docker ]]
+
+# Tab after `amx connect` asks amx for the answers.
+[[ $_comps[amx] == __automexia_complete_amx ]]
+(
+  amx() {
+    print -r -l -- "$@" >"$fixture/amx-words"
+    print -r -l -- web-01 'Front $(door)'
+  }
+  compadd() { print -r -l -- "${(@P)@[-1]}" >"$fixture/amx-added" }
+  words=(amx connect web-01, '') CURRENT=4 PREFIX=''
+  __automexia_complete_amx
+  [[ $(<"$fixture/amx-words") == $'connect\nlist\n--complete\n=web-01,\n=' ]]
+  [[ $(<"$fixture/amx-added") == $'web-01\nFront $(door)' ]]
+  rm -f -- "$fixture/amx-words"
+  words=(amx cd x) CURRENT=3 PREFIX=x
+  _default() { : }
+  __automexia_complete_amx
+  [[ ! -e $fixture/amx-words ]]
+)
 unset AUTOMEXIA_COMPLETION_ADAPTER_ZSH_LOADED
 export AUTOMEXIA_COMPLETION_DISABLED=1
 unset '_comps[kubectl]'

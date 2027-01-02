@@ -43,6 +43,7 @@ use std::{
 };
 use unicode_width::UnicodeWidthStr;
 
+mod complete;
 mod import;
 mod many;
 mod settings;
@@ -441,9 +442,16 @@ fn run(
             names,
             tags,
             saved,
+            complete,
         }) => {
             let home = places.home.filter(|_| !saved);
             let (mut servers, reading) = Servers::load_all(Places { home, ..places })?;
+            if let Some(words) = complete {
+                for answer in complete::answers(words, &servers.list) {
+                    writeln!(console.out, "{answer}")?;
+                }
+                return Ok(Next::Done);
+            }
             if !tags.is_empty() {
                 let kept = targets::tagged(&servers.list, tags)
                     .map_err(ConnectError::from)?

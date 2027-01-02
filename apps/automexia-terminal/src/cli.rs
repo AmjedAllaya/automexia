@@ -300,6 +300,10 @@ pub enum ConnectAction {
         /// Leave out the hosts of your SSH settings.
         #[clap(long)]
         saved: bool,
+        /// What the last of these words, typed after connect, can become. For the Tab
+        /// key in the shells, which put an equals sign in front of each word.
+        #[clap(long, hide = true, num_args = 1.., value_name = "=WORD")]
+        complete: Option<Vec<String>>,
     },
     /// Remove a saved server. Nothing on the server changes.
     Remove {

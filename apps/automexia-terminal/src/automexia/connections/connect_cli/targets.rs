@@ -180,7 +180,7 @@ fn has_tag(server: &SavedServer, wanted: &str) -> bool {
         || (server.production && wanted.eq_ignore_ascii_case("production"))
 }
 
-fn known_tags(servers: &[SavedServer]) -> Vec<&str> {
+pub(super) fn known_tags(servers: &[SavedServer]) -> Vec<&str> {
     servers
         .iter()
         .flat_map(|server| server.tags.iter().map(String::as_str))

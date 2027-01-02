@@ -1223,6 +1223,31 @@ try {
         throw 'PowerShell completion did not load a bounded digest-verified explicitly approved artifact'
     }
 
+    # Tab after `amx connect` asks amx for the answers, and only there.
+    $previousAmx = Get-Item -LiteralPath Function:\amx -ErrorAction SilentlyContinue
+    function global:amx {
+        $global:AutomexiaAmxWords = $args -join '|'
+        'web-01'
+        'Front $(door)'
+    }
+    try {
+        $line = 'amx connect we'
+        $answers = @((TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches |
+                ForEach-Object CompletionText)
+        if ($global:AutomexiaAmxWords -cne 'connect|list|--complete|=we' -or
+            $answers[0] -cne 'web-01' -or $answers[1] -cne "'Front `$(door)'") {
+            throw "PowerShell Tab after amx connect failed: $global:AutomexiaAmxWords; $answers"
+        }
+        $global:AutomexiaAmxWords = $null
+        $line = 'amx cd we'
+        $null = TabExpansion2 -inputScript $line -cursorColumn $line.Length
+        if ($global:AutomexiaAmxWords) { throw 'PowerShell asked amx about a word outside connect' }
+    } finally {
+        Remove-Item -LiteralPath Function:\amx -ErrorAction SilentlyContinue
+        if ($previousAmx) { Set-Item -LiteralPath Function:\global:amx -Value $previousAmx.ScriptBlock }
+        Remove-Variable AutomexiaAmxWords -Scope Global -ErrorAction SilentlyContinue
+    }
+
     $adapterSamples = for ($iteration = 1; $iteration -le 25; $iteration++) {
         Remove-Variable AutomexiaCompletionAdapterLoaded -Scope Global -ErrorAction SilentlyContinue
         Remove-Variable AutomexiaCp1FixtureLoaded -Scope Global -ErrorAction SilentlyContinue

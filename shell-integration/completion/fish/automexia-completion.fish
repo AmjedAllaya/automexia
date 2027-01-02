@@ -89,6 +89,20 @@ function __automexia_completion_initialize
         set -ga __automexia_completion_loaded $target
     end
 
+    # Tab after `amx connect`: names, lists, tags and options, as `amx` itself
+    # knows them, with the server used last first. Files come after a key option.
+    function __automexia_completes_connect
+        set -l words (commandline -opc)
+        test (count $words) -ge 2; and test "$words[2]" = connect; or return 1
+        not contains -- "$words[-1]" -i --key
+    end
+
+    function __automexia_complete_connect
+        set -l words (commandline -opc) (commandline -ct)
+        set -e words[1..2]
+        amx connect list --complete =$words </dev/null 2>/dev/null
+    end
+
     function automexia_completion_health
         set -l state enabled
         if test $__automexia_completion_path_safe -ne 1
@@ -113,6 +127,9 @@ function __automexia_completion_initialize
     if test $__automexia_completion_path_safe -eq 1; and test $completion_disabled -eq 0; and not test -f "$__automexia_completion_root/.disabled"
         for target in docker kubectl oc helm
             __automexia_load_completion $target
+        end
+        if test (count (complete -c amx)) -eq 0
+            complete -c amx -n __automexia_completes_connect -f -k -a '(__automexia_complete_connect)'
         end
     end
 end

@@ -140,6 +140,12 @@ $ amx connect add ssh -p 2222 deploy@web.example.com
   of the command. Add `-t` for a full-screen program, as in
   `amx connect -t web-01 htop`.
 - **Any other name or address** opens too, because it is given to `ssh` as typed.
+- **Tab completes.** In a pane with Automexia's shell integration, Tab after
+  `amx connect` completes server names, the parts of a list, `tag:` and `@` tags,
+  the words of the command and its options, the server used last first. The shell
+  asks `amx` itself, which reads your saved servers and SSH settings and starts
+  nothing. If your shell already completes `amx`, that stays as it is. Set
+  `AUTOMEXIA_COMPLETION_DISABLED=1` to turn it off, as for other completion.
 - **Change or remove.** `amx connect add --replace web-01 deploy@new.example.com`
   and `amx connect remove web-01`. Removing one changes nothing on the server.
 - **Scripts and finders.** `amx connect list --json` is stable, and

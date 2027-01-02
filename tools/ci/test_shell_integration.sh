@@ -945,6 +945,32 @@ automexia_completion_health | grep -qF 'collisions=docker'
 automexia_aliases_health | grep -qF 'state=ready'
 [[ $(axt) == first ]]
 
+# Tab after `amx connect` asks amx for the answers, and only there.
+cat >"$fixture_bin/amx" <<'AMX'
+#!/bin/sh
+printf '%s\n' "$@" >"${0%/*}/amx-words"
+printf '%s\n' web-01 'Front $(door)' tag:web
+AMX
+chmod +x "$fixture_bin/amx"
+hash -r
+complete -p amx | grep -qF '__automexia_complete_amx'
+COMP_LINE='amx connect we' COMP_POINT=14
+__automexia_complete_amx amx we connect
+[[ $(cat "$fixture_bin/amx-words") == $'connect\nlist\n--complete\n=we' ]]
+[[ ${#COMPREPLY[@]} == 3 && ${COMPREPLY[0]} == web-01 ]]
+# A name is only ever text, whatever it holds.
+[[ ${COMPREPLY[1]} == 'Front\ \$\(door\)' ]]
+# Readline replaces what follows the `:` of a tag, so the rest stays.
+COMP_LINE='amx connect tag:w' COMP_POINT=17
+__automexia_complete_amx amx w :
+[[ ${#COMPREPLY[@]} == 1 && ${COMPREPLY[0]} == web ]]
+rm -f -- "$fixture_bin/amx-words"
+COMP_LINE='amx cd x' COMP_POINT=8
+__automexia_complete_amx amx x cd
+[[ ${#COMPREPLY[@]} == 0 && ! -e $fixture_bin/amx-words ]]
+rm -f -- "$fixture_bin/amx"
+hash -r
+
 performance_failed=0
 alias_samples=''
 for iteration in {1..25}; do

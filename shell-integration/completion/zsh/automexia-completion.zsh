@@ -78,6 +78,19 @@ __automexia_load_completion() {
   __automexia_completion_loaded="${__automexia_completion_loaded}${__automexia_completion_loaded:+,}$target"
 }
 
+# Tab after `amx connect`: names, lists, tags and options, as `amx` itself knows
+# them, with the server used last first. Anything else is left to Zsh.
+__automexia_complete_amx() {
+  local -a typed answers
+  if [[ ${words[2]-} == connect ]] && (( CURRENT > 2 )); then
+    typed=("${(@Q)words[3,CURRENT-1]}" "${(Q)PREFIX}")
+    answers=("${(@f)$(\amx connect list --complete "${(@)typed/#/=}" </dev/null 2>/dev/null)}")
+    answers=("${(@)answers:#}")
+    (( ! ${#answers} )) || { compadd -U -V servers -a answers; return }
+  fi
+  (( ! $+functions[_default] )) || _default
+}
+
 automexia_completion_health() {
   local state=enabled
   if [[ $__automexia_completion_path_safe != 1 ]]; then
@@ -95,4 +108,5 @@ if [[ $__automexia_completion_path_safe == 1 && ${AUTOMEXIA_COMPLETION_DISABLED:
     __automexia_load_completion "$__automexia_completion_target"
   done
   unset __automexia_completion_target
+  (( ${+_comps[amx]} || ! $+functions[compdef] )) || compdef __automexia_complete_amx amx
 fi

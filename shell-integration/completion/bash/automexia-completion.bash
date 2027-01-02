@@ -79,6 +79,30 @@ __automexia_load_completion() {
   __automexia_completion_loaded="${__automexia_completion_loaded}${__automexia_completion_loaded:+,}$target"
 }
 
+# Tab after `amx connect`: names, lists, tags and options, as `amx` itself knows
+# them. Readline also splits at the `:` of `tag:web` and replaces only its own
+# part, $2, so what stands before that is taken off every answer.
+__automexia_complete_amx() {
+  local line=${COMP_LINE:0:COMP_POINT} word kept='' answer
+  local -a words
+  COMPREPLY=()
+  IFS=$' \t\n' read -r -a words <<<"$line"
+  [[ $line != *[[:space:]] ]] || words+=('')
+  ((${#words[@]} > 2)) && [[ ${words[1]} == connect ]] || return 0
+  word=${words[${#words[@]} - 1]}
+  [[ $word != *"$2" ]] || kept=${word%"$2"}
+  words=("${words[@]:2}")
+  while IFS= read -r answer; do
+    [[ $answer == "$kept"* ]] || continue
+    answer=${answer#"$kept"}
+    [[ $answer != *[![:alnum:]_.,:@%+/-]* ]] || printf -v answer %q "$answer"
+    COMPREPLY+=("$answer")
+  done < <(\amx connect list --complete "${words[@]/#/=}" </dev/null 2>/dev/null)
+  # The server used last comes first, where Bash can keep the order.
+  ((${#COMPREPLY[@]} == 0)) || compopt -o nosort 2>/dev/null || :
+  return 0
+}
+
 automexia_completion_health() {
   local state=enabled
   if [[ $__automexia_completion_path_safe != 1 ]]; then
@@ -98,4 +122,6 @@ if [[ $__automexia_completion_path_safe == 1 && ${AUTOMEXIA_COMPLETION_DISABLED:
     __automexia_load_completion "$__automexia_completion_target"
   done
   unset __automexia_completion_target
+  complete -p amx >/dev/null 2>&1 ||
+    complete -o bashdefault -o default -F __automexia_complete_amx amx
 fi

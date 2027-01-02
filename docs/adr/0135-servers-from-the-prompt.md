@@ -58,6 +58,9 @@ from that gate.
   from the command line. `connect open NAME` opens one saved under such a name.
 - Scripts get `list --json` and `list --names`. The JSON carries
   `schema_version`.
+- Tab after `amx connect` completes in Bash, Zsh, Fish and PowerShell. The shells
+  ask the command itself, with an option that help does not list, so one set of
+  rules decides what fits. It only reads, and its answers are only text.
 
 ## Alternatives
 
