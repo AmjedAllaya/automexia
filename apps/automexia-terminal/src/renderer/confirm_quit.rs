@@ -855,6 +855,7 @@ impl ConfirmQuit {
         sugarloaf: &mut Sugarloaf,
         dimensions: (f32, f32, f32),
         theme: &UiTheme,
+        footer: f32,
     ) {
         if !self.active {
             if let Some((message, _)) = self
@@ -865,15 +866,8 @@ impl ConfirmQuit {
                 let viewport =
                     Viewport::from_physical(dimensions.0, dimensions.1, dimensions.2);
                 let width = (viewport.width - 24.0).clamp(1.0, 720.0);
-                rounded(
-                    sugarloaf,
-                    12.0,
-                    (viewport.height - 62.0).max(0.0),
-                    width,
-                    32.0,
-                    theme.surface,
-                    8.0,
-                );
+                let top = banner_top(viewport.height, footer);
+                rounded(sugarloaf, 12.0, top, width, 32.0, theme.surface, 8.0);
                 let options = DrawOpts {
                     font_size: 12.0,
                     color: color_u8(theme.text),
@@ -881,12 +875,9 @@ impl ConfirmQuit {
                 };
                 let message =
                     elide_end(sugarloaf, message, (width - 16.0).max(0.0), &options);
-                sugarloaf.text_mut().draw(
-                    20.0,
-                    (viewport.height - 53.0).max(0.0),
-                    &message,
-                    &options,
-                );
+                sugarloaf
+                    .text_mut()
+                    .draw(20.0, top + 9.0, &message, &options);
             }
             return;
         }
@@ -1121,6 +1112,11 @@ fn button(
     }
 }
 
+/// A banner sits above the pane status bar, which is drawn over anything under it.
+fn banner_top(height: f32, footer: f32) -> f32 {
+    (height - footer - 48.0).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1128,6 +1124,15 @@ mod tests {
         event::ElementState,
         keyboard::{Key, NamedKey},
     };
+
+    #[test]
+    fn banner_stays_above_the_status_bar() {
+        for footer in [0.0, 32.0, 72.0] {
+            // The bar ends a few pixels above the window edge; 32 is the banner.
+            assert!(banner_top(760.0, footer) + 32.0 <= 760.0 - footer - 8.0);
+        }
+        assert_eq!(banner_top(40.0, 32.0), 0.0);
+    }
 
     #[test]
     fn finishing_manual_recovery_does_not_dismiss_an_unrelated_quit_dialog() {
