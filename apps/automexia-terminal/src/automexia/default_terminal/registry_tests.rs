@@ -50,6 +50,27 @@ fn run(memory: &mut Memory, action: Action) -> String {
 }
 
 #[test]
+fn another_copy_takes_over_only_when_the_chosen_one_is_gone() {
+    let mut memory = Memory::default();
+    run(&mut memory, Action::Enable);
+    let moved = r"D:\Apps\Automexia\automexia.exe";
+
+    let before = memory.clone();
+    repair(&mut memory, moved, |_| false).unwrap();
+    assert_eq!(memory, before);
+
+    repair(&mut memory, moved, |path| path == PROGRAM).unwrap();
+    assert_eq!(
+        memory.get(SERVER_KEY, ""),
+        Some(server_command(moved).as_str())
+    );
+
+    let mut other = Memory::with_choice("{a}", "{b}");
+    repair(&mut other, moved, |_| true).unwrap();
+    assert_eq!(other, Memory::with_choice("{a}", "{b}"));
+}
+
+#[test]
 fn the_class_is_registered_under_one_identifier() {
     assert_eq!(
         CLASS_KEY,
