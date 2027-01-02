@@ -574,8 +574,18 @@ impl Screen<'_> {
             }
             return;
         }
+        self.record_action_use();
         self.renderer.command_palette.set_enabled(false);
         self.action_surface.state = State::default();
+    }
+
+    /// Remembers that the chosen action was used, so what a person uses most comes
+    /// first. One made from a cloud context is not theirs and is not kept.
+    fn record_action_use(&self) {
+        let state = &self.action_surface.state;
+        if let (Some(action), None) = (&state.selected, &state.selected_provider) {
+            self.action_surface.runtime.record_use(&action.id);
+        }
     }
 
     pub(super) fn sync_action_surface(&mut self) {
@@ -1264,6 +1274,7 @@ fn list_items(
                 }
                 template => item.with_command(&template_command_preview(template)),
             };
+            let item = item.with_pin(hit.standing.pinned);
             let item = match &hit.provider {
                 Some(binding) => item.with_provider_context(binding.presentation_label()),
                 None => item,
@@ -1632,6 +1643,7 @@ mod tests {
             source_revision: 1,
             score: 0,
             shadowed_count: 0,
+            standing: Default::default(),
         }
     }
 

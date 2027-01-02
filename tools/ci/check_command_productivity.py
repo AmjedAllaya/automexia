@@ -185,6 +185,7 @@ CP2_PURE_ACTION_FILES = {
     "automexia-command-productivity/src/actions/packs.rs",
     "automexia-command-productivity/src/actions/projection.rs",
     "automexia-command-productivity/src/actions/table_row.rs",
+    "automexia-command-productivity/src/actions/usage.rs",
     "automexia-command-productivity/src/actions/validation.rs",
     "automexia-command-productivity/src/actions/workflow.rs",
 }
@@ -232,6 +233,7 @@ CP2_PERSISTENCE_FILES = {
     "apps/automexia-terminal/src/automexia/quick_actions/service.rs",
     "apps/automexia-terminal/src/automexia/quick_actions/store.rs",
     "apps/automexia-terminal/src/automexia/quick_actions/transfer.rs",
+    "apps/automexia-terminal/src/automexia/quick_actions/usage.rs",
     "apps/automexia-terminal/src/automexia/quick_actions/worker.rs",
 }
 CP4_APPLICATION_FILES = {

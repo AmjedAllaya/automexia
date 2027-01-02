@@ -21,6 +21,7 @@ mod service;
 mod ssh_hosts;
 mod store;
 mod transfer;
+mod usage;
 mod worker;
 mod workspace;
 
