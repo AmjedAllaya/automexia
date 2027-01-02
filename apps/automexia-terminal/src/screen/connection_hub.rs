@@ -19,7 +19,9 @@ use crate::renderer::connection_hub::ConnectionHubHit;
 use super::Screen;
 
 mod picker;
+mod side_by_side;
 use picker::now_ms;
+pub(super) use side_by_side::SideBySide;
 
 #[cfg(feature = "native-gui-test-hooks")]
 static NATIVE_CONNECTION_HUB_LAST_HIT: std::sync::OnceLock<
@@ -722,6 +724,7 @@ impl Screen<'_> {
     }
 
     pub(super) fn sync_connection_hub(&mut self) {
+        self.continue_side_by_side();
         if let Some(request) = self.connection_hub_review_request {
             if !self.connection_hub.is_active() {
                 self.external_tool_runner.cancel_openssh_review(request);
@@ -1508,9 +1511,13 @@ impl Screen<'_> {
                     let _ = self.connection_hub.handle_key(HubKey::Escape, wake);
                 }
             }
-            ConnectionHubHit::SelectRow { visible_index } => self
-                .connection_hub
-                .select_projected_index(visible_start.saturating_add(visible_index)),
+            ConnectionHubHit::SelectRow { visible_index } => {
+                let row = visible_start.saturating_add(visible_index);
+                self.connection_hub.select_projected_index(row);
+                if picker::marks_by_click(self.modifiers.state()) {
+                    self.connection_hub.toggle_mark_at(row);
+                }
+            }
             ConnectionHubHit::ToggleFavorite { visible_index } => {
                 let _ = self
                     .connection_hub

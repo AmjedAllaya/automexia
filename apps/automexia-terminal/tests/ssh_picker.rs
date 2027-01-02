@@ -5,7 +5,7 @@ use std::{fs, path::Path, sync::mpsc, time::Duration};
 use automexia_devops_ssh::{GrantKind, InventoryGrant};
 use automexia_terminal::automexia::connections::{
     ConnectionHubController, ConnectionHubRuntime, HubControllerPresentation,
-    ProfileAction, ProfileFocus, TYPED_SERVER_ID,
+    ProfileAction, ProfileFocus, MAX_SIDE_BY_SIDE, TYPED_SERVER_ID,
 };
 use automexia_ui_model::connection_hub::{
     HubContentState, HubFocus, HubKey, HubRoute, HubVisualPreferences, Viewport,
@@ -394,4 +394,144 @@ fn a_host_entered_field_by_field_never_marks_the_row_behind_it() {
     )
     .unwrap();
     assert!(store.load().unwrap().connections.is_empty());
+}
+
+/// A picker that lists this many hosts from an OpenSSH file: host-00 and on.
+fn picker_with_many(root: &Path, hosts: usize) -> ConnectionHubController {
+    let config = root.join("config");
+    let text: String = (0..hosts)
+        .map(|n| format!("Host host-{n:02}\n  HostName host-{n:02}.example.test\n"))
+        .collect();
+    fs::write(&config, text).unwrap();
+    let mut controller = picker(root);
+    controller
+        .runtime()
+        .request_explicit_scan(vec![InventoryGrant::new(
+            "test",
+            root,
+            [&config],
+            GrantKind::User,
+        )
+        .unwrap()]);
+    assert!(controller.runtime().wait_for_settled(WAIT));
+    controller.sync();
+    controller
+}
+
+fn marked(controller: &mut ConnectionHubController) -> Vec<String> {
+    controller
+        .marked_servers()
+        .unwrap()
+        .into_iter()
+        .map(|server| server.name)
+        .collect()
+}
+
+#[test]
+fn servers_marked_in_several_searches_open_together() {
+    let root = tempfile::tempdir().unwrap();
+    let mut controller = picker_with_many(root.path(), 4);
+    assert!(!controller.can_open_marked());
+
+    // Shift+Down marks a row and moves on to the next.
+    controller.mark_and_move(HubKey::Down);
+    assert_eq!(highlighted(&controller).as_deref(), Some("host-01"));
+    assert_eq!(controller.focus(), HubFocus::Search);
+    // A mark outlives the search it was set in, also one that finds nothing.
+    assert!(controller.set_search_text("host-03"));
+    controller.mark_and_move(HubKey::Up);
+    assert!(controller.set_search_text("nothing like it"));
+    assert!(names(&controller).is_empty());
+    assert!(!controller.can_mark());
+    assert!(controller.can_open_marked());
+    assert_eq!(view(&controller).marks.count(), 2);
+
+    let servers = controller.marked_servers().unwrap();
+    assert_eq!(servers[0].name, "host-00");
+    assert_eq!(servers[1].name, "host-03");
+    for server in &servers {
+        // The same line that Enter would put at the prompt.
+        assert!(server.command.starts_with("ssh "), "{}", server.command);
+        assert!(server.command.ends_with(&server.name), "{}", server.command);
+        assert!(!server.production);
+    }
+
+    // The same key takes a mark away, and Escape all of them before it closes.
+    assert!(controller.set_search_text("host-03"));
+    controller.mark_and_move(HubKey::Up);
+    assert_eq!(marked(&mut controller), ["host-00"]);
+    let _ = controller.handle_key(HubKey::Escape, Box::new(|| {}));
+    assert!(controller.is_active());
+    assert_eq!(view(&controller).marks.count(), 0);
+    let _ = controller.handle_key(HubKey::Escape, Box::new(|| {}));
+    assert!(!controller.is_active());
+}
+
+#[test]
+fn every_listed_server_is_marked_at_once_up_to_the_most_that_open() {
+    let root = tempfile::tempdir().unwrap();
+    let mut controller = picker_with_many(root.path(), MAX_SIDE_BY_SIDE + 1);
+    controller.toggle_listed_marks();
+    assert_eq!(view(&controller).marks.count(), 0, "one too many");
+    assert_eq!(
+        view(&controller).direct_openssh_diagnostic,
+        Some("connection-marks-full")
+    );
+
+    // Ten of them are host-00 to host-09.
+    assert!(controller.set_search_text("host-0"));
+    assert_eq!(names(&controller).len(), 10);
+    controller.toggle_listed_marks();
+    assert_eq!(view(&controller).marks.count(), 10);
+    let tree = view(&controller).view.accessibility_tree;
+    assert!(tree.iter().any(|node| node.name.ends_with(", marked")));
+    controller.toggle_listed_marks();
+    assert_eq!(view(&controller).marks.count(), 0);
+
+    // The thirteenth server is refused; the twelve stay.
+    assert!(controller.set_search_text(""));
+    for _ in 0..MAX_SIDE_BY_SIDE {
+        controller.mark_and_move(HubKey::Down);
+    }
+    controller.mark_and_move(HubKey::Down);
+    assert_eq!(view(&controller).marks.count(), MAX_SIDE_BY_SIDE);
+    assert_eq!(
+        view(&controller).direct_openssh_diagnostic,
+        Some("connection-marks-full")
+    );
+    // Closing forgets them.
+    let _ = controller.close();
+    controller.open_ssh_picker("terminal-grid");
+    assert_eq!(view(&controller).marks.count(), 0);
+}
+
+#[test]
+fn a_typed_address_is_not_marked_and_production_is_counted() {
+    let root = tempfile::tempdir().unwrap();
+    let mut controller = picker(root.path());
+    assert!(controller.set_search_text("deploy@web.example.com"));
+    controller.mark_and_move(HubKey::Down);
+    assert_eq!(view(&controller).marks.count(), 0);
+    assert_eq!(
+        view(&controller).direct_openssh_diagnostic,
+        Some("connection-mark-unsaved")
+    );
+    controller.toggle_listed_marks();
+    assert_eq!(view(&controller).marks.count(), 0);
+
+    let root = tempfile::tempdir().unwrap();
+    let mut controller = picker_with_hosts(root.path());
+    controller.begin_tag_editor_at(0);
+    controller.append_tag_editor("production");
+    controller.finish_tag_editor();
+    let (done, finished) = mpsc::channel();
+    controller.confirm_metadata_review(Box::new(move || done.send(()).unwrap()));
+    finished.recv_timeout(WAIT).unwrap();
+    controller.sync();
+    controller.mark_and_move(HubKey::Down);
+    controller.mark_and_move(HubKey::Down);
+    assert_eq!(view(&controller).marks.count(), 2);
+    assert_eq!(view(&controller).marks.production, 1);
+    let servers = controller.marked_servers().unwrap();
+    assert!(servers[0].production && !servers[1].production);
 }
