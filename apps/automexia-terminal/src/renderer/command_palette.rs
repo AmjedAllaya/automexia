@@ -248,6 +248,11 @@ const WAITING_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
 } else {
     ["Ctrl+Shift+Y", "Ctrl+Shift+I"]
 };
+const SHORTCUT_EVERY_PANE: &str = if cfg!(target_os = "macos") {
+    "Cmd+Alt+Shift+I"
+} else {
+    "Ctrl+Alt+Shift+I"
+};
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
     ["Cmd+Shift+G", "Cmd+Shift+R"]
@@ -267,9 +272,9 @@ const DETAILS_MARK_WIDTH: f32 = 36.0;
 /// What the keys do on an action in the list.
 const ACTION_KEYS_HINT: &str = match crate::bindings::registry::platform_family() {
     automexia_keybindings::PlatformFamily::Macos => {
-        "Enter: insert | Right: open | Cmd+E: edit | Cmd+C: copy | Esc: back"
+        "Enter: insert | Right: open | Cmd+E: edit | Cmd+C: copy | Cmd+P: pin | Esc: back"
     }
-    _ => "Enter: insert | Right: open | Ctrl+E: edit | Ctrl+C: copy | Esc: back",
+    _ => "Enter: insert | Right: open | Ctrl+E: edit | Ctrl+C: copy | Ctrl+P: pin | Esc: back",
 };
 const SHORTCUT_SAVE_LAST_COMMAND: &str =
     match crate::bindings::registry::platform_family() {
@@ -367,12 +372,14 @@ enum CommandIcon {
     TabReopen,
     PaneZoom,
     PaneEqualize,
+    PaneTyping,
     Power,
     Plus,
     Pencil,
     Check,
     Trash,
     Help,
+    Pin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -412,6 +419,7 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
             CommandIcon::Copy
         }
         USE_CONTROL_ID => CommandIcon::Paste,
+        manager::MANAGER_PIN_CONTROL_ID => CommandIcon::Pin,
         id if id.starts_with("remove-argument:") => CommandIcon::Trash,
         "delete"
         | "confirm-delete"
@@ -540,6 +548,17 @@ fn readable_keys(label: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("+")
+}
+
+/// A label for configured keys, in this system's words.
+fn keys_label(keys: String) -> String {
+    if crate::bindings::registry::platform_family()
+        == automexia_keybindings::PlatformFamily::Macos
+    {
+        keys.replace("super+", "cmd+")
+    } else {
+        keys
+    }
 }
 
 fn command_presentation(action: PaletteAction) -> RowPresentation {
@@ -728,6 +747,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         EqualizeSplits => RowPresentation {
             icon: CommandIcon::PaneEqualize,
             accent: UiAccent::Purple,
+        },
+        TypeIntoEveryPane => RowPresentation {
+            icon: CommandIcon::PaneTyping,
+            accent: UiAccent::Warning,
         },
         ToggleAppearanceTheme => RowPresentation {
             icon: CommandIcon::Theme,
@@ -983,6 +1006,11 @@ const COMMANDS: &[Command] = &[
         title: "Equalize Panes",
         shortcut: "Enter",
         action: PaletteAction::EqualizeSplits,
+    },
+    Command {
+        title: "Type Into Every Pane",
+        shortcut: SHORTCUT_EVERY_PANE,
+        action: PaletteAction::TypeIntoEveryPane,
     },
     Command {
         title: "Close Split or Tab",
@@ -1536,18 +1564,16 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::Extension,
                 accent: UiAccent::Cyan,
             },
-            PaletteRow::QuickAction { item }
-                if item.provider_context || item.ssh_host =>
-            {
-                RowPresentation {
-                    icon: CommandIcon::Connections,
-                    accent: UiAccent::Cyan,
-                }
+            PaletteRow::QuickAction { item } => {
+                let (icon, accent) = if item.provider_context || item.ssh_host {
+                    (CommandIcon::Connections, UiAccent::Cyan)
+                } else {
+                    (CommandIcon::Code, risk_accent(item.risk))
+                };
+                // Also what tells a pinned one apart in a search.
+                let icon = if item.pinned { CommandIcon::Pin } else { icon };
+                RowPresentation { icon, accent }
             }
-            PaletteRow::QuickAction { item } => RowPresentation {
-                icon: CommandIcon::Code,
-                accent: risk_accent(item.risk),
-            },
             PaletteRow::QuickActionNotice { .. } => RowPresentation {
                 icon: CommandIcon::History,
                 accent: UiAccent::Blue,
@@ -2184,6 +2210,15 @@ fn draw_command_icon(
             canvas.line(11.0, 11.5, 11.0, 13.0);
             canvas.dot(10.0, 15.0, 2.2);
         }
+        CommandIcon::Pin => {
+            canvas.line(6.5, 3.0, 15.5, 3.0);
+            canvas.line(8.5, 3.0, 8.0, 9.5);
+            canvas.line(13.5, 3.0, 14.0, 9.5);
+            canvas.line(8.0, 9.5, 4.5, 13.0);
+            canvas.line(14.0, 9.5, 17.5, 13.0);
+            canvas.line(4.5, 13.0, 17.5, 13.0);
+            canvas.line(11.0, 13.0, 11.0, 20.0);
+        }
         CommandIcon::Attention => {
             canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
             canvas.line(11.0, 6.0, 11.0, 12.5);
@@ -2260,6 +2295,13 @@ fn draw_command_icon(
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
             canvas.line(7.8, 2.5, 7.8, 19.5);
             canvas.line(14.2, 2.5, 14.2, 19.5);
+        }
+        CommandIcon::PaneTyping => {
+            canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
+            canvas.line(11.0, 2.5, 11.0, 19.5);
+            // A text cursor in each half.
+            canvas.line(6.2, 7.5, 6.2, 14.5);
+            canvas.line(15.8, 7.5, 15.8, 14.5);
         }
         CommandIcon::SplitDown => {
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
@@ -2776,7 +2818,7 @@ impl CommandPalette {
         for command in COMMANDS {
             let binding = registry_binding_for_command(registry, command.action);
             let label = if let Some(binding) = binding {
-                binding.trigger_label()
+                keys_label(binding.trigger_label())
             } else if strict_profile
                 || legacy_unbinds
                     .iter()
@@ -2888,7 +2930,7 @@ impl CommandPalette {
                         continue;
                     }
                 }
-                label = trigger.to_string();
+                label = keys_label(trigger.to_string());
                 // Dedicated Copy/Paste keys are rare. Prefer an ordinary chord
                 // when available, but retain the hardware key as a fallback.
                 if matches!(
@@ -4134,17 +4176,23 @@ impl CommandPalette {
                             .collect()
                     }
                 } else {
-                    let mut rows = Vec::with_capacity(items.len() + 1);
-                    if !searching {
-                        rows.push(heading("Your actions"));
-                    }
-                    rows.extend(items.iter().enumerate().map(|(index, item)| {
-                        (
+                    let mut rows = Vec::with_capacity(items.len() + 2);
+                    // The list has the pinned ones first. A search mixes them, by
+                    // how well they match.
+                    let pinned = items.iter().take_while(|item| item.pinned).count();
+                    for (index, item) in items.iter().enumerate() {
+                        if !searching && index == 0 && pinned > 0 {
+                            rows.push(heading("Pinned"));
+                        }
+                        if !searching && index == pinned {
+                            rows.push(heading("Your actions"));
+                        }
+                        rows.push((
                             i32::try_from(items.len().saturating_sub(index))
                                 .unwrap_or(i32::MAX),
                             PaletteRow::QuickAction { item },
-                        )
-                    }));
+                        ));
+                    }
                     rows
                 };
                 let save_keys = self.palette_shortcut(PaletteAction::SaveLastCommand);
@@ -6517,6 +6565,40 @@ mod tests {
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         palette.update_action_items(vec![item("b"), item("a")], String::new());
         assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn pinned_actions_have_their_own_group_until_a_search_mixes_them() {
+        let item = |id: &str, pinned| {
+            QuickActionListItem::new(
+                id.into(),
+                id.into(),
+                String::new(),
+                "Global user".into(),
+                QuickActionRisk::Mutating,
+                0,
+            )
+            .with_pin(pinned)
+        };
+        let titles = |items: Vec<QuickActionListItem>, query: &str| {
+            let mut palette = CommandPalette::new();
+            palette.set_enabled(true);
+            palette.enter_action_search(Vec::new(), query.into());
+            palette.update_action_items(items, String::new());
+            let rows = palette.filtered_rows();
+            let titles = rows.iter().map(|(_, row)| row.title().to_owned());
+            titles.take(5).collect::<Vec<_>>()
+        };
+        let mixed = || vec![item("a", true), item("b", false), item("c", false)];
+        assert_eq!(
+            titles(mixed(), ""),
+            ["Pinned", "a", "Your actions", "b", "c"]
+        );
+        assert_eq!(titles(mixed(), "x")[..3], ["a", "b", "c"]);
+        let all = vec![item("a", true), item("b", true)];
+        assert_eq!(titles(all, "")[..3], ["Pinned", "a", "b"]);
+        let none = vec![item("a", false), item("b", false)];
+        assert_eq!(titles(none, "")[..3], ["Your actions", "a", "b"]);
     }
 
     #[test]

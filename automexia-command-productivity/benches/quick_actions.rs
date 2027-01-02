@@ -1,9 +1,9 @@
 use automexia_command_productivity::actions::{
     check_value_for_shell, expand_for_shell, expand_ssh_host, is_ssh_host_id,
-    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionTemplate,
+    ActionIndex, ActionLayer, ActionProvenance, ActionScope, ActionTemplate, ActionUsage,
     ArgumentToken, ColumnBinding, ExecutionMode, LayerIdentity, Placeholder,
     PlaceholderBindings, QuickAction, QuickActionDocument, ResolvedSshHost, RiskClass,
-    SearchContext, ShellKind, TableRowBinding,
+    SearchContext, ShellKind, TableRowBinding, UsageChange,
 };
 use automexia_extension_api::{compact_label, compact_middle};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
@@ -99,6 +99,32 @@ fn quick_action_search_and_expansion(criterion: &mut Criterion) {
                     .expect("bounded search must remain valid"),
             )
         })
+    });
+
+    // Opening the list: every action matches, and every one has been used.
+    let mut usage = ActionUsage::default();
+    for number in 0..1_024_u64 {
+        usage.apply(&UsageChange::Used {
+            id: format!("benchmark.{number:04}"),
+            at_ms: number * 60_000,
+        });
+    }
+    criterion.bench_function("quick_action_list_most_used_1024", |bencher| {
+        bencher.iter(|| {
+            black_box(
+                index
+                    .search_ranked(
+                        black_box(""),
+                        black_box(&context),
+                        None::<&[&str]>,
+                        |id| usage.standing(id, 1_024 * 60_000),
+                    )
+                    .expect("bounded search must remain valid"),
+            )
+        })
+    });
+    criterion.bench_function("quick_action_usage_save_1024", |bencher| {
+        bencher.iter(|| black_box(usage.to_json().expect("usage must remain bounded")))
     });
 
     let action = QuickAction {

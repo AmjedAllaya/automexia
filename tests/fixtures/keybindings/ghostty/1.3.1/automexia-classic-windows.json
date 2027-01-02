@@ -1251,6 +1251,16 @@
       "trigger": "ModifiersState(CONTROL | ALT)+Keycode { key: Character(\"i\"), location: Standard }"
     },
     {
+      "action": "TypeIntoEveryPane",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL | ALT)+Keycode { key: Character(\"i\"), location: Standard }"
+    },
+    {
       "action": "SelectAll",
       "effective": true,
       "mode": "BindingMode(0x0)",

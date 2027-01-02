@@ -39,6 +39,8 @@ pub const MANAGER_EDIT_CONTROL_ID: &str = "manager-edit";
 pub const MANAGER_DUPLICATE_CONTROL_ID: &str = "manager-duplicate";
 /// Row that turns the action being looked at on or off.
 pub const MANAGER_TOGGLE_CONTROL_ID: &str = "manager-toggle";
+/// Row that keeps the action being looked at at the top of the list, or lets it go.
+pub const MANAGER_PIN_CONTROL_ID: &str = "manager-pin";
 /// Row that asks whether to delete the action being looked at.
 pub const MANAGER_DELETE_CONTROL_ID: &str = "manager-delete";
 /// Row that deletes the action being looked at.
@@ -549,6 +551,18 @@ fn use_rows(action: &QuickAction, current: ShellKind) -> Vec<QuickActionControl>
     }
 }
 
+/// Row that keeps the action at the top of the list, or lets it go. One that is
+/// turned off is in no list.
+fn pin_row(action: &QuickAction, pinned: bool) -> Option<QuickActionControl> {
+    let (label, detail) = if pinned {
+        ("Unpin", "Now at the top of the list")
+    } else {
+        ("Pin to the top", "Always first in the list")
+    };
+    (action.enabled || pinned)
+        .then(|| QuickActionControl::new(MANAGER_PIN_CONTROL_ID, label, detail))
+}
+
 /// Why an action is not offered in the terminal in use, in short lines. Empty
 /// when it is.
 fn availability_lines(action: &QuickAction, current: ShellKind) -> Vec<String> {
@@ -610,7 +624,8 @@ fn ssh_host_rows(status: SshHostStatus<'_>) -> Vec<QuickActionControl> {
 }
 
 /// One action's page: what it does and where it works, then what can be done
-/// with it. `all` is every saved action, so a repeated name can be pointed out.
+/// with it. `all` is every saved action, so a repeated name can be pointed out,
+/// and `pinned` says whether the person keeps it at the top of the list.
 pub fn manager_detail(
     action: &QuickAction,
     all: &[QuickAction],
@@ -618,6 +633,7 @@ pub fn manager_detail(
     notice: &str,
     undo: Option<&str>,
     host: Option<SshHostStatus<'_>>,
+    pinned: bool,
 ) -> ManagerPage {
     let mut controls = text_rows(notice);
     controls.extend(undo_row(undo));
@@ -661,6 +677,7 @@ pub fn manager_detail(
             "Its own commands stay fixed",
         ));
     }
+    controls.extend(pin_row(action, pinned));
     if can_toggle(action) {
         controls.push(QuickActionControl::new(
             MANAGER_TOGGLE_CONTROL_ID,
@@ -1341,6 +1358,7 @@ mod tests {
                 "",
                 None,
                 None,
+                false,
             ));
             pages.push(manager_confirm_delete(action));
         }
@@ -1359,27 +1377,44 @@ mod tests {
     #[test]
     fn an_editable_action_offers_edit_and_a_starter_offers_a_copy() {
         let actions = sample();
-        let own = manager_detail(&actions[1], &actions, ShellKind::Bash, "", None, None);
+        let own = manager_detail(
+            &actions[1],
+            &actions,
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         assert_eq!(
             ids(&own),
             [
                 USE_CONTROL_ID,
                 COPY_CONTROL_ID,
                 MANAGER_EDIT_CONTROL_ID,
+                MANAGER_PIN_CONTROL_ID,
                 MANAGER_TOGGLE_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
                 MANAGER_DELETE_CONTROL_ID,
                 MANAGER_BACK_CONTROL_ID,
             ]
         );
-        let fixed =
-            manager_detail(&actions[0], &actions, ShellKind::Bash, "", None, None);
+        let fixed = manager_detail(
+            &actions[0],
+            &actions,
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         assert_eq!(
             ids(&fixed),
             [
                 USE_CONTROL_ID,
                 COPY_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
+                MANAGER_PIN_CONTROL_ID,
                 MANAGER_TOGGLE_CONTROL_ID,
                 MANAGER_DELETE_CONTROL_ID,
                 MANAGER_BACK_CONTROL_ID,
@@ -1389,10 +1424,30 @@ mod tests {
     }
 
     #[test]
+    fn the_page_of_an_action_pins_it_and_lets_it_go_again() {
+        let row = |action: &QuickAction, pinned| {
+            let all = [action.clone()];
+            let page =
+                manager_detail(action, &all, ShellKind::Bash, "", None, None, pinned);
+            page.controls
+                .into_iter()
+                .find(|row| row.id == MANAGER_PIN_CONTROL_ID)
+                .map(|row| row.label)
+        };
+        let mut action = raw("act-a", "One", ShellKind::Bash);
+        assert_eq!(row(&action, false).as_deref(), Some("Pin to the top"));
+        assert_eq!(row(&action, true).as_deref(), Some("Unpin"));
+        // One that is turned off is in no list to be at the top of.
+        action.enabled = false;
+        assert_eq!(row(&action, false), None);
+        assert_eq!(row(&action, true).as_deref(), Some("Unpin"));
+    }
+
+    #[test]
     fn an_action_is_used_from_its_page_only_where_it_works() {
         let used = |action: &QuickAction, shell| {
             let all = [action.clone()];
-            let page = manager_detail(action, &all, shell, "", None, None);
+            let page = manager_detail(action, &all, shell, "", None, None, false);
             ids(&page)
                 .into_iter()
                 .filter(|id| [USE_CONTROL_ID, COPY_CONTROL_ID].contains(id))
@@ -1423,13 +1478,15 @@ mod tests {
             workspace_identity: "w".into(),
         };
         let actions = vec![task.clone()];
-        let page = manager_detail(&task, &actions, ShellKind::Bash, "", None, None);
+        let page =
+            manager_detail(&task, &actions, ShellKind::Bash, "", None, None, false);
         assert_eq!(
             ids(&page),
             [
                 USE_CONTROL_ID,
                 COPY_CONTROL_ID,
                 MANAGER_DUPLICATE_CONTROL_ID,
+                MANAGER_PIN_CONTROL_ID,
                 MANAGER_DELETE_CONTROL_ID,
                 MANAGER_BACK_CONTROL_ID
             ]
@@ -1446,8 +1503,15 @@ mod tests {
     #[test]
     fn the_toggle_row_says_what_it_will_do() {
         let mut action = raw("act-a", "One", ShellKind::Bash);
-        let on =
-            manager_detail(&action, &[action.clone()], ShellKind::Bash, "", None, None);
+        let on = manager_detail(
+            &action,
+            &[action.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let row = on
             .controls
             .iter()
@@ -1458,8 +1522,15 @@ mod tests {
             ("Turn off", "Now on")
         );
         action.enabled = false;
-        let off =
-            manager_detail(&action, &[action.clone()], ShellKind::Bash, "", None, None);
+        let off = manager_detail(
+            &action,
+            &[action.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let row = off
             .controls
             .iter()
@@ -1482,8 +1553,15 @@ mod tests {
             }],
             requires: vec![],
         });
-        let page =
-            manager_detail(&action, &[action.clone()], ShellKind::Bash, "", None, None);
+        let page = manager_detail(
+            &action,
+            &[action.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let line = |label: &str| {
             page.controls
                 .iter()
@@ -1507,7 +1585,8 @@ mod tests {
     fn the_page_explains_why_an_action_is_not_offered_here() {
         let hidden = off(raw("act-a", "One", ShellKind::Fish));
         let actions = vec![hidden.clone()];
-        let page = manager_detail(&hidden, &actions, ShellKind::Bash, "", None, None);
+        let page =
+            manager_detail(&hidden, &actions, ShellKind::Bash, "", None, None, false);
         let text: Vec<&str> = page
             .controls
             .iter()
@@ -1516,7 +1595,8 @@ mod tests {
             .collect();
         assert!(text.contains(&"It is turned off, so it is not offered."));
         assert!(text.iter().any(|line| line.contains("saved for Fish")));
-        let shown = manager_detail(&hidden, &actions, ShellKind::Fish, "", None, None);
+        let shown =
+            manager_detail(&hidden, &actions, ShellKind::Fish, "", None, None, false);
         assert!(!shown
             .controls
             .iter()
@@ -1529,19 +1609,20 @@ mod tests {
         let second = raw("act-b", " deploy ", ShellKind::Zsh);
         let third = raw("act-c", "DEPLOY", ShellKind::Fish);
         let all = vec![first.clone(), second, third];
-        let page = manager_detail(&first, &all, ShellKind::Bash, "", None, None);
+        let page = manager_detail(&first, &all, ShellKind::Bash, "", None, None, false);
         assert!(page
             .controls
             .iter()
             .any(|row| row.label == "2 other actions have the same name."));
         let single = vec![first.clone(), raw("act-d", "Other", ShellKind::Bash)];
-        let page = manager_detail(&first, &single, ShellKind::Bash, "", None, None);
+        let page =
+            manager_detail(&first, &single, ShellKind::Bash, "", None, None, false);
         assert!(!page
             .controls
             .iter()
             .any(|row| row.label.contains("same name")));
         let pair = vec![first.clone(), raw("act-e", "deploy", ShellKind::Bash)];
-        let page = manager_detail(&first, &pair, ShellKind::Bash, "", None, None);
+        let page = manager_detail(&first, &pair, ShellKind::Bash, "", None, None, false);
         assert!(page
             .controls
             .iter()
@@ -1562,8 +1643,15 @@ mod tests {
             version: WORKFLOW_VERSION,
             steps: (1..=10).map(|n| step(&format!("make step{n}"))).collect(),
         };
-        let page =
-            manager_detail(&flow, &[flow.clone()], ShellKind::Bash, "", None, None);
+        let page = manager_detail(
+            &flow,
+            &[flow.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let labels: Vec<&str> =
             page.controls.iter().map(|row| row.label.as_str()).collect();
         assert!(labels.contains(&"10 steps"));
@@ -1577,8 +1665,15 @@ mod tests {
             shell: ShellKind::Bash,
             text: "x".repeat(52 * 12),
         };
-        let page =
-            manager_detail(&long, &[long.clone()], ShellKind::Bash, "", None, None);
+        let page = manager_detail(
+            &long,
+            &[long.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let rows = page
             .controls
             .iter()
@@ -1760,8 +1855,15 @@ mod tests {
             ShellKind::Zsh,
             ShellKind::Fish,
         ];
-        let page =
-            manager_detail(&action, &[action.clone()], ShellKind::Bash, "", None, None);
+        let page = manager_detail(
+            &action,
+            &[action.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         let detail = |label: &str| {
             page.controls
                 .iter()
@@ -1779,8 +1881,15 @@ mod tests {
             pack_id: "retired-pack".into(),
             version: "1".into(),
         };
-        let page =
-            manager_detail(&action, &[action.clone()], ShellKind::Bash, "", None, None);
+        let page = manager_detail(
+            &action,
+            &[action.clone()],
+            ShellKind::Bash,
+            "",
+            None,
+            None,
+            false,
+        );
         assert!(page
             .controls
             .iter()

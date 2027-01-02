@@ -130,6 +130,7 @@ ModifiersState(SHIFT | SUPER) Keycode { key: Character("m"), location: Standard 
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("l"), location: Standard } -> OpenFontBrowser [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(SHIFT | ALT | SUPER) Keycode { key: Character("t"), location: Standard } -> ToggleAppearanceTheme [when BindingMode(0x0), unless BindingMode(ALT_SCREEN | VI | SEARCH)]
 ModifiersState(ALT | SUPER) Keycode { key: Character("i"), location: Standard } -> PreviewSelectedImage [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
+ModifiersState(SHIFT | ALT | SUPER) Keycode { key: Character("i"), location: Standard } -> TypeIntoEveryPane [when BindingMode(0x0), unless BindingMode(VI | SEARCH)]
 ModifiersState(SUPER) Keycode { key: Character("f"), location: Standard } -> SearchForward [when BindingMode(0x0), unless BindingMode(VI)]
 ModifiersState(SHIFT | SUPER) Keycode { key: Character("f"), location: Standard } -> SearchGlobalForward [when BindingMode(0x0), unless BindingMode(VI)]
 ModifiersState(SUPER) Keycode { key: Character("b"), location: Standard } -> SearchBackward [when BindingMode(0x0), unless BindingMode(VI)]

@@ -13,6 +13,8 @@ This page is the practical shortcut guide: the keys users reach for every day, h
 
 Open the command palette with `Ctrl+Shift+P` on Windows/Linux/BSD or `Cmd+Shift+P` on macOS. If you forget a key chord, use the palette rather than guessing.
 
+On macOS the palette's key badges write the Command key as `cmd`.
+
 ## Customize a shortcut in the palette
 
 In current source builds, open the command palette, find a command, and either
@@ -105,6 +107,7 @@ terminal applications and never write to or execute in the PTY.
 | Clone current launch context right / down | `Alt+J` / `Alt+D` | `Cmd+Alt+Shift+R` / `Cmd+Alt+Shift+D` |
 | Geometric pane focus | `Alt+Arrow` | `Cmd+Alt+Arrow` |
 | Cycle next / previous pane | `F6` / `Shift+F6` | `Cmd+]` / `Cmd+[` |
+| [Type into every pane](workspace.md#type-into-every-pane) of the tab, on or off | `Ctrl+Alt+Shift+I` | `Cmd+Alt+Shift+I` |
 
 The command palette also has these, without a default shortcut except where noted:
 

@@ -855,3 +855,30 @@ fn a_command_runs_from_its_start_mark_until_the_next_prompt() {
     feed(&mut t, "\x1b]133;A;aid=1\x07> \x1b]133;B\x07");
     assert!(t.at_shell_prompt() && !t.command_running());
 }
+
+#[test]
+fn an_erase_after_enter_does_not_join_the_next_row_to_the_command() {
+    // PowerShell clears below the accepted line before it sends OSC 133 C.
+    // Its tables also start their output with an empty line.
+    for (output, expected) in [
+        ("hello\r\n", "hello"),
+        ("\r\nhello\r\n", "\nhello"),
+        ("", ""),
+    ] {
+        let mut t = terminal();
+        feed(
+            &mut t,
+            "\x1b]133;A;aid=1\x07 \r\n\x1b]133;P;k=c;aid=1\x07path\r\n",
+        );
+        feed(&mut t, "\x1b]133;P;k=c;aid=1\x07> \x1b]133;B\x07echo hello");
+        feed(&mut t, "\r\n\x1b[0J\x1b]133;C\x07");
+        feed(&mut t, output);
+        feed(
+            &mut t,
+            "\x1b]133;D;0\x07\x1b]133;A;aid=2\x07 \r\n> \x1b]133;B\x07",
+        );
+        let handle = t.last_command_handle().unwrap();
+        assert_eq!(t.command_text(handle).unwrap(), "echo hello", "{output:?}");
+        assert_eq!(t.command_output(handle).unwrap(), expected, "{output:?}");
+    }
+}

@@ -195,6 +195,7 @@ impl Screen<'_> {
                             finished: false,
                             panel_open: false,
                         });
+                        self.record_action_use();
                         self.renderer.command_palette.set_enabled(false);
                         self.sync_action_workflow();
                     }
