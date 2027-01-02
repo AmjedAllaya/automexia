@@ -63,7 +63,7 @@ from that gate.
 
 - *Read `~/.ssh/config` to list its hosts too.* The Hub reads configuration files
   only after the person chooses them. Passing unknown names through already opens
-  those hosts.
+  those hosts. ([ADR 0142](0142-hosts-of-the-ssh-settings.md) lists them now.)
 - *Keep servers in a new file the command owns.* Two lists would drift apart.
 - *Write `Host` blocks into the OpenSSH configuration.* Automexia does not edit
   the person's own configuration.

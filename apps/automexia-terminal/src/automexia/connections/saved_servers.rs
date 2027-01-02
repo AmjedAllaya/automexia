@@ -1,6 +1,6 @@
-//! Saved servers as the command line sees them: one flat list built from the
-//! private library and its metadata, and the rule that turns what a person types
-//! into one of them.
+//! Servers as the command line sees them: one flat list built from the private
+//! library, the hosts of the person's SSH settings and the metadata of both, and
+//! the rule that turns what a person types into one of them.
 //!
 //! Pure: callers load and store the documents.
 use super::runtime::saved_profile_id;
@@ -9,15 +9,15 @@ use automexia_connectivity::connections::{
     ConnectionProfileV1, EnvironmentKind, OpaqueReference, SourceKind,
     TunnelDefinitionV1, MAX_PROFILES,
 };
-use automexia_devops_ssh::{ConnectionMetadata, MetadataDocument};
-use std::collections::{BTreeMap, BTreeSet};
+use automexia_devops_ssh::{ConnectionMetadata, ConnectionRecord, MetadataDocument};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The longest name, in bytes; the Connection Hub's form has the same limit.
 pub const MAX_SERVER_NAME_BYTES: usize = 256;
 /// Words `amx connect` reads as its own, which a new server may not be called.
 pub const RESERVED_NAMES: [&str; 5] = ["add", "help", "list", "open", "remove"];
 
-/// One saved server.
+/// One saved server, or one host of the person's SSH settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedServer {
     /// The identifier the Connection Hub gives it, which shortcuts also store.
@@ -28,8 +28,9 @@ pub struct SavedServer {
     pub favorite: bool,
     pub production: bool,
     pub last_used_at_ms: Option<u64>,
-    /// Position in the library's profile list.
-    pub(super) index: usize,
+    /// Position in the library's profile list. A host of the SSH settings has
+    /// none: OpenSSH looks it up by its name, with everything set for it.
+    pub(super) index: Option<usize>,
 }
 
 /// Every saved server, the ones used last first, then favorites, then by name.
@@ -64,10 +65,75 @@ pub fn saved_servers(
                     .or(profile.last_used_at_ms),
                 tags,
                 id,
-                index,
+                index: Some(index),
             }
         })
         .collect::<Vec<_>>();
+    sort(&mut servers);
+    servers
+}
+
+/// Add the hosts of the person's SSH settings. A saved server with the same name
+/// stands for it, because typing that name already opens the saved one.
+pub fn add_settings_hosts(
+    servers: &mut Vec<SavedServer>,
+    records: &[ConnectionRecord],
+    metadata: &MetadataDocument,
+) {
+    let taken = servers
+        .iter()
+        .map(|server| server.name.to_lowercase())
+        .collect::<HashSet<_>>();
+    let metadata = metadata
+        .connections
+        .iter()
+        .map(|item| (item.connection_id.as_str(), item))
+        .collect::<BTreeMap<_, _>>();
+    servers.extend(
+        records
+            .iter()
+            .filter(|record| !taken.contains(&record.alias.to_lowercase()))
+            .map(|record| {
+                let item = metadata.get(record.id.as_str()).copied();
+                let tags = item.map_or_else(Vec::new, |item| item.tags.clone());
+                SavedServer {
+                    id: record.id.clone(),
+                    name: record.alias.clone(),
+                    address: settings_address(record),
+                    favorite: item.is_some_and(|item| item.favorite),
+                    production: has_production_tag(&tags),
+                    last_used_at_ms: item.and_then(|item| item.last_used_at_ms),
+                    tags,
+                    index: None,
+                }
+            }),
+    );
+    sort(servers);
+}
+
+/// What the settings say about where a host is, for display only.
+fn settings_address(record: &ConnectionRecord) -> String {
+    // `%h` in a host name is the name it was looked up by.
+    let host = record.hostname.as_ref().map_or_else(
+        || record.alias.clone(),
+        |host| host.replace("%h", &record.alias),
+    );
+    let mut address = String::new();
+    if let Some(user) = &record.username {
+        address.push_str(user);
+        address.push('@');
+    }
+    match record.port {
+        Some(port) if host.contains(':') => {
+            address.push_str(&format!("[{host}]:{port}"));
+        }
+        Some(port) => address.push_str(&format!("{host}:{port}")),
+        None => address.push_str(&host),
+    }
+    address
+}
+
+fn sort(servers: &mut [SavedServer]) {
     servers.sort_by_cached_key(|server| {
         (
             std::cmp::Reverse(server.last_used_at_ms),
@@ -76,16 +142,17 @@ pub fn saved_servers(
             server.id.clone(),
         )
     });
-    servers
 }
 
 /// A person marks a server as production with that tag. The stored risk does not
 /// say it: an unclassified server is stored with the highest risk.
 fn is_production(profile: &ConnectionProfileV1, tags: &[String]) -> bool {
-    profile.environment.kind == EnvironmentKind::Production
-        || tags
-            .iter()
-            .any(|tag| tag.eq_ignore_ascii_case("production"))
+    profile.environment.kind == EnvironmentKind::Production || has_production_tag(tags)
+}
+
+fn has_production_tag(tags: &[String]) -> bool {
+    tags.iter()
+        .any(|tag| tag.eq_ignore_ascii_case("production"))
 }
 
 /// Set when a connection was last used. Nothing else about it changes.

@@ -5,7 +5,8 @@
 //! with OpenSSH owning sign-in, host keys and configuration. It does not use and
 //! does not change the Connection Hub's managed launch, which stays off. A saved
 //! server is opened with the arguments the Hub itself prepares, so both always
-//! reach the same machine in the same way.
+//! reach the same machine in the same way. A host of the person's own SSH settings
+//! is opened by its name alone, so everything set for it applies.
 use super::direct_openssh::{
     prepare_literal_server, split_literal_destination, LiteralPreparationError,
     LiteralServer,
@@ -13,8 +14,8 @@ use super::direct_openssh::{
 use super::forward_spec::format_forwards;
 use super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER;
 use super::saved_servers::{
-    find, mark_used, save_edit, saved_servers, suggested_name, NameMatch, SavedServer,
-    MAX_SERVER_NAME_BYTES, RESERVED_NAMES,
+    add_settings_hosts, find, mark_used, save_edit, saved_servers, suggested_name,
+    NameMatch, SavedServer, MAX_SERVER_NAME_BYTES, RESERVED_NAMES,
 };
 use super::server_access::{settle_key_file, through_saved, KeyFolder};
 use super::ssh_line::{names_ssh, parse_words, split_words, SshLine, SshLineError};
@@ -43,6 +44,7 @@ use std::{
 use unicode_width::UnicodeWidthStr;
 
 mod many;
+mod settings;
 mod targets;
 
 /// The longest destination handed to OpenSSH as typed.
@@ -72,6 +74,7 @@ enum ConnectError {
     AdvancedServer(String),
     NotRestated,
     UnknownServer,
+    FromSettings(String),
     ConfirmationNeeded(String),
     Saving(&'static str),
     Library(LibraryErrorCode),
@@ -131,6 +134,10 @@ impl fmt::Display for ConnectError {
             ),
             Self::UnknownServer => formatter.write_str(
                 "no saved server has that name; run amx connect list to see them",
+            ),
+            Self::FromSettings(name) => write!(
+                formatter,
+                "{name} is in your SSH settings, not saved here; take it out of ~/.ssh/config to remove it"
             ),
             Self::ConfirmationNeeded(name) => write!(
                 formatter,
@@ -225,9 +232,20 @@ enum Next {
     Run(many::Job),
 }
 
+/// The folders a command reads.
+#[derive(Clone, Copy)]
+struct Places<'a> {
+    /// Automexia's own configuration folder.
+    root: &'a Path,
+    /// The home folder of the person whose SSH settings `ssh` will read. Absent
+    /// when `ssh` runs somewhere else, such as inside a WSL distribution.
+    home: Option<&'a Path>,
+}
+
 /// The saved servers of one configuration folder.
 struct Servers {
     library: ConnectionLibraryDocument,
+    metadata: MetadataDocument,
     list: Vec<SavedServer>,
 }
 
@@ -241,18 +259,51 @@ impl Servers {
         };
         let metadata = load_metadata(root);
         let list = saved_servers(&library, &metadata);
-        Ok(Self { library, list })
+        Ok(Self {
+            library,
+            metadata,
+            list,
+        })
+    }
+
+    /// The saved servers and the hosts of the SSH settings. Settings that cannot
+    /// be read leave the list as it is; `ssh` still reads them itself.
+    fn load_all(places: Places<'_>) -> Result<(Self, settings::Reading), ConnectError> {
+        let mut servers = Self::load(places.root)?;
+        let reading = servers.add_settings(places);
+        Ok((servers, reading))
+    }
+
+    fn add_settings(&mut self, places: Places<'_>) -> settings::Reading {
+        let (records, reading) = settings::read(places.home);
+        add_settings_hosts(&mut self.list, &records, &self.metadata);
+        reading
     }
 
     fn profile(
         &self,
         server: &SavedServer,
     ) -> Result<&ConnectionProfileV1, ConnectError> {
-        self.library
-            .profiles
-            .profiles
-            .get(server.index)
+        server
+            .index
+            .and_then(|index| self.library.profiles.profiles.get(index))
             .ok_or(ConnectError::UnknownServer)
+    }
+
+    /// What `ssh` is started with.
+    fn arguments(&self, server: &SavedServer) -> Result<Vec<String>, ConnectError> {
+        if server.index.is_none() {
+            return typed_destination(&server.name);
+        }
+        Ok(self.prepare(server)?.arguments().to_vec())
+    }
+
+    /// The same as text, for `--print`.
+    fn command_line(&self, server: &SavedServer) -> Result<String, ConnectError> {
+        if server.index.is_none() {
+            return Ok(typed_command_line(&typed_destination(&server.name)?));
+        }
+        Ok(self.prepare(server)?.user_owned_command())
     }
 
     fn prepare(
@@ -302,9 +353,13 @@ pub fn execute_connect_command(
         .ok()
         .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
         .unwrap_or_default();
+    let home = dirs::home_dir().filter(|_| !session.has_guest_hints());
     let next = run(
         command,
-        &rio_backend::config::config_dir_path(),
+        Places {
+            root: &rio_backend::config::config_dir_path(),
+            home: home.as_deref(),
+        },
         now_ms,
         &mut Console {
             answers: answers.as_mut().map(|answers| answers as &mut dyn BufRead),
@@ -348,13 +403,14 @@ pub fn execute_connect_command(
 
 fn run(
     command: &ConnectCommand,
-    root: &Path,
+    places: Places<'_>,
     now_ms: u64,
     console: &mut Console<'_>,
 ) -> Result<Next, Box<dyn Error>> {
+    let root = places.root;
     match &command.action {
         Some(ConnectAction::Open(open)) => {
-            self::open(Some(&open.server), &open.how, root, now_ms, console)
+            self::open(Some(&open.server), &open.how, places, now_ms, console)
         }
         Some(ConnectAction::Add {
             replace,
@@ -370,8 +426,14 @@ fn run(
             }
             Ok(Next::Done)
         }
-        Some(ConnectAction::List { json, names, tags }) => {
-            let mut servers = Servers::load(root)?;
+        Some(ConnectAction::List {
+            json,
+            names,
+            tags,
+            saved,
+        }) => {
+            let home = places.home.filter(|_| !saved);
+            let (mut servers, reading) = Servers::load_all(Places { home, ..places })?;
             if !tags.is_empty() {
                 let kept = targets::tagged(&servers.list, tags)
                     .map_err(ConnectError::from)?
@@ -381,16 +443,19 @@ fn run(
                 servers.list.retain(|server| kept.contains(&server.id));
             }
             write_list(&servers, *json, *names, now_ms, console)?;
+            if let Some(note) = reading.note() {
+                console.note(note)?;
+            }
             Ok(Next::Done)
         }
         Some(ConnectAction::Remove { server, yes }) => {
-            remove(server, *yes, root, console)?;
+            remove(server, *yes, places, console)?;
             Ok(Next::Done)
         }
         None => self::open(
             command.server.as_deref(),
             &command.how,
-            root,
+            places,
             now_ms,
             console,
         ),
@@ -402,7 +467,7 @@ fn run(
 fn open(
     typed: Option<&str>,
     how: &crate::cli::ConnectHow,
-    root: &Path,
+    places: Places<'_>,
     now_ms: u64,
     console: &mut Console<'_>,
 ) -> Result<Next, Box<dyn Error>> {
@@ -413,7 +478,16 @@ fn open(
     {
         return Err(ConnectError::CommandIsAnOption.into());
     }
-    let servers = Servers::load(root);
+    let servers = Servers::load(places.root).map(|mut servers| {
+        // A full name of a saved server needs nothing else.
+        let known = typed.is_some_and(|typed| {
+            matches!(find(&servers.list, typed), NameMatch::Exact(_))
+        });
+        if !known {
+            servers.add_settings(places);
+        }
+        servers
+    });
     let chosen = match typed {
         None => {
             let servers = servers.as_ref().map_err(clone_error)?;
@@ -450,18 +524,17 @@ fn open(
     }
     match (chosen, typed, &servers) {
         (Some(server), _, Ok(servers)) => {
-            let preparation = servers.prepare(server)?;
             if how.print {
-                writeln!(console.out, "{}", preparation.user_owned_command())?;
+                writeln!(console.out, "{}", servers.command_line(server)?)?;
                 return Ok(Next::Done);
             }
-            arguments.extend(preparation.arguments().iter().map(OsString::from));
-            record_use(root, server, now_ms);
+            arguments.extend(servers.arguments(server)?.into_iter().map(OsString::from));
+            record_use(places.root, server, now_ms);
         }
         (None, Some(typed), _) => {
             let destination = typed_destination(typed)?;
             if how.print {
-                writeln!(console.out, "ssh {}", destination.join(" "))?;
+                writeln!(console.out, "{}", typed_command_line(&destination))?;
                 return Ok(Next::Done);
             }
             if servers.is_ok_and(|servers| !servers.list.is_empty())
@@ -528,9 +601,8 @@ fn start_saved(name: &str, root: &Path, now_ms: u64) -> Result<Next, Box<dyn Err
         return Err(ConnectError::UnknownServer.into());
     };
     let arguments = servers
-        .prepare(server)?
-        .arguments()
-        .iter()
+        .arguments(server)?
+        .into_iter()
         .map(OsString::from)
         .collect();
     record_use(root, server, now_ms);
@@ -685,6 +757,10 @@ fn typed_destination(typed: &str) -> Result<Vec<String>, ConnectError> {
         None => parts.host,
     });
     Ok(arguments)
+}
+
+fn typed_command_line(destination: &[String]) -> String {
+    format!("ssh {}", destination.join(" "))
 }
 
 /// Remember when a server was last opened, so the ones in use come first in the
@@ -885,7 +961,11 @@ fn plan_save(
 ) -> Result<(Saved, Option<PlannedEdit>), ConnectError> {
     let library = store.load()?.document;
     let list = saved_servers(&library, &load_metadata(root));
-    let profile_of = |server: &SavedServer| library.profiles.profiles.get(server.index);
+    let profile_of = |server: &SavedServer| {
+        server
+            .index
+            .and_then(|index| library.profiles.profiles.get(index))
+    };
     let saved_jump = |jump: &str| match find(&list, jump) {
         NameMatch::Exact(server) => profile_of(server),
         _ => None,
@@ -1047,6 +1127,7 @@ fn write_list(
                 "servers": servers.list.iter().map(|server| serde_json::json!({
                     "id": server.id,
                     "name": server.name,
+                    "source": if server.index.is_some() { "saved" } else { "ssh-settings" },
                     "address": server.address,
                     "tags": server.tags,
                     "favorite": server.favorite,
@@ -1094,6 +1175,9 @@ fn write_rows(
         if server.production {
             marks.push("production".to_owned());
         }
+        if server.index.is_none() {
+            marks.push("ssh settings".to_owned());
+        }
         marks.extend(
             server
                 .tags
@@ -1128,9 +1212,10 @@ fn write_rows(
 fn remove(
     typed: &str,
     yes: bool,
-    root: &Path,
+    places: Places<'_>,
     console: &mut Console<'_>,
 ) -> Result<(), Box<dyn Error>> {
+    let root = places.root;
     let servers = Servers::load(root)?;
     // Removing never guesses: only a full name counts.
     let server = match find(&servers.list, typed) {
@@ -1142,7 +1227,16 @@ fn remove(
         {
             return Err(ambiguous(&matches).into());
         }
-        _ => return Err(ConnectError::UnknownServer.into()),
+        _ => {
+            let (all, _) = Servers::load_all(places)?;
+            return Err(match find(&all.list, typed) {
+                NameMatch::Exact(host) if host.index.is_none() => {
+                    ConnectError::FromSettings(host.name.clone())
+                }
+                _ => ConnectError::UnknownServer,
+            }
+            .into());
+        }
     };
     if !yes {
         if console.answers.is_none() {

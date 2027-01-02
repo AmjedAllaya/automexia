@@ -101,11 +101,13 @@ $ amx connect add ssh -p 2222 deploy@web.example.com
   you type its full name.
 - **No name.** `amx connect` lists your servers, the last used first, and asks
   which one to open.
+- **Your SSH settings are in the list already.** The hosts in `~/.ssh/config` need
+  no saving: short names, lists and tags work for them too. They open as
+  `ssh NAME`, with everything you set for them.
 - **One command.** `amx connect web-01 uptime` runs it and returns, with the exit status
   of the command. Add `-t` for a full-screen program, as in
   `amx connect -t web-01 htop`.
-- **Hosts you have not saved** open too: `amx connect bastion` gives the name to
-  `ssh`, so a host in your OpenSSH configuration works with everything set for it.
+- **Any other name or address** opens too, because it is given to `ssh` as typed.
 - **Change or remove.** `amx connect add --replace web-01 deploy@new.example.com`
   and `amx connect remove web-01`. Removing one changes nothing on the server.
 - **Scripts and finders.** `amx connect list --json` is stable, and
@@ -127,6 +129,14 @@ Saved shop (ec2-user@shop.example.com, key file ~/Downloads/key.pem). Open it wi
 ```
 
 See [Jump hosts and key files](#jump-hosts-and-key-files) for how both work.
+
+The command reads `~/.ssh/config`, and the files it includes from that folder,
+each time it runs. It changes and copies nothing. `amx connect list --saved` shows
+only what you saved. A saved server with the same name as a host comes first. Hosts
+in files included from other folders, in `Match` blocks and behind patterns such as
+`*.example.com` are not listed, but they open by their full name. In a WSL pane
+`ssh` uses the settings inside the distribution, so only saved servers are listed
+there.
 
 These are the same servers as in the Connection Hub and the SSH picker. Opening
 either shows what you saved at the prompt. The command runs `ssh` in your own
