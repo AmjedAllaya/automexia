@@ -365,6 +365,36 @@ fn render_matches(bytes: &[u8]) -> io::Result<String> {
     })
 }
 
+/// What a tool's file name ends with. On Windows two cloud tools come only as a
+/// command script, which the standard library starts with its own quoting and
+/// refuses for an argument that it cannot quote.
+fn tool_suffixes(program: &str) -> &'static [&'static str] {
+    if std::env::consts::EXE_SUFFIX.is_empty() {
+        &[""]
+    } else if matches!(program, "az" | "gcloud") {
+        &[".exe", ".cmd"]
+    } else {
+        &[".exe"]
+    }
+}
+
+/// The real path of a file that can be started.
+fn tool_file(candidate: &Path) -> Option<PathBuf> {
+    let candidate = candidate.canonicalize().ok()?;
+    let metadata = candidate.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return None;
+        }
+    }
+    Some(candidate)
+}
+
 fn resolve_tool(program: &str) -> io::Result<PathBuf> {
     let path = std::env::var_os("PATH")
         .ok_or_else(|| invalid("installed tool PATH is unavailable"))?;
@@ -378,23 +408,9 @@ fn resolve_tool(program: &str) -> io::Result<PathBuf> {
         if !directory.is_absolute() {
             continue;
         }
-        #[cfg(windows)]
-        let candidate = directory.join(format!("{program}.exe"));
-        #[cfg(not(windows))]
-        let candidate = directory.join(program);
-        if let Ok(candidate) = candidate.canonicalize() {
-            if let Ok(metadata) = candidate.metadata() {
-                if !metadata.is_file() {
-                    continue;
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    if metadata.permissions().mode() & 0o111 == 0 {
-                        continue;
-                    }
-                }
-                return Ok(candidate);
+        for suffix in tool_suffixes(program) {
+            if let Some(tool) = tool_file(&directory.join(format!("{program}{suffix}"))) {
+                return Ok(tool);
             }
         }
     }
@@ -418,6 +434,17 @@ mod boundary_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_two_cloud_tools_may_be_command_scripts() {
+        let windows = !std::env::consts::EXE_SUFFIX.is_empty();
+        for tool in ["az", "gcloud"] {
+            assert_eq!(tool_suffixes(tool).contains(&".cmd"), windows);
+        }
+        for tool in ["aws", "ssh", "rg", "wsl"] {
+            assert_eq!(tool_suffixes(tool), [std::env::consts::EXE_SUFFIX]);
+        }
+    }
 
     #[test]
     fn amx_local_search_uses_literal_query_and_preserves_ignore_policy() {

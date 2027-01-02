@@ -112,9 +112,11 @@ and the hosts in your `~/.ssh/config`.
 | `connect NAME [-t] [COMMAND...]` | Open a server, or run one command there, as `ssh` does. The start of the name is enough. A name that is not in the list, and any address, goes to `ssh` as typed. `-t` gives the command a terminal. |
 | `connect LIST COMMAND...` | Run one command on several servers at once. `LIST` is names, addresses and tags separated by commas: `web-01,web-02`, `tag:web`, `@web`. Names are written in full. |
 | `connect NAME --print` | Print the `ssh` command and start nothing. |
-| `connect open NAME` | The same for a server called `add`, `help`, `list`, `open` or `remove`. |
+| `connect open NAME` | The same for a server called `add`, `help`, `import`, `list`, `open` or `remove`. |
 | `connect add [NAME] ADDRESS` | Save `host`, `user@host` or `user@host:port`. |
 | `connect add [NAME] ssh ...` | Save the server of a whole `ssh` command, with its jump hosts, key file and forwards. |
+| `connect import aws\|gcloud\|azure [-- OPTIONS...]` | Save the servers of a cloud. Its own command is asked, with your `OPTIONS`. |
+| `connect import -` | Save the servers of a list on the standard input: on each line a name and an address, or an `ssh` command. |
 | `connect list [--json \| --names] [--tag TAG] [--saved]` | List them, the last used first. `--tag` keeps those with that tag, `--saved` leaves out the hosts of your SSH settings. |
 | `connect remove NAME [--yes]` | Remove a saved one by its full name. |
 
@@ -123,6 +125,11 @@ and the hosts in your `~/.ssh/config`.
 follow the address on their own; a jump host can be a saved server's full name, and
 a relative key file path starts in the current folder. `connect` ends with the status
 of `ssh` when it started it, and with 1 when it could not decide or save.
+
+`import` shows what it found and asks before it saves. It takes `--yes` to save
+without asking, `--tag TAG` (repeat for more), `--user NAME`, `--key PATH` and
+`--jump HOST` for all of them, and `--private` to use private addresses. Importing
+again adds new servers and brings changed addresses up to date.
 
 Options go before the server; everything after it is the command. For a list or a
 tag there are also:

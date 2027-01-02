@@ -281,6 +281,11 @@ pub enum ConnectAction {
         #[clap(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         server: Vec<String>,
     },
+    /// Save the servers of a cloud, or of a list, in one step. It shows them and asks first.
+    #[command(
+        after_help = "Examples:\n  automexia connect import aws --user ec2-user --key ~/.ssh/prod.pem\n  automexia connect import aws -- --profile prod --region eu-west-1\n  automexia connect import gcloud --tag staging -- --project shop\n  automexia connect import azure --private --jump bastion\n  hcloud server list -o noheader -o columns=name,ipv4 | automexia connect import - --tag hetzner --yes\n\nA cloud is asked with its own command (aws, gcloud or az), so you sign in there and Automexia never sees a credential. Each server gets the tag aws, gcloud or azure, and the tag production when the cloud says so. Import again to pick up new servers and changed addresses: names, tags and everything else you changed stay. A list has a server on each line: a name and an address, or a whole ssh command."
+    )]
+    Import(ConnectImport),
     /// List the servers, the last used first.
     List {
         /// Print stable JSON.
@@ -306,11 +311,69 @@ pub enum ConnectAction {
     },
 }
 
+/// Where `connect import` takes servers from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ImportSource {
+    /// Amazon EC2, asked with aws.
+    Aws,
+    /// Google Compute Engine, asked with gcloud.
+    #[value(alias = "gcp")]
+    Gcloud,
+    /// Azure virtual machines, asked with az.
+    #[value(alias = "az")]
+    Azure,
+    /// A list on the standard input.
+    #[value(name = "-")]
+    List,
+}
+
+/// Addresses, paths and the words for a cloud command are private, so the debug
+/// form leaves them out.
+#[derive(Args)]
+pub struct ConnectImport {
+    /// Where the servers are.
+    #[clap(value_enum)]
+    pub source: ImportSource,
+    /// User to sign in as.
+    #[clap(long, short = 'l')]
+    pub user: Option<String>,
+    /// Key file to sign in with. Only its path is saved.
+    #[clap(long, short = 'i', value_name = "PATH")]
+    pub key: Option<String>,
+    /// Jump host in front of them: a saved server, an address or an OpenSSH alias.
+    #[clap(long, short = 'J', value_name = "HOST")]
+    pub jump: Option<String>,
+    /// Use private addresses, such as behind a jump host or a VPN.
+    #[clap(long)]
+    pub private: bool,
+    /// Tag for the new servers; repeat for more.
+    #[clap(long = "tag", value_name = "TAG")]
+    pub tags: Vec<String>,
+    /// Save them without asking.
+    #[clap(long, short = 'y')]
+    pub yes: bool,
+    /// After --, options for the cloud's own command, such as a profile, a region or a filter.
+    #[clap(last = true, value_name = "CLOUD OPTIONS")]
+    pub cloud_options: Vec<std::ffi::OsString>,
+}
+
+impl std::fmt::Debug for ConnectImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectImport")
+            .field("source", &self.source)
+            .field("private", &self.private)
+            .field("yes", &self.yes)
+            .field("cloud_options", &self.cloud_options.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl ConnectAction {
     fn name(&self) -> &'static str {
         match self {
             Self::Open(_) => "open",
             Self::Add { .. } => "add",
+            Self::Import(_) => "import",
             Self::List { .. } => "list",
             Self::Remove { .. } => "remove",
         }

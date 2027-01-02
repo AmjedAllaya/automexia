@@ -39,9 +39,9 @@ pub use library::{
     preview_library_edit, ConnectionLibraryDocument, ConnectionLibraryStore,
     HubPreferences, LibraryEdit, LibraryEditPreview, LibraryError, LibraryErrorCode,
     LibraryExportPreview, LibraryImportPreview, LibraryLoadOrigin, LibraryLoadResult,
-    LibraryTransferDocument, CONNECTION_LIBRARY_FILE, CONNECTION_LIBRARY_LOCK_FILE,
-    CONNECTION_LIBRARY_PREVIOUS_FILE, CONNECTION_LIBRARY_SCHEMA,
-    MAX_CONNECTION_LIBRARY_BYTES,
+    LibraryTransferDocument, ProfilePut, CONNECTION_LIBRARY_FILE,
+    CONNECTION_LIBRARY_LOCK_FILE, CONNECTION_LIBRARY_PREVIOUS_FILE,
+    CONNECTION_LIBRARY_SCHEMA, MAX_CONNECTION_LIBRARY_BYTES,
 };
 
 pub use provider_transients::{

@@ -43,6 +43,7 @@ use std::{
 };
 use unicode_width::UnicodeWidthStr;
 
+mod import;
 mod many;
 mod settings;
 mod targets;
@@ -230,6 +231,8 @@ enum Next {
     Connect(Vec<OsString>),
     /// One command on several servers.
     Run(many::Job),
+    /// Ask a cloud or read a list, then save what it has.
+    Import,
 }
 
 /// The folders a command reads.
@@ -353,11 +356,12 @@ pub fn execute_connect_command(
         .ok()
         .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
         .unwrap_or_default();
+    let root = &rio_backend::config::config_dir_path();
     let home = dirs::home_dir().filter(|_| !session.has_guest_hints());
     let next = run(
         command,
         Places {
-            root: &rio_backend::config::config_dir_path(),
+            root,
             home: home.as_deref(),
         },
         now_ms,
@@ -386,6 +390,12 @@ pub fn execute_connect_command(
         .map(Some)
         .map_err(Into::into),
         Ok(Next::Run(job)) => many::execute(&job, session).map(|()| None),
+        Ok(Next::Import) => match &command.action {
+            Some(ConnectAction::Import(arguments)) => {
+                import::execute(arguments, root, session, interactive).map(|()| None)
+            }
+            _ => Ok(None),
+        },
         Err(error) => Err(error),
     };
     match ended {
@@ -452,6 +462,7 @@ fn run(
             remove(server, *yes, places, console)?;
             Ok(Next::Done)
         }
+        Some(ConnectAction::Import(_)) => Ok(Next::Import),
         None => self::open(
             command.server.as_deref(),
             &command.how,
@@ -1052,16 +1063,37 @@ fn plan_save(
     Ok((saved, Some((library, edit))))
 }
 
+/// The command that opens a server, to be copied into any shell. A name can come
+/// from a cloud, so nothing in it may be read as more than text; when no quotes do
+/// that in every shell, the command is the one that lists the servers.
+fn opening(name: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
+    let quote = if name.chars().all(plain) {
+        ""
+    } else if name.contains('\\') {
+        return "amx connect".into();
+    } else if !name
+        .contains(['$', '`', '"', '!', '%', '\u{201c}', '\u{201d}', '\u{201e}'])
+    {
+        "\""
+    } else if !name.contains([
+        // These end the quotes of PowerShell.
+        '\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}',
+        // `cmd` has no single quotes, so it must find nothing to act on.
+        '%', '&', '|', '<', '>', '^',
+    ]) {
+        "'"
+    } else {
+        return "amx connect".into();
+    };
+    format!("amx connect {quote}{name}{quote}")
+}
+
 fn describe_saved(
     saved: &Saved,
     line: &SshLine,
     console: &mut Console<'_>,
 ) -> io::Result<()> {
-    let plain = saved
-        .name
-        .chars()
-        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    let quote = if plain { "" } else { "\"" };
     let mut how = saved.address.clone();
     if !saved.jumps.is_empty() {
         how.push_str(", through ");
@@ -1073,14 +1105,14 @@ fn describe_saved(
     }
     writeln!(
         console.out,
-        "{} {} ({how}). Open it with: amx connect {quote}{}{quote}",
+        "{} {} ({how}). Open it with: {}",
         if saved.changed {
             "Saved"
         } else {
             "Already saved:"
         },
         saved.name,
-        saved.name,
+        opening(&saved.name),
     )?;
     if !line.left_out.is_empty() {
         console.note(format_args!("Not kept: {}.", line.left_out.join(", ")))?;
