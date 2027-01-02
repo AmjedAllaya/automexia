@@ -38,7 +38,7 @@ impl CommandPalette {
         self.shortcut_editor = Some(ShortcutEditor {
             action,
             title: command.title,
-            current: self.command_shortcut(command).into(),
+            current: self.editor_shortcut(command).into(),
             candidate: None,
             error: None,
             message: "Press a new shortcut",
@@ -50,6 +50,15 @@ impl CommandPalette {
         self.reset_scroll_gesture();
         self.shortcut_click = None;
         true
+    }
+
+    /// The keys the editor names as current. The palette's "Enter" says how to
+    /// run a listed command, so it is not a shortcut that the command has.
+    fn editor_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {
+        match self.bound_shortcut(command) {
+            "Unbound" | "Enter" => "None",
+            shortcut => shortcut,
+        }
     }
 
     pub fn interrupt_shortcut_capture(&mut self) {
@@ -78,7 +87,7 @@ impl CommandPalette {
         else {
             return;
         };
-        let current = self.command_shortcut(command).to_owned();
+        let current = self.editor_shortcut(command).to_owned();
         if let Some(editor) = &mut self.shortcut_editor {
             // An applied save uses Some(0) until it receives its writer receipt.
             // Another window/config update invalidates a previous receipt's UI.
@@ -630,6 +639,58 @@ mod tests {
         assert!(p.is_enabled());
         assert!(!p.is_editing_shortcut());
         assert_eq!(p.query, "Clone Active Session Right");
+    }
+
+    #[test]
+    fn current_shortcut_says_none_instead_of_the_palette_enter_hint() {
+        let config = rio_backend::config::Config::default();
+        let defaults = crate::bindings::default_key_bindings(&config);
+        let current = |palette: &CommandPalette| {
+            palette.shortcut_editor.as_ref().unwrap().current.clone()
+        };
+        let edit = |palette: &mut CommandPalette, title: &str| {
+            palette.set_enabled(true);
+            palette.set_query(title.into());
+            assert!(palette.begin_shortcut_edit());
+        };
+        let mut p = CommandPalette::new();
+
+        // Before any binding is known, and once the bindings say there is none.
+        edit(&mut p, "Toggle Pane Zoom");
+        assert_eq!(current(&p), "None");
+        p.set_effective_bindings(&defaults, None);
+        assert_eq!(current(&p), "None");
+
+        // A command with keys names them, and a reload without them says so.
+        edit(&mut p, "Clone Active Session Right");
+        let bound = current(&p);
+        assert!(bound.contains('+'), "{bound}");
+        p.set_effective_bindings(&[], None);
+        assert_eq!(current(&p), "None");
+
+        // Keys the user gives to a command without a default are shown, even a
+        // bare Enter, which is spelled differently from the palette's hint.
+        for keys in ["ctrl+shift+f9", "enter"] {
+            let mut typed = rio_backend::config::Config::default();
+            typed.bindings.keybinds = vec![format!("{keys}=toggle_split_zoom")];
+            let snapshot = crate::bindings::registry::build(&typed).unwrap();
+            let mut p = CommandPalette::new();
+            p.set_binding_registry(
+                snapshot.as_ref().map(|snapshot| snapshot.registry.as_ref()),
+                typed.keyboard.binding_profile,
+                &[],
+            );
+            p.set_effective_bindings(&defaults, snapshot.as_ref());
+            edit(&mut p, "Toggle Pane Zoom");
+            assert_eq!(current(&p), keys);
+        }
+
+        // The list itself still offers Enter to run the command.
+        let command = COMMANDS
+            .iter()
+            .find(|command| command.action == PaletteAction::ToggleSplitZoom)
+            .unwrap();
+        assert_eq!(CommandPalette::new().command_shortcut(command), "Enter");
     }
 
     #[test]
