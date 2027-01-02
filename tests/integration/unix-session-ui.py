@@ -463,10 +463,18 @@ def open_servers_side_by_side(key, wait, state, send, capture) -> None:
     check(opened.get("window_tab_count") == tabs + 1, "marked servers did not get one new tab")
     capture("ssh-side-by-side")
     time.sleep(.5)
-    key("x")
-    wait(lambda s: all("example.testx" in panel.get("visible_text", "").replace("\n", "")
-                       for panel in s.get("panels", [])),
+    # A command can be taller than a small pane, and fish then stops drawing what
+    # is typed after it. Ctrl+C clears every command first, so that the next keys
+    # show in every shell.
+    key("ctrl+c")
+    time.sleep(.5)
+    key("z")
+    key("q")
+    wait(lambda s: len(s.get("panels", [])) == len(hosts)
+         and all((panel.get("raw_cursor_logical_line_text") or "").endswith("zq")
+                 for panel in s["panels"]),
          "typing did not reach every pane of the servers")
+    capture("ssh-side-by-side-typed")
     key("ctrl+shift+w" if MACOS else "ctrl+F4")
     wait(lambda s: len(s.get("panels", [])) == pane_count, "the tab of the servers did not close")
 

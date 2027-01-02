@@ -78,8 +78,10 @@ so that Enter and what you type next go to all of them. `Ctrl+Alt+Shift+I`
 - **When you type in one of the panes first**, that pane does not get a command any more,
   and typing stays in one pane.
 - **Up to 12 servers** open at once. In a small window it is fewer, because every pane
-  needs about 30 columns and 6 rows. To run one command on more servers, use
-  [`amx connect`](#run-one-command-on-several-servers).
+  needs room for about 30 columns and 6 rows, its footer included. To run one command
+  on more servers, use [`amx connect`](#run-one-command-on-several-servers).
+- **In a small pane, fish** may show only part of a long command, and not what you type
+  after it. The command is whole, and Enter runs it. `Ctrl+C` clears it.
 - **An address you have not saved** cannot be marked. Press `Ctrl+N` to save it first.
 - **A server that asks for something**, such as a password or a new host key, asks in its
   own pane. Bring typing back to one pane before you answer, so the answer does not go to
