@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 use crate::context::activity::{ClosingScope, Work};
-use crate::renderer::responsive::{elide_end, Viewport};
+use crate::renderer::responsive::{elide_end, shrink_to_fit, Viewport};
 use crate::renderer::ui_theme::{color_u8, UiTheme};
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
@@ -948,16 +948,18 @@ impl ConfirmQuit {
         let text_x = card.x + if layout.compact { 12.0 } else { 24.0 };
         let title_y = card.y + if layout.compact { 17.0 } else { 31.0 };
         let words = self.words();
+        // The words are drawn in the terminal font, whose width is the
+        // person's choice: smaller text first, and cut only when that is not
+        // enough.
+        let room = (card.x + card.width - 12.0 - text_x).max(0.0);
         if !layout.tiny {
-            let room = (card.x + card.width - 12.0 - text_x).max(0.0);
-            let heading = elide_end(sugarloaf, &words.title, room, &title);
+            let (heading, title) =
+                shrink_to_fit(sugarloaf, &words.title, room, title, 13.0);
             sugarloaf.text_mut().draw(text_x, title_y, &heading, &title);
         }
         if !layout.compact {
-            let room = (card.x + card.width - 12.0 - text_x).max(0.0);
             for (line, down) in words.body.into_iter().zip([37.0, 62.0]) {
-                // A wide fallback font must not draw past the card.
-                let line = elide_end(sugarloaf, &line, room, &body);
+                let (line, body) = shrink_to_fit(sugarloaf, &line, room, body, 11.0);
                 sugarloaf
                     .text_mut()
                     .draw(text_x, title_y + down, &line, &body);

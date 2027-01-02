@@ -226,6 +226,41 @@ pub fn elide_end<'a>(
     .display
 }
 
+/// A label that is a little too wide for its place, as with a wider font, is
+/// drawn smaller instead of cut. One that does not fit at `smallest` either is
+/// elided.
+pub fn shrink_to_fit<'a>(
+    sugarloaf: &mut Sugarloaf,
+    value: &'a str,
+    max_width: f32,
+    mut options: DrawOpts,
+    smallest: f32,
+) -> (Cow<'a, str>, DrawOpts) {
+    options.font_size =
+        size_to_fit(max_width, options.font_size, smallest, |font_size| {
+            let options = DrawOpts {
+                font_size,
+                ..options
+            };
+            sugarloaf.text_mut().measure(value, &options)
+        });
+    (elide_end(sugarloaf, value, max_width, &options), options)
+}
+
+/// The largest size, in half points from `size` down to `smallest`, at which
+/// `width` is no more than `max_width`.
+fn size_to_fit(
+    max_width: f32,
+    mut size: f32,
+    smallest: f32,
+    mut width: impl FnMut(f32) -> f32,
+) -> f32 {
+    while size - 0.5 >= smallest && width(size) > max_width {
+        size -= 0.5;
+    }
+    size
+}
+
 /// Keep the editable end of a long value visible, prefixing it with an
 /// ellipsis when its start no longer fits.
 pub fn elide_start<'a>(
@@ -466,6 +501,24 @@ mod tests {
                 ""
             );
         }
+    }
+
+    #[test]
+    fn a_label_in_a_wider_font_shrinks_until_it_fits() {
+        // The default terminal question in the card's 396 points: Cascadia
+        // Code advances 0.586 of its size, JetBrains Mono 0.6.
+        let title = "Make Automexia your default terminal?";
+        let size = |advance: f32| {
+            size_to_fit(396.0, 18.0, 13.0, |size| {
+                title.chars().count() as f32 * advance * size
+            })
+        };
+        assert_eq!(size(0.586), 18.0);
+        assert_eq!(size(0.6), 17.5);
+        assert_eq!(size(0.7), 15.0);
+        // Never below the smallest size, where the caller elides instead.
+        assert_eq!(size(2.0), 13.0);
+        assert_eq!(size_to_fit(1.0, 11.0, 11.0, |_| 100.0), 11.0);
     }
 
     #[cfg(not(target_os = "macos"))]
