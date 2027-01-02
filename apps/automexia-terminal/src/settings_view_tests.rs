@@ -11368,3 +11368,67 @@ fn wsl_warm() -> crate::settings_wsl::Warm {
         chosen: None,
     }
 }
+
+#[test]
+fn enter_in_settings_search_opens_or_highlights_the_result_and_types_nothing() {
+    let rejected = "Search text is too long or contains unsupported characters.";
+    let enter = |view: &mut SettingsView, modifiers, repeat| {
+        view.key(&Key::Named(NamedKey::Enter), Some("\r"), modifiers, repeat);
+        assert_ne!(view.status, rejected);
+    };
+    let base = rio_backend::config::Config::default();
+    let customizations = || {
+        let mut view = SettingsView::default();
+        view.fit(720.0, 560.0, 14.0);
+        view.open_with_section(
+            crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap(),
+            Some(Section::Customizations),
+        );
+        view
+    };
+
+    // A category is a page, so Enter opens it.
+    let mut view = customizations();
+    assert!(view.paste("output"));
+    enter(&mut view, ModifiersState::empty(), false);
+    assert!(view.is_category_detail());
+
+    // A held or modified Enter does nothing.
+    let mut view = customizations();
+    assert!(view.paste("output"));
+    for (modifiers, repeat) in [
+        (ModifiersState::empty(), true),
+        (ModifiersState::CONTROL, false),
+        (ModifiersState::ALT, false),
+    ] {
+        enter(&mut view, modifiers, repeat);
+        assert!(view.is_category_root());
+        assert_eq!(view.focus, Focus::Search);
+    }
+
+    // No result: nothing happens.
+    let mut view = opened();
+    assert!(view.paste("nothing is called this"));
+    enter(&mut view, ModifiersState::empty(), false);
+    assert_eq!(view.focus, Focus::Search);
+    assert_eq!(view.query(), "nothing is called this");
+    assert!(view.take_edit().is_none());
+
+    // A switch takes the focus and keeps its value until it is chosen.
+    let mut view = opened();
+    assert!(view.paste("table"));
+    assert_eq!(view.focused_entry().unwrap().id.as_str(), INLINE_TABLES);
+    enter(&mut view, ModifiersState::empty(), false);
+    assert_eq!(view.focus, Focus::List);
+    assert!(view.take_edit().is_none());
+    enter(&mut view, ModifiersState::empty(), false);
+    assert_eq!(view.take_edit().unwrap().id.as_str(), INLINE_TABLES);
+
+    // A number opens its editor, unchanged.
+    let mut view = workflow_numeric_view();
+    view.focus = Focus::Search;
+    assert!(view.paste("Number"));
+    enter(&mut view, ModifiersState::empty(), false);
+    assert!(view.numeric_editor.is_some());
+    assert!(view.take_edit().is_none());
+}
