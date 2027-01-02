@@ -22,6 +22,9 @@ not alter unrelated sessions.
 Fresh splits use ordinary defaults. Clones copy only documented launch context
 and still create an independent PTY.
 
+What you type can go to every pane of a tab at once. See
+[Type into every pane](../user-guide/workspace.md#type-into-every-pane).
+
 ### Vertical tabs
 
 Turn on **Vertical tabs** in Settings > Window, or set `vertical-tabs = true`

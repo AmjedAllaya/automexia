@@ -1912,7 +1912,7 @@ impl Renderer {
                 context.renderable_content.lines_evicted = terminal.lines_evicted();
                 context.renderable_content.blinking_cursor = terminal.blinking_cursor;
                 context.renderable_content.wsl_start = terminal.wsl_start();
-                context.renderable_content.snapshot_vi_mode(terminal.mode());
+                context.renderable_content.snapshot_mode(terminal.mode());
                 context.renderable_content.cursor.state = terminal.viewport_cursor();
                 if terminal.graphics.kitty_graphics_dirty {
                     context.renderable_content.kitty_virtual_placements =
@@ -2617,7 +2617,12 @@ impl Renderer {
         // (Rect / Quad / RichText) was only ever populated with the
         // Rect variant, so the dispatch is direct now.
         let grid_scaled_margin = context_manager.get_current_grid_scaled_margin();
-        for rect in context_manager.get_panel_borders() {
+        let borders = context_manager.get_panel_borders();
+        // The panes that get what is typed in the focused one.
+        let typing = context_manager
+            .current_grid()
+            .typing_outlines(ui_theme.warning);
+        for rect in borders.into_iter().chain(typing) {
             let x = (rect.x + grid_scaled_margin.left) / scale_factor;
             let y = (rect.y + grid_scaled_margin.top) / scale_factor;
             let width = rect.width / scale_factor;

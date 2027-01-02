@@ -248,6 +248,11 @@ const WAITING_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
 } else {
     ["Ctrl+Shift+Y", "Ctrl+Shift+I"]
 };
+const SHORTCUT_EVERY_PANE: &str = if cfg!(target_os = "macos") {
+    "Cmd+Alt+Shift+I"
+} else {
+    "Ctrl+Alt+Shift+I"
+};
 /// The keys of the screens that open in a tab: the Git screen, then Reviews.
 const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
     ["Cmd+Shift+G", "Cmd+Shift+R"]
@@ -367,6 +372,7 @@ enum CommandIcon {
     TabReopen,
     PaneZoom,
     PaneEqualize,
+    PaneTyping,
     Power,
     Plus,
     Pencil,
@@ -729,6 +735,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::PaneEqualize,
             accent: UiAccent::Purple,
         },
+        TypeIntoEveryPane => RowPresentation {
+            icon: CommandIcon::PaneTyping,
+            accent: UiAccent::Warning,
+        },
         ToggleAppearanceTheme => RowPresentation {
             icon: CommandIcon::Theme,
             accent: UiAccent::Warning,
@@ -983,6 +993,11 @@ const COMMANDS: &[Command] = &[
         title: "Equalize Panes",
         shortcut: "Enter",
         action: PaletteAction::EqualizeSplits,
+    },
+    Command {
+        title: "Type Into Every Pane",
+        shortcut: SHORTCUT_EVERY_PANE,
+        action: PaletteAction::TypeIntoEveryPane,
     },
     Command {
         title: "Close Split or Tab",
@@ -2260,6 +2275,13 @@ fn draw_command_icon(
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
             canvas.line(7.8, 2.5, 7.8, 19.5);
             canvas.line(14.2, 2.5, 14.2, 19.5);
+        }
+        CommandIcon::PaneTyping => {
+            canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);
+            canvas.line(11.0, 2.5, 11.0, 19.5);
+            // A text cursor in each half.
+            canvas.line(6.2, 7.5, 6.2, 14.5);
+            canvas.line(15.8, 7.5, 15.8, 14.5);
         }
         CommandIcon::SplitDown => {
             canvas.outline(1.5, 2.0, 19.0, 18.0, 3.5);

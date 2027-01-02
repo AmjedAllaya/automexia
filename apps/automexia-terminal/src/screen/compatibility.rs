@@ -253,6 +253,7 @@ impl Screen<'_> {
                     // encoding and stop before the classic shortcut scan.
                     if !encoded.is_empty() {
                         self.send_compatibility_bytes(route_id, encoded);
+                        self.press_key_in_other_panes(key, modifiers);
                     }
                     return true;
                 }
@@ -263,7 +264,7 @@ impl Screen<'_> {
                 return true;
             }
             SequenceResolution::Flush { bytes, .. } => {
-                self.send_compatibility_bytes(route_id, bytes.clone());
+                self.type_compatibility_bytes(route_id, bytes.clone());
                 self.mark_dirty();
                 return true;
             }
@@ -334,7 +335,7 @@ impl Screen<'_> {
 
             if performed && binding.policy.consumption == Consumption::Unconsumed {
                 if !prefix_bytes.is_empty() {
-                    self.send_compatibility_bytes(route_id, prefix_bytes.clone());
+                    self.type_compatibility_bytes(route_id, prefix_bytes.clone());
                 }
                 return false;
             }
@@ -346,9 +347,18 @@ impl Screen<'_> {
         // withheld from the PTY, so release them now; the completing chord
         // falls through to the ordinary input path.
         if !prefix_bytes.is_empty() {
-            self.send_compatibility_bytes(route_id, prefix_bytes);
+            self.type_compatibility_bytes(route_id, prefix_bytes);
         }
         false
+    }
+
+    /// Bytes that stand for typing in one pane. The focused one passes them on
+    /// while its tab types into every pane.
+    fn type_compatibility_bytes(&mut self, route_id: usize, bytes: Vec<u8>) {
+        if self.context_manager.current().route_id == route_id {
+            self.type_bytes_in_other_panes(|_| bytes.clone());
+        }
+        self.send_compatibility_bytes(route_id, bytes);
     }
 
     fn send_compatibility_bytes(&mut self, route_id: usize, bytes: Vec<u8>) {
@@ -518,7 +528,7 @@ impl Screen<'_> {
                 ActionOutcome::performed(true, ActionDamage::default())
             }
             "text" => {
-                self.send_compatibility_bytes(
+                self.type_compatibility_bytes(
                     route_id,
                     parameter.unwrap_or_default().as_bytes().to_vec(),
                 );
@@ -527,17 +537,16 @@ impl Screen<'_> {
             "esc" => {
                 let mut bytes = vec![b'\x1b'];
                 bytes.extend_from_slice(parameter.unwrap_or_default().as_bytes());
-                self.send_compatibility_bytes(route_id, bytes);
+                self.type_compatibility_bytes(route_id, bytes);
                 ActionOutcome::performed(true, terminal_damage)
             }
             "csi" => {
                 let mut bytes = b"\x1b[".to_vec();
                 bytes.extend_from_slice(parameter.unwrap_or_default().as_bytes());
-                self.send_compatibility_bytes(route_id, bytes);
+                self.type_compatibility_bytes(route_id, bytes);
                 ActionOutcome::performed(true, terminal_damage)
             }
             "cursor_key" => {
-                let application = self.get_mode().contains(Mode::APP_CURSOR);
                 let suffix = match parameter.unwrap_or_default() {
                     "up" => b'A',
                     "down" => b'B',
@@ -547,10 +556,15 @@ impl Screen<'_> {
                     "end" => b'F',
                     _ => return unavailable(false, "unsupported_cursor_key"),
                 };
-                self.send_compatibility_bytes(
-                    route_id,
-                    vec![b'\x1b', if application { b'O' } else { b'[' }, suffix],
-                );
+                let sequence = move |mode: Mode| {
+                    let application = mode.contains(Mode::APP_CURSOR);
+                    vec![b'\x1b', if application { b'O' } else { b'[' }, suffix]
+                };
+                let bytes = sequence(self.get_mode());
+                self.send_compatibility_bytes(route_id, bytes);
+                if self.context_manager.current().route_id == route_id {
+                    self.type_bytes_in_other_panes(sequence);
+                }
                 ActionOutcome::performed(true, terminal_damage)
             }
             "reset" => {

@@ -4,7 +4,6 @@ use super::{Context, ContextManager};
 use crate::event::{Msg, PasteRequest};
 use rio_backend::crosswords::grid::Scroll;
 use rio_backend::event::EventListener;
-use std::sync::atomic::Ordering;
 
 /// Consumed on delivery; no clone/replay API. The second identity rejects a
 /// replaced context even if a caller mistakenly reuses a route identifier.
@@ -66,7 +65,25 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
         self.deliver_paste_request(target, paste)
     }
 
+    /// Text the person typed, pasted or inserted. It also goes to the other panes
+    /// of the tab while that types into every pane.
     pub(crate) fn deliver_paste_request(
+        &mut self,
+        target: PasteTarget,
+        paste: PasteRequest,
+    ) -> Result<bool, PasteError> {
+        let repeat = (self.types_into_every_pane() && target.matches(self.current()))
+            .then(|| paste.for_another_pane())
+            .flatten();
+        let sent = self.send_paste(target, paste, None)?;
+        if let Some(repeat) = repeat.filter(|_| sent) {
+            self.paste_into_other_panes(&repeat);
+        }
+        Ok(sent)
+    }
+
+    /// Text meant for one pane, whatever the tab does with typing.
+    pub(crate) fn deliver_paste_to_pane(
         &mut self,
         target: PasteTarget,
         paste: PasteRequest,
@@ -74,7 +91,7 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
         self.send_paste(target, paste, None)
     }
 
-    fn send_paste(
+    pub(super) fn send_paste(
         &mut self,
         target: PasteTarget,
         paste: PasteRequest,
@@ -84,7 +101,7 @@ impl<T: EventListener + Clone + Send + 'static> ContextManager<T> {
             .get_by_route_id(target.route_id)
             .filter(|context| target.matches(context))
             .ok_or(PasteError::StaleTarget)?;
-        if context.shutdown_requested.load(Ordering::Acquire) || context.held {
+        if !context.accepts_input() {
             return Err(PasteError::Closed);
         }
         if paste.text().is_empty() {

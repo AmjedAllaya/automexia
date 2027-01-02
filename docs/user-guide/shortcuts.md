@@ -105,6 +105,7 @@ terminal applications and never write to or execute in the PTY.
 | Clone current launch context right / down | `Alt+J` / `Alt+D` | `Cmd+Alt+Shift+R` / `Cmd+Alt+Shift+D` |
 | Geometric pane focus | `Alt+Arrow` | `Cmd+Alt+Arrow` |
 | Cycle next / previous pane | `F6` / `Shift+F6` | `Cmd+]` / `Cmd+[` |
+| [Type into every pane](workspace.md#type-into-every-pane) of the tab, on or off | `Ctrl+Alt+Shift+I` | `Cmd+Alt+Shift+I` |
 
 The command palette also has these, without a default shortcut except where noted:
 

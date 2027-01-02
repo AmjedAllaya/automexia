@@ -345,6 +345,7 @@ impl From<String> for Action {
             "reopenclosedtab" => Some(Action::ReopenClosedTab),
             "togglesplitzoom" => Some(Action::ToggleSplitZoom),
             "equalizesplits" => Some(Action::EqualizeSplits),
+            "typeintoeverypane" => Some(Action::TypeIntoEveryPane),
             "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
             "savelastcommand" => Some(Action::SaveLastCommand),
@@ -715,6 +716,8 @@ pub enum Action {
     ToggleSplitZoom,
     /// Give the panes of the current tab equal sizes.
     EqualizeSplits,
+    /// Send what is typed to every pane of the current tab, or to one again.
+    TypeIntoEveryPane,
     /// Copy the selected or most recent table as its original plain text,
     /// without opening the viewer.
     CopyTableOutput,
@@ -1428,6 +1431,7 @@ fn automexia_macos_key_bindings(
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "t", ModifiersState::SUPER | ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ToggleAppearanceTheme;
         "i", ModifiersState::SUPER | ModifiersState::ALT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::PreviewSelectedImage;
+        "i", ModifiersState::SUPER | ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::TypeIntoEveryPane;
         // Search: local is the familiar Find chord; Shift expands the scope.
         "f", ModifiersState::SUPER, ~BindingMode::VI; Action::SearchForward;
         "f", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::VI; Action::SearchGlobalForward;
@@ -1545,6 +1549,7 @@ fn automexia_windows_key_bindings(
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "i", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::PreviewSelectedImage;
+        "i", ModifiersState::CONTROL | ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::TypeIntoEveryPane;
         "a", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::SelectAll;
         // Search: Ctrl+F is pane-local; Shift expands the scope.
         "f", ModifiersState::CONTROL, ~BindingMode::VI; Action::SearchForward;
@@ -1658,6 +1663,7 @@ fn automexia_unix_key_bindings(
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "t", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ToggleAppearanceTheme;
         "i", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::PreviewSelectedImage;
+        "i", ModifiersState::CONTROL | ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::TypeIntoEveryPane;
 
         // Search: Ctrl+F is pane-local; Shift expands the scope.
         "f", ModifiersState::CONTROL, ~BindingMode::VI; Action::SearchForward;
@@ -2415,6 +2421,7 @@ mod tests {
             ("ReviewApproval", Action::ReviewApproval),
             ("OpenActionCenter", Action::OpenActionCenter),
             ("SaveLastCommand", Action::SaveLastCommand),
+            ("TypeIntoEveryPane", Action::TypeIntoEveryPane),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
         ] {
@@ -3252,6 +3259,33 @@ mod tests {
         }
     }
 
+    /// Several full-screen programs can be typed into together, and a person must
+    /// always be able to stop it from the keyboard.
+    fn assert_every_pane_binding(
+        bindings: &[KeyBinding],
+        primary_modifier: ModifiersState,
+    ) {
+        let modifiers = primary_modifier | ModifiersState::ALT | ModifiersState::SHIFT;
+        let trigger = BindingKey::Keycode {
+            key: Key::Character("i".into()),
+            location: KeyLocation::Standard,
+        };
+        let on_this_key: Vec<_> = bindings
+            .iter()
+            .filter(|binding| binding.trigger == trigger && binding.mods == modifiers)
+            .collect();
+        let [binding] = on_this_key.as_slice() else {
+            panic!("one action on this key, not {}", on_this_key.len());
+        };
+        assert_eq!(binding.action, Action::TypeIntoEveryPane);
+        for mode in [BindingMode::empty(), BindingMode::ALT_SCREEN] {
+            assert!(binding.is_triggered_by(mode, modifiers, &trigger));
+        }
+        for mode in [BindingMode::SEARCH, BindingMode::VI] {
+            assert!(!binding.is_triggered_by(mode, modifiers, &trigger));
+        }
+    }
+
     /// Agents run full screen, so the approval shortcut must reach the card
     /// from the alternate screen too.
     fn assert_approval_binding(
@@ -3483,6 +3517,7 @@ mod tests {
         assert_no_cross_table_overlaps("Windows", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::CONTROL);
         assert_approval_binding(&bindings, ModifiersState::CONTROL);
+        assert_every_pane_binding(&bindings, ModifiersState::CONTROL);
         assert_command_jump_bindings(&bindings, ModifiersState::CONTROL);
         assert_action_binding(
             &bindings,
@@ -3573,6 +3608,7 @@ mod tests {
         assert_no_cross_table_overlaps("Unix", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::CONTROL);
         assert_approval_binding(&bindings, ModifiersState::CONTROL);
+        assert_every_pane_binding(&bindings, ModifiersState::CONTROL);
         assert_command_jump_bindings(&bindings, ModifiersState::CONTROL);
         assert_action_binding(
             &bindings,
@@ -3672,6 +3708,7 @@ mod tests {
         assert_no_cross_table_overlaps("macOS", &inherited, &bindings);
         assert_feature_launcher_bindings(&bindings, ModifiersState::SUPER);
         assert_approval_binding(&bindings, ModifiersState::SUPER);
+        assert_every_pane_binding(&bindings, ModifiersState::SUPER);
         assert_command_jump_bindings(&bindings, ModifiersState::SUPER);
         assert_action_binding(
             &bindings,

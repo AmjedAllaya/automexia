@@ -32,6 +32,8 @@ pub enum PaletteAction {
     SelectPaneDown,
     JumpToWaitingPane,
     ToggleSplitZoom,
+    /// What is typed goes to every pane of the tab, until turned off.
+    TypeIntoEveryPane,
     EqualizeSplits,
     ConfigEditor,
     OpenSettings,

@@ -154,6 +154,43 @@ Use cycling when you just want the next/previous pane:
 
 The selected pane owns keyboard input, its local-tab scope, search state, selection, and footer emphasis.
 
+## Type into every pane
+
+Use this to do the same thing on several servers, or in several folders, at once.
+
+1. Split the tab and open what you need in each pane.
+2. Press `Ctrl+Alt+Shift+I` (`Cmd+Alt+Shift+I` on macOS), or choose **Type Into
+   Every Pane** in the command palette.
+3. Type, paste, or insert a [Quick Action](quick-actions.md). Every pane gets it.
+4. Press the same key to type into one pane again.
+
+While it is on, each pane that takes part has an amber outline, and its footer says
+how many there are: `TYPING INTO 3 PANES`. The setting belongs to the tab. A pane you
+add later takes part too, other tabs are not affected, and it is off again when the
+tab is down to one pane, when it is closed and reopened, and after a restart.
+
+What goes to every pane, and what does not:
+
+| Goes to every pane | Stays in the selected pane |
+|---|---|
+| Keys, including Enter, Tab, arrows and `Ctrl+C` | The mouse, scrolling and selecting |
+| Pasted text, and text from an input method | Search, Vi mode, and Automexia's own shortcuts |
+| A Quick Action you insert | The steps of a workflow you approve one by one |
+
+A pane is left out while it cannot take what you type, and its footer says
+`NOT TYPING HERE`:
+
+- **Another kind of screen.** Keys for an editor are commands at a prompt. So while
+  the selected pane shows a full-screen program such as `vim` or `htop`, only other
+  panes with a full-screen program get the keys; at a prompt, only other prompts do.
+- **Vi mode, or a program that has ended.**
+
+While **Toggle Pane Zoom** fills the tab with one pane, typing goes to that pane only,
+because you cannot see the others.
+
+Each shell completes and runs on its own: Tab can finish a word differently in each
+pane. Look at every pane before you press Enter on something that cannot be undone.
+
 ## Resize a split
 
 Resize the selected split with:
