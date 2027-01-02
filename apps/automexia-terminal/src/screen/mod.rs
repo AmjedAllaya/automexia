@@ -482,6 +482,7 @@ struct NativeWindowSnapshot {
     window_height: f32,
     scale_factor: f32,
     renderer_backend: &'static str,
+    first_frame_ui_glyphs: usize,
     renderer_grid_count: usize,
     owned_route_count: usize,
     retired_renderer_grid_count: usize,
@@ -732,6 +733,7 @@ fn write_native_resize_snapshot(
     snapshot["semantic_rows"] = serde_json::json!(semantic_rows);
     snapshot["appearance"] = window.appearance;
     snapshot["renderer_backend"] = serde_json::json!(window.renderer_backend);
+    snapshot["first_frame_ui_glyphs"] = serde_json::json!(window.first_frame_ui_glyphs);
     snapshot["renderer_grid_count"] = serde_json::json!(window.renderer_grid_count);
     snapshot["owned_route_count"] = serde_json::json!(window.owned_route_count);
     snapshot["retired_renderer_grid_count"] =
@@ -1023,6 +1025,9 @@ pub struct Screen<'screen> {
     pending_native_snapshot: Option<PendingNativeResizeSnapshot>,
     #[cfg(feature = "native-gui-test-hooks")]
     native_test_present_after_control: bool,
+    /// UI label glyphs queued by this window's first frame.
+    #[cfg(feature = "native-gui-test-hooks")]
+    native_first_frame_ui_glyphs: Option<usize>,
 }
 
 pub struct ChromePress {
@@ -1335,6 +1340,8 @@ impl Screen<'_> {
             pending_native_snapshot: None,
             #[cfg(feature = "native-gui-test-hooks")]
             native_test_present_after_control: false,
+            #[cfg(feature = "native-gui-test-hooks")]
+            native_first_frame_ui_glyphs: None,
         })
     }
 
@@ -7281,6 +7288,9 @@ impl Screen<'_> {
             let palette_scroll_state =
                 self.renderer.command_palette.native_test_scroll_state();
             let owned_routes = self.context_manager.route_ids();
+            let first_frame_ui_glyphs = *self
+                .native_first_frame_ui_glyphs
+                .get_or_insert_with(|| self.sugarloaf.text_mut().instance_count());
             self.pending_native_snapshot = (!control_changed)
                 .then(|| {
                     write_native_resize_snapshot(
@@ -7298,6 +7308,7 @@ impl Screen<'_> {
                     window_height: window_size.height,
                     scale_factor: self.sugarloaf.scale_factor(),
                     renderer_backend: self.sugarloaf.native_renderer_backend(),
+                    first_frame_ui_glyphs,
                     renderer_grid_count: self.grids.len(),
                     owned_route_count: owned_routes.len(),
                     retired_renderer_grid_count: self
