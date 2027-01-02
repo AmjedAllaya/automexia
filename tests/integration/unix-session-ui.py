@@ -377,6 +377,7 @@ class WaylandDisplay:
         self.window(process, focused=True)
         check(chord in ("ctrl+shift+p", "Escape", "Down", "ctrl+shift+F1", "ctrl+shift+F3",
                         "alt+j", "alt+shift+j", "ctrl+shift+j", "ctrl+F4", "x", "a", "r", "0", "1", "2", "5", "ctrl+a", "F3", "Return",
+                        "ctrl+c", "z", "q",
                         "BackSpace", "space", *"connectTextsizeInheritshared"),
               "unsupported Wayland fixture key")
         subprocess.run(
