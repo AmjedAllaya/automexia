@@ -90,6 +90,7 @@ listed or summarized here.
 | [0135](adr/0135-servers-from-the-prompt.md) | `amx connect` opens and saves servers from the prompt; the person runs it, so the managed launch stays off |
 | [0136](adr/0136-direct-quick-action-insert.md) | Choosing an ordinary Quick Action puts it on the prompt; what needs a check is shown first |
 | [0138](adr/0138-one-command-on-many-servers.md) | `amx connect` runs one command on a list or a tag, with one OpenSSH client for each server |
+| [0139](adr/0139-jump-hosts-and-key-files.md) | A saved server holds its jump hosts and the path of a key file, without a change of the file format |
 
 ## When an ADR is required
 
