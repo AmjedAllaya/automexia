@@ -52,6 +52,7 @@ pub(crate) fn palette_binding_target(
         | ViewTableOutput
         | CopyTableOutput
         | LastCommandActions
+        | SaveLastCommand
         | OpenSettings
         | OpenCustomizations
         | OpenTerminalAppearance
@@ -59,6 +60,7 @@ pub(crate) fn palette_binding_target(
         | OpenThemeGallery
         | OpenProfiles
         | CheckForUpdates
+        | ReportProblem
         | OpenAsAdministrator
         | SetDefaultTerminal
         | RestoreDefaultTerminal
@@ -116,6 +118,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         RestorePreviousSession => Action::RestorePreviousSession,
         OpenProfiles => Action::OpenProfiles,
         CheckForUpdates => Action::CheckForUpdates,
+        ReportProblem => Action::ReportProblem,
         OpenAsAdministrator => Action::OpenAsAdministrator,
         SetDefaultTerminal => Action::SetDefaultTerminal,
         RestoreDefaultTerminal => Action::RestoreDefaultTerminal,
@@ -138,6 +141,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         ViewTableOutput => Action::ViewTableOutput,
         CopyTableOutput => Action::CopyTableOutput,
         LastCommandActions => Action::LastCommandActions,
+        SaveLastCommand => Action::SaveLastCommand,
         ClearScreen => Action::ClearScreen,
         OpenMarket => Action::OpenExtensionMarketplace,
         OpenConnections => Action::OpenConnectionHub,

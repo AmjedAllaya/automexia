@@ -293,6 +293,7 @@ impl From<String> for Action {
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
             "checkforupdates" => Some(Action::CheckForUpdates),
+            "reportproblem" => Some(Action::ReportProblem),
             "openasadministrator" => Some(Action::OpenAsAdministrator),
             "setdefaultterminal" => Some(Action::SetDefaultTerminal),
             "restoredefaultterminal" => Some(Action::RestoreDefaultTerminal),
@@ -346,6 +347,7 @@ impl From<String> for Action {
             "equalizesplits" => Some(Action::EqualizeSplits),
             "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
+            "savelastcommand" => Some(Action::SaveLastCommand),
             "none" => Some(Action::None),
             _ => None,
         };
@@ -521,6 +523,9 @@ pub enum Action {
     RestorePreviousSession,
     OpenProfiles,
     CheckForUpdates,
+
+    /// Ask before opening the project's bug form in the browser.
+    ReportProblem,
 
     /// Open a window with administrator rights, or a tab if this one has them.
     OpenAsAdministrator,
@@ -714,6 +719,8 @@ pub enum Action {
     /// without opening the viewer.
     CopyTableOutput,
     LastCommandActions,
+    /// Name the last command that finished and save it to be used again.
+    SaveLastCommand,
 
     /// Toggle the command palette overlay.
     OpenCommandPalette,
@@ -1416,6 +1423,7 @@ fn automexia_macos_key_bindings(
         "r", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "y", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
+        "e", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::SaveLastCommand;
         "m", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "t", ModifiersState::SUPER | ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ToggleAppearanceTheme;
@@ -1533,6 +1541,7 @@ fn automexia_windows_key_bindings(
         "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "y", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
+        "e", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::SaveLastCommand;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "i", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::PreviewSelectedImage;
@@ -1644,6 +1653,7 @@ fn automexia_unix_key_bindings(
         "r", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenReviews;
         "y", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ReviewApproval;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
+        "e", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::SaveLastCommand;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
         "t", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ToggleAppearanceTheme;
@@ -2404,6 +2414,7 @@ mod tests {
             ("OpenReviews", Action::OpenReviews),
             ("ReviewApproval", Action::ReviewApproval),
             ("OpenActionCenter", Action::OpenActionCenter),
+            ("SaveLastCommand", Action::SaveLastCommand),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
         ] {
@@ -3221,6 +3232,7 @@ mod tests {
             ("g", Action::OpenGitScreen),
             ("r", Action::OpenReviews),
             ("o", Action::OpenActionCenter),
+            ("e", Action::SaveLastCommand),
             ("m", Action::OpenExtensionMarketplace),
             ("l", Action::OpenFontBrowser),
         ] {

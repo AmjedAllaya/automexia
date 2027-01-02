@@ -211,6 +211,25 @@ function Find-Setting([string]$Query, [string]$Id) {
     }
     throw 'Setting keyboard focus was not reached'
 }
+# A first start asks, once its terminal is quiet, whether to be the default
+# terminal. The question covers the terminal, so answer it with "Ask later"
+# (Escape) as a person would. A start that does not ask only waits three seconds.
+function Close-DefaultTerminalQuestion {
+    $question = 'Make Automexia your default terminal?'
+    $null = Wait-Nodes { param($n)
+        @($n | Where-Object Name -eq $question).Count -gt 0 -or
+        @($n | Where-Object Name -eq 'Terminal output').Count -eq 1
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    do {
+        if (@((Read-Nodes) | Where-Object Name -eq $question).Count -gt 0) {
+            $report.default_terminal_question = $true
+            Key 0x1B
+            return
+        }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+}
 function Start-OwnedApp {
     $script:process = [Diagnostics.Process]::Start($script:startInfo)
     $report.startup = @{ exited = $false; window_count = 0 }
@@ -240,6 +259,7 @@ function Start-OwnedApp {
                 $report.welcome_seen = $true
                 Key 0x0D
             }
+            Close-DefaultTerminalQuestion
             $null = Wait-Nodes { param($n)
                 @($n | Where-Object Name -eq 'Terminal output').Count -eq 1 -and
                 @($n | Where-Object { $_.Text -match '(?m)(?:PS .*>|\u03bb)' }).Count -gt 0

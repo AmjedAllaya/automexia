@@ -22,6 +22,7 @@ mod ime;
 mod link_hover;
 mod paste_preview;
 mod picture_paste;
+mod problem_report;
 mod search_keys;
 mod settings;
 pub(crate) mod suggestions;
@@ -983,6 +984,8 @@ pub struct Screen<'screen> {
     profile_theme_route: Option<usize>,
     /// Where background work sends a warning for this window.
     report_target: (EventProxy, rio_window::window::WindowId),
+    /// Which window system shows this window, named in a problem report.
+    window_system: RawDisplayHandle,
     /// The scheme last reported to programs, so a palette change that keeps it
     /// (dark to another dark) sends nothing.
     reported_color_scheme: rio_backend::ansi::color_scheme::ColorScheme,
@@ -1281,6 +1284,7 @@ impl Screen<'_> {
             profile_base_config: config.clone(),
             profile_theme_route: None,
             report_target,
+            window_system: raw_display_handle,
             reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
@@ -2897,6 +2901,7 @@ impl Screen<'_> {
                             ignore_chars = Some(false);
                         }
                     }
+                    Act::ReportProblem => self.report_problem(),
                     Act::OpenAsAdministrator => {
                         if crate::automexia::elevation::SUPPORTED {
                             self.open_as_administrator(clipboard);
@@ -3125,6 +3130,11 @@ impl Screen<'_> {
                     }
                     Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
+                    Act::SaveLastCommand => {
+                        if !key.repeat {
+                            self.save_last_command();
+                        }
+                    }
                     Act::OpenActionCenter => self.open_action_center(),
                     Act::OpenExtensionMarketplace => self.open_extension_marketplace(),
                     Act::OpenFontBrowser => self.open_font_browser(),
@@ -4318,15 +4328,29 @@ impl Screen<'_> {
             .is_none()
     }
 
+    /// Chooses the highlighted row: what Enter and a click do.
+    pub fn choose_palette_row(&mut self, clipboard: &mut Clipboard) {
+        self.activate_palette_selection(clipboard);
+        self.finish_action_copy(clipboard);
+    }
+
     /// One activation owner for pointer and keyboard. Navigation and empty
     /// results cannot fall through into command execution or PTY input.
     pub fn activate_palette_selection(&mut self, clipboard: &mut Clipboard) {
         use crate::renderer::command_palette::PaletteAction;
+        use automexia_ui_model::quick_save::ACCEPT_TEXT_CONTROL_ID;
         if self.renderer.command_palette.activate_navigation() {
             return;
         }
         if self.renderer.command_palette.is_action_text() {
-            self.submit_action_field(self.renderer.command_palette.query.clone());
+            match self.renderer.command_palette.selected_action_control() {
+                Some(control) if control != ACCEPT_TEXT_CONTROL_ID => {
+                    self.quick_action_control(&control);
+                }
+                _ => {
+                    self.submit_action_field(self.renderer.command_palette.query.clone())
+                }
+            }
             return;
         }
         if let Some(control) = self.renderer.command_palette.selected_action_control() {
@@ -4342,7 +4366,7 @@ impl Screen<'_> {
         } else if let Some(id) =
             self.renderer.command_palette.get_selected_action_item_id()
         {
-            self.begin_action_review(&id);
+            self.use_action(&id, automexia_ui_model::quick_use::ActionUse::Insert);
         } else if let Some(id) = self.renderer.command_palette.get_review_manage() {
             self.manage_reviewed_action(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
@@ -4449,8 +4473,14 @@ impl Screen<'_> {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
                 // A click in something to read must not take it away.
-                if !self.renderer.command_palette.is_whats_new() {
-                    self.activate_palette_selection(clipboard);
+                let on_mark = self
+                    .renderer
+                    .command_palette
+                    .details_mark_hit(mouse_x, dimensions);
+                if on_mark && self.show_highlighted_action() {
+                    // The `›` of an action opens its page; the row uses it.
+                } else if !self.renderer.command_palette.is_whats_new() {
+                    self.choose_palette_row(clipboard);
                 }
                 self.mark_dirty();
                 true
@@ -6558,6 +6588,7 @@ impl Screen<'_> {
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
             PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
+            PaletteAction::ReportProblem => self.report_problem(),
             PaletteAction::OpenAsAdministrator => self.open_as_administrator(clipboard),
             PaletteAction::SetDefaultTerminal => {
                 self.context_manager.set_default_terminal(true)
@@ -6640,6 +6671,7 @@ impl Screen<'_> {
             PaletteAction::EqualizeSplits => self.equalize_splits(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
+            PaletteAction::SaveLastCommand => self.save_last_command(),
             PaletteAction::ClearScreen => {
                 let mut terminal = self.context_manager.current_mut().terminal.lock();
                 terminal.clear_screen_and_history();
@@ -7465,8 +7497,12 @@ impl Screen<'_> {
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);
         let has_animation = self.renderer.needs_redraw();
-        let should_present =
-            any_panel_dirty || has_animation || preview_changed || preview_visible;
+        let card_changed = self.renderer.confirm_quit.appeared_or_left();
+        let should_present = any_panel_dirty
+            || has_animation
+            || preview_changed
+            || preview_visible
+            || card_changed;
         #[cfg(feature = "native-gui-test-hooks")]
         let should_present = should_present || force_present_for_control;
 

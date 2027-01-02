@@ -58,6 +58,8 @@ check_installed_runtime
 desktop-file-validate /usr/share/applications/automexia-terminal.desktop
 appstreamcli validate --no-net /usr/share/metainfo/io.github.AmjedAllaya.AutomexiaTerminal.metainfo.xml
 grep -qF 'x-scheme-handler/automexia;' /usr/share/applications/automexia-terminal.desktop
+# The standard default-terminal launcher passes a command after this argument.
+grep -qx -- 'X-TerminalArgExec=-e' /usr/share/applications/automexia-terminal.desktop
 test -f /usr/share/icons/hicolor/512x512/apps/automexia-terminal.png
 infocmp automexia >/dev/null
 infocmp xterm-automexia >/dev/null

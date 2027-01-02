@@ -42,6 +42,8 @@ pub enum PaletteAction {
     OpenProfiles,
     /// Look for a newer release now, and offer it.
     CheckForUpdates,
+    /// Ask before opening the project's bug form in the browser.
+    ReportProblem,
     OpenAsAdministrator,
     SetDefaultTerminal,
     RestoreDefaultTerminal,
@@ -64,6 +66,8 @@ pub enum PaletteAction {
     ViewTableOutput,
     CopyTableOutput,
     LastCommandActions,
+    /// Name the last finished command and keep it as a Quick Action. Nothing runs.
+    SaveLastCommand,
     ClearScreen,
     CloseCurrentSplitOrTab,
     OpenMarket,

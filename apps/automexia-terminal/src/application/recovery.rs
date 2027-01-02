@@ -248,7 +248,7 @@ impl Application<'_> {
     fn recovery_notice(&mut self, message: &'static str) {
         for route in self.router.routes.values_mut() {
             route.window.screen.renderer.confirm_quit.notice(message);
-            route.request_redraw();
+            route.request_overlay_redraw();
         }
     }
     fn recovery_normal_start(&mut self, saving: bool) {
@@ -278,7 +278,7 @@ impl Application<'_> {
                     "Could not open the configured shell. Check your shell settings.",
                 );
             }
-            route.request_redraw();
+            route.request_overlay_redraw();
         }
         self.recovery.phase = if saving {
             Phase::Running
@@ -354,7 +354,7 @@ impl Application<'_> {
                                 .renderer
                                 .confirm_quit
                                 .show_recovery(false);
-                            route.request_redraw();
+                            route.request_overlay_redraw();
                         }
                     }
                     if set_aside {
@@ -524,7 +524,7 @@ impl Application<'_> {
                     } else {
                         self.recovery.failures += 1;
                     }
-                    route.request_redraw();
+                    route.request_overlay_redraw();
                 } else {
                     self.recovery.failures += 1;
                 }
@@ -562,7 +562,7 @@ impl Application<'_> {
                 self.recovery.phase = Phase::Running;
                 for route in self.router.routes.values_mut() {
                     route.window.screen.renderer.confirm_quit.finish_recovery();
-                    route.request_redraw();
+                    route.request_overlay_redraw();
                 }
                 let message = if self.recovery.failures > 0 {
                     "Some terminals could not restore. The saved session is kept for retry."

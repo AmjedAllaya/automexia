@@ -28,11 +28,11 @@ pub use activation::{
     MAX_SEARCH_RESULTS,
 };
 pub use imports::{
-    build_trusted_task_bridge, preview_native_alias_import, trusted_workspace_layer,
-    workspace_source_digest, NativeAliasImportError, NativeAliasImportPreview,
-    NativeAliasPreviewEntry, NativeAliasRejectionCode, NativeAliasSource,
-    TaskBridgeError, TaskBridgeRequest, WorkspaceTrustError, WorkspaceTrustReceipt,
-    MAX_NATIVE_ALIAS_RECORDS,
+    build_trusted_task_bridge, looks_like_secret, preview_native_alias_import,
+    trusted_workspace_layer, workspace_source_digest, NativeAliasImportError,
+    NativeAliasImportPreview, NativeAliasPreviewEntry, NativeAliasRejectionCode,
+    NativeAliasSource, TaskBridgeError, TaskBridgeRequest, WorkspaceTrustError,
+    WorkspaceTrustReceipt, MAX_NATIVE_ALIAS_RECORDS,
 };
 pub use model::{
     ActionProvenance, ActionScope, ActionTemplate, AliasArgumentPolicy, AliasProjection,

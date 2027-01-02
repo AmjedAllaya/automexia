@@ -78,6 +78,15 @@ fn prune_inventory_preferences(
     changed
 }
 
+/// Whether a settings button sets (`true`) or restores the default terminal.
+fn default_terminal_button(id: &str) -> Option<bool> {
+    match id {
+        settings_catalog::SET_DEFAULT_TERMINAL => Some(true),
+        settings_catalog::RESTORE_DEFAULT_TERMINAL => Some(false),
+        _ => None,
+    }
+}
+
 impl Application<'_> {
     fn package_pages(
         &self,
@@ -488,6 +497,16 @@ impl Application<'_> {
                         "Invalid TOML or settings changed. Reopen Settings and review the current configuration."),
                 }
                 route.request_overlay_redraw();
+            }
+            return;
+        }
+        if let Some(set) = default_terminal_button(edit.id.as_str()) {
+            if edit.change == automexia_ui_model::settings::Change::Activate {
+                // The answer shows as a banner, which Settings would cover.
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    route.window.screen.close_settings_view();
+                }
+                self.change_default_terminal(set, window_id);
             }
             return;
         }

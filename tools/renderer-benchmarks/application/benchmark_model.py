@@ -46,6 +46,8 @@ METRICS = {
     "idle_cpu": Metric("percent-one-core", absolute_budget=1),
     "idle_frames": Metric("frames", regression_percent=10, absolute_budget=1),
     "idle_gpu": Metric("percent-device", absolute_budget=1),
+    "minimized_cpu": Metric("percent-one-core", absolute_budget=1),
+    "minimized_frames": Metric("frames", regression_percent=10, absolute_budget=1),
     "input_present": Metric("ns", minimum_samples=50),
     "output_1m": Metric("lines/s", higher_is_better=True),
     "resize_reflow": Metric("ns", minimum_samples=10),
@@ -57,6 +59,9 @@ METRICS = {
     "image_sixel": Metric("ns"),
     "image_rss_delta": Metric("bytes", regression_percent=10),
 }
+# Counters of work that was not asked for, so that doing none of it is a result.
+ZERO_IS_A_RESULT = frozenset({"idle_cpu", "idle_frames", "idle_gpu", "image_rss_delta",
+                              "minimized_cpu", "minimized_frames"})
 PROFILE_TEXT = {
     "runner_class", "os", "os_version", "arch", "cpu", "gpu", "gpu_driver",
     "power_mode", "compositor", "renderer", "toolchain", "build_profile",
@@ -151,9 +156,9 @@ def validate_evidence(value):
                     raise BenchmarkError("sample must be numeric")
                 if sample < 0 or sample > 2 ** 50 or not math.isfinite(sample):
                     raise BenchmarkError("sample outside finite nonnegative bounds")
-                if sample == 0 and name not in {"idle_cpu", "idle_frames", "idle_gpu", "image_rss_delta"}:
+                if sample == 0 and name not in ZERO_IS_A_RESULT:
                     raise BenchmarkError("zero duration, rate or resident memory is invalid")
-                if name == "idle_cpu" and sample > 100 * profile["logical_cpus"]:
+                if name in ("idle_cpu", "minimized_cpu") and sample > 100 * profile["logical_cpus"]:
                     raise BenchmarkError("CPU counter exceeds one-core normalization")
                 if name == "idle_gpu" and sample > 100:
                     raise BenchmarkError("GPU utilization exceeds device capacity")

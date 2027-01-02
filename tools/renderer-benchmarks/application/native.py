@@ -131,6 +131,8 @@ class WindowsDriver:
             'GetClassNameW': ([wt.HWND, wt.LPWSTR, ct.c_int], ct.c_int),
             'GetWindowTextLengthW': ([wt.HWND], ct.c_int),
             'GetClientRect': ([wt.HWND, ct.POINTER(wt.RECT)], wt.BOOL),
+            'ShowWindow': ([wt.HWND, ct.c_int], wt.BOOL),
+            'IsIconic': ([wt.HWND], wt.BOOL),
         }
         for name, (args, result) in signatures.items():
             getattr(self.api, name).argtypes, getattr(self.api, name).restype = args, result
@@ -215,6 +217,28 @@ class WindowsDriver:
         if self.api.SendInput(2, values, ct.sizeof(self.input)) != 2:
             raise BenchmarkError('native input injection failed')
 
+    def minimize(self):
+        self.check()
+        self.show(6, True)  # SW_MINIMIZE
+
+    def restore(self):
+        # The minimized window is not the foreground window, so only its
+        # ownership and state are checked here.
+        from ctypes import wintypes as wt
+        owner = wt.DWORD()
+        self.api.GetWindowThreadProcessId(self.handle, ct.byref(owner))
+        if self.process.poll() is not None or owner.value != self.process.pid:
+            raise BenchmarkError('benchmark lost its owned window')
+        self.show(9, False)  # SW_RESTORE
+
+    def show(self, command, minimized):
+        self.api.ShowWindow(self.handle, command)
+        deadline = time.monotonic() + 5
+        while bool(self.api.IsIconic(self.handle)) is not minimized:
+            if time.monotonic() >= deadline:
+                raise BenchmarkError('native minimize or restore failed')
+            time.sleep(.05)
+
     def resize(self, width, height):
         self.check()
         if not self.api.SetWindowPos(self.handle, None, 0, 0, width, height, 0x16):
@@ -262,6 +286,14 @@ class X11Driver:
 
     def key(self, key):
         self.check(); self.call('key', key)
+
+    def minimize(self):
+        self.check(); self.call('windowminimize', '--sync', self.window)
+
+    def restore(self):
+        if self.process.poll() is not None or self.call('getwindowpid', self.window) != str(self.process.pid):
+            raise BenchmarkError('benchmark lost its owned window')
+        self.call('windowactivate', '--sync', self.window)
 
     def resize(self, width, height):
         self.check(); self.call('windowsize', self.window, str(width), str(height))

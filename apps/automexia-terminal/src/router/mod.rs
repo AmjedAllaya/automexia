@@ -107,6 +107,13 @@ fn palette_enter_key_intent(repeat: bool, enter_held: &mut bool) -> bool {
     }
 }
 
+/// Whether the text that comes with a key belongs in the palette's field. With
+/// Ctrl or Cmd held the key is a command, known here or not. AltGr arrives as
+/// Ctrl+Alt on some systems, and that does type.
+fn palette_key_types_text(modifiers: rio_window::keyboard::ModifiersState) -> bool {
+    !modifiers.super_key() && (!modifiers.control_key() || modifiers.alt_key())
+}
+
 fn retained_enter_window_event(
     event: &rio_window::event::WindowEvent,
     enter_held: &mut bool,
@@ -166,6 +173,24 @@ impl Route<'_> {
     #[inline]
     pub fn request_redraw(&mut self) {
         self.window.winit_window.request_redraw();
+    }
+
+    /// Give assistive technology the current frame and carry out a window
+    /// control that it asked for.
+    pub fn publish_accessibility(&mut self) {
+        let welcome = matches!(self.path, RoutePath::Welcome);
+        let window = &mut self.window;
+        if let Some(adapter) = &mut window.accessibility {
+            let caption =
+                adapter.publish(&window.winit_window, window.is_focused, || {
+                    window.screen.accessibility_frame(welcome)
+                });
+            if let Some(action) = caption {
+                window
+                    .screen
+                    .activate_window_control(action, &window.winit_window);
+            }
+        }
     }
 
     /// Mark the active context dirty (UI-only) and request a redraw
@@ -257,6 +282,9 @@ impl Route<'_> {
             .renderer
             .assistant
             .set_error(error.to_owned());
+        // No terminal text changed, so a plain redraw would draw nothing while
+        // the new dialog already takes every key.
+        self.request_overlay_redraw();
     }
 
     #[inline]
@@ -310,9 +338,10 @@ impl Route<'_> {
             .screen
             .renderer
             .confirm_quit
-            .question_key(key_event)
+            .question_key(key_event, self.window.screen.modifiers.state().shift_key())
         {
             self.window.screen.answer_close_question(clipboard);
+            self.window.screen.answer_report_question();
             self.request_overlay_redraw();
             return RouteKeyIntent::Consumed;
         }
@@ -374,6 +403,7 @@ impl Route<'_> {
                     &key_event.logical_key,
                     self.window.screen.modifiers.state(),
                     key_event.repeat,
+                    clipboard,
                 ) {
                     self.request_overlay_redraw();
                     return RouteKeyIntent::Consumed;
@@ -495,7 +525,7 @@ impl Route<'_> {
                             key_event.repeat,
                             &mut self.overlay_enter_held,
                         ) {
-                            self.window.screen.activate_palette_selection(clipboard);
+                            self.window.screen.choose_palette_row(clipboard);
                             self.request_overlay_redraw();
                         }
                     }
@@ -533,6 +563,9 @@ impl Route<'_> {
                             // Filter out control characters
                             let text_str = text.as_str();
                             if !text_str.is_empty()
+                                && palette_key_types_text(
+                                    self.window.screen.modifiers.state(),
+                                )
                                 && text_str.chars().all(|c| !c.is_control())
                             {
                                 let current_query = self
@@ -1044,6 +1077,34 @@ impl<'a> RouteWindow<'a> {
         self.fullscreen_display_request
             .set_required(fullscreen.is_some());
         self.winit_window.set_fullscreen(fullscreen);
+    }
+
+    /// Whether a frame drawn now could never be seen.
+    ///
+    /// Windows keeps asking a minimized window to paint, so the application has
+    /// to decline; restoring the window resizes it, which draws whatever is
+    /// still marked as changed. The first frame is always drawn, because the
+    /// window stays cloaked until then. Elsewhere this is `false` without
+    /// asking the window: macOS and X11 send no frames to a minimized window,
+    /// X11 answers the question only with a round trip to the server, and
+    /// Wayland does not say that a window is minimized.
+    pub fn is_out_of_sight(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            if self.initial_frame_rendered {
+                return self.winit_window.is_minimized() == Some(true);
+            }
+        }
+        false
+    }
+
+    /// Whether new output should wait for a later frame: the window is
+    /// minimized, or covered while the user asked not to draw covered windows.
+    pub fn defers_output(&self, disable_occluded_render: bool) -> bool {
+        self.is_out_of_sight()
+            || (disable_occluded_render
+                && self.is_occluded
+                && !self.needs_render_after_occlusion)
     }
 
     pub fn wait_until(&self) -> Option<Duration> {
@@ -1572,6 +1633,27 @@ mod welcome_input_tests {
             welcome_key_intent(true, &enter, ElementState::Pressed, true, &mut held),
             RouteKeyIntent::Consumed
         );
+    }
+
+    #[test]
+    fn a_key_held_with_ctrl_or_cmd_is_never_typed_into_the_palette() {
+        use rio_window::keyboard::ModifiersState as Mods;
+        for (modifiers, types) in [
+            (Mods::empty(), true),
+            (Mods::SHIFT, true),
+            (Mods::ALT, true),
+            (Mods::CONTROL | Mods::ALT, true),
+            (Mods::CONTROL, false),
+            (Mods::CONTROL | Mods::SHIFT, false),
+            (Mods::SUPER, false),
+            (Mods::SUPER | Mods::ALT, false),
+        ] {
+            assert_eq!(
+                super::palette_key_types_text(modifiers),
+                types,
+                "{modifiers:?}"
+            );
+        }
     }
 
     #[test]

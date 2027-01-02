@@ -455,7 +455,22 @@ shell and application version. Do not include private command contents or paths.
 
 ## Report a reproducible issue
 
-Include:
+Open the command palette (`Ctrl+Shift+P`, `Cmd+Shift+P` on macOS) and choose
+**Report a Problem**. Automexia first shows what it would fill in:
+
+- the Automexia version;
+- the kind of system, such as `Windows with WSL` or `Linux (Wayland)`;
+- the processor type, such as `x86_64`.
+
+Nothing else is filled in: no names, paths, commands or screen text. Choose
+**Open form** and your browser opens the bug form on GitHub. Automexia itself
+sends nothing, and the report is filed only if you submit the form there. A
+GitHub account is needed to submit it. **Cancel** does nothing.
+
+You can bind the command to a key with the `ReportProblem` action; see
+[Keyboard](KEYBOARD.md).
+
+In the form, include:
 
 - `automexia --version`;
 - OS version, architecture, shell, display server, and GPU/driver where relevant;

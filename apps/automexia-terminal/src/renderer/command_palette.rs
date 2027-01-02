@@ -262,6 +262,20 @@ const SHORTCUT_SSH_PICKER: &str = "Ctrl+Shift+J";
 const SHORTCUT_QUICK_ACTIONS: &str = "Cmd+Shift+O";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_QUICK_ACTIONS: &str = "Ctrl+Shift+O";
+/// How much of the end of an action's row opens its page.
+const DETAILS_MARK_WIDTH: f32 = 36.0;
+/// What the keys do on an action in the list.
+const ACTION_KEYS_HINT: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Macos => {
+        "Enter: insert | Right: open | Cmd+E: edit | Cmd+C: copy | Esc: back"
+    }
+    _ => "Enter: insert | Right: open | Ctrl+E: edit | Ctrl+C: copy | Esc: back",
+};
+const SHORTCUT_SAVE_LAST_COMMAND: &str =
+    match crate::bindings::registry::platform_family() {
+        automexia_keybindings::PlatformFamily::Macos => "Cmd+Shift+E",
+        _ => "Ctrl+Shift+E",
+    };
 #[cfg(target_os = "macos")]
 const SHORTCUT_EXTENSIONS: &str = "Cmd+Shift+M";
 #[cfg(not(target_os = "macos"))]
@@ -372,8 +386,15 @@ struct RowPresentation {
 fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
     use automexia_ui_model::quick_action_manager as manager;
     use automexia_ui_model::quick_actions as actions;
+    use automexia_ui_model::quick_save;
+    use automexia_ui_model::quick_use::{COPY_CONTROL_ID, USE_CONTROL_ID};
     let icon = match id {
-        "new-action" | "add-step" | "add-argument" => CommandIcon::Plus,
+        "new-action"
+        | "add-step"
+        | "add-argument"
+        | quick_save::SAVE_SEARCH_CONTROL_ID => CommandIcon::Plus,
+        quick_save::SAVE_LAST_CONTROL_ID => CommandIcon::CommandActions,
+        quick_save::AS_WRITTEN_CONTROL_ID => CommandIcon::Code,
         actions::STARTERS_CONTROL_ID => CommandIcon::Toolbox,
         actions::HELP_CONTROL_ID => CommandIcon::Help,
         actions::SHARE_CONTROL_ID
@@ -381,12 +402,16 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
         | actions::SHARE_IMPORT_CONTROL_ID => CommandIcon::ConfigFile,
         actions::SHARE_APPLY_CONTROL_ID
         | actions::SHARE_REPLACE_CONTROL_ID
+        | quick_save::ACCEPT_TEXT_CONTROL_ID
         | "save"
         | manager::MANAGER_BULK_ON_CONTROL_ID => CommandIcon::Check,
         actions::PREVIEW_CONTROL_ID | manager::MANAGER_FILTER_CONTROL_ID => {
             CommandIcon::Search
         }
-        "duplicate" | manager::MANAGER_DUPLICATE_CONTROL_ID => CommandIcon::Copy,
+        "duplicate" | manager::MANAGER_DUPLICATE_CONTROL_ID | COPY_CONTROL_ID => {
+            CommandIcon::Copy
+        }
+        USE_CONTROL_ID => CommandIcon::Paste,
         id if id.starts_with("remove-argument:") => CommandIcon::Trash,
         "delete"
         | "confirm-delete"
@@ -408,8 +433,6 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
         | "pause-workflow"
         | "resume-workflow"
         | manager::MANAGER_UNDO_CONTROL_ID => CommandIcon::History,
-        actions::CREATE_COMMAND_CONTROL_ID => CommandIcon::Code,
-        actions::CREATE_BLANKS_CONTROL_ID => CommandIcon::CommandActions,
         actions::CREATE_STEPS_CONTROL_ID | "new-workflow" | "run-workflow" => {
             CommandIcon::CommandActions
         }
@@ -444,6 +467,7 @@ fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
 fn opens_a_page(id: &str) -> bool {
     use automexia_ui_model::quick_action_manager as manager;
     use automexia_ui_model::quick_actions as actions;
+    use automexia_ui_model::quick_save;
     matches!(
         id,
         "new-action"
@@ -462,8 +486,10 @@ fn opens_a_page(id: &str) -> bool {
             | actions::PREVIEW_CONTROL_ID
             | actions::TABLE_ROW_CONTROL_ID
             | actions::SSH_HOST_CONTROL_ID
-            | actions::CREATE_COMMAND_CONTROL_ID
-            | actions::CREATE_BLANKS_CONTROL_ID
+            | quick_save::SAVE_LAST_CONTROL_ID
+            | quick_save::SAVE_SEARCH_CONTROL_ID
+            | quick_save::CHANGE_COMMAND_CONTROL_ID
+            | quick_save::MORE_OPTIONS_CONTROL_ID
             | actions::CREATE_STEPS_CONTROL_ID
             | actions::CREATE_SSH_CONTROL_ID
             | manager::MANAGER_EDIT_CONTROL_ID
@@ -489,9 +515,31 @@ fn opens_a_page(id: &str) -> bool {
 fn is_key_label(label: &str) -> bool {
     label == "Esc"
         || label == "Enter"
-        || ["Ctrl+", "Cmd+", "Alt+", "Shift+"]
-            .iter()
-            .any(|prefix| label.starts_with(prefix))
+        || label.split_once('+').is_some_and(|(first, _)| {
+            ["ctrl", "cmd", "super", "alt", "shift"]
+                .iter()
+                .any(|modifier| first.eq_ignore_ascii_case(modifier))
+        })
+}
+
+/// Keys as they are written on a keyboard. Configured keys come as they are
+/// written in the configuration, such as `ctrl+shift+e`.
+fn readable_keys(label: &str) -> String {
+    label
+        .split('+')
+        .map(|key| {
+            let command_key = crate::bindings::registry::platform_family()
+                == automexia_keybindings::PlatformFamily::Macos;
+            if key.eq_ignore_ascii_case("super") && command_key {
+                return "Cmd".to_owned();
+            }
+            let mut letters = key.chars();
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn command_presentation(action: PaletteAction) -> RowPresentation {
@@ -645,6 +693,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::Update,
             accent: UiAccent::Success,
         },
+        ReportProblem => RowPresentation {
+            icon: CommandIcon::Help,
+            accent: UiAccent::Blue,
+        },
         OpenThemeGallery => RowPresentation {
             icon: CommandIcon::ThemeGallery,
             accent: UiAccent::Purple,
@@ -716,6 +768,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         LastCommandActions => RowPresentation {
             icon: CommandIcon::CommandActions,
             accent: UiAccent::Cyan,
+        },
+        SaveLastCommand => RowPresentation {
+            icon: CommandIcon::Plus,
+            accent: UiAccent::Warning,
         },
         ViewTableOutput => RowPresentation {
             icon: CommandIcon::Table,
@@ -969,6 +1025,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::CheckForUpdates,
     },
     Command {
+        title: "Report a Problem",
+        shortcut: "Enter",
+        action: PaletteAction::ReportProblem,
+    },
+    Command {
         title: "Edit Configuration File",
         shortcut: SHORTCUT_SETTINGS,
         action: PaletteAction::ConfigEditor,
@@ -1084,6 +1145,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::LastCommandActions,
     },
     Command {
+        title: "Save Last Command as Quick Action",
+        shortcut: SHORTCUT_SAVE_LAST_COMMAND,
+        action: PaletteAction::SaveLastCommand,
+    },
+    Command {
         title: "Clear Screen and History",
         shortcut: SHORTCUT_CLEAR_SCREEN,
         action: PaletteAction::ClearScreen,
@@ -1142,6 +1208,8 @@ pub struct HomeState {
     pub has_saved: bool,
     /// Whether a workflow has been started, so its progress can be opened.
     pub has_run: bool,
+    /// Whether a command finished in this terminal, so it can be saved.
+    pub has_last_command: bool,
 }
 
 impl Default for HomeState {
@@ -1149,19 +1217,28 @@ impl Default for HomeState {
         Self {
             has_saved: true,
             has_run: false,
+            has_last_command: false,
         }
     }
 }
 
 /// The choices below the saved actions on the Quick Actions list, as
 /// `(identifier, label, trailing note)`. Searching offers every choice; the
-/// list at rest offers only the ones that can do something now.
+/// list at rest offers only the ones that can do something now. `save_keys` are
+/// the keys that save the last command from the terminal.
 fn home_controls(
     home: HomeState,
     searching: bool,
-) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    save_keys: &str,
+) -> impl Iterator<Item = (&'static str, &'static str, &str)> {
     use automexia_ui_model::quick_actions as actions;
     [
+        (
+            automexia_ui_model::quick_save::SAVE_LAST_CONTROL_ID,
+            "Save the last command",
+            save_keys,
+            home.has_last_command,
+        ),
         ("new-action", "New Quick Action", "Ctrl+N", true),
         (
             actions::STARTERS_CONTROL_ID,
@@ -1212,6 +1289,8 @@ enum PaletteMode {
     },
     QuickActionText {
         prompt: String,
+        /// Rows under the field. Without any, one row takes the text.
+        controls: Vec<automexia_ui_model::quick_actions::QuickActionControl>,
     },
     Commands,
     LastCommandActions {
@@ -1830,14 +1909,15 @@ fn draw_button_note(
         color: color_u8(color),
         ..DrawOpts::default()
     };
+    let keys = is_key_label(note).then(|| readable_keys(note));
     let display = elide_end(
         sugarloaf,
-        note,
+        keys.as_deref().unwrap_or(note),
         trailing_label_max_width(frame.width),
         &options,
     );
     let width = sugarloaf.text_mut().measure(&display, &options);
-    if is_key_label(note) {
+    if keys.is_some() {
         let left = right - width - 18.0;
         sugarloaf.rounded_rect(
             None,
@@ -2607,6 +2687,9 @@ pub struct CommandPalette {
     pub query: String,
     query_selected: bool,
     pub selected_index: usize,
+    /// Where the palette itself last put the highlight, so a person's own move is
+    /// told from a list that changed under it.
+    settled_index: usize,
     scroll_offset: usize,
     pub has_adaptive_theme: bool,
     /// Whether this run can update at all.
@@ -2648,6 +2731,7 @@ impl Default for CommandPalette {
             query: String::new(),
             query_selected: false,
             selected_index: 0,
+            settled_index: 0,
             scroll_offset: 0,
             has_adaptive_theme: false,
             offers_updates: crate::automexia::update_background::switched_on(),
@@ -2731,13 +2815,16 @@ impl CommandPalette {
     /// The keys that run `action`, as the palette shows them, or empty when no
     /// single chord does.
     pub(crate) fn shortcut_label(&self, action: PaletteAction) -> String {
+        self.palette_shortcut(action).to_owned()
+    }
+
+    fn palette_shortcut(&self, action: PaletteAction) -> &str {
         COMMANDS
             .iter()
             .find(|command| command.action == action)
             .map(|command| self.command_shortcut(command))
             .filter(|&shortcut| shortcut != "Enter")
             .unwrap_or_default()
-            .to_owned()
     }
 
     /// Follow `set_binding_registry` with all effective legacy mappings, so
@@ -2881,6 +2968,7 @@ impl CommandPalette {
                     | PaletteAction::OpenConnections
                     | PaletteAction::OpenSshPicker
                     | PaletteAction::OpenActions
+                    | PaletteAction::SaveLastCommand
                     | PaletteAction::OpenMarket
                     | PaletteAction::ListFonts
                     | PaletteAction::LastCommandActions
@@ -2961,6 +3049,7 @@ impl CommandPalette {
         };
         self.query = query;
         self.selected_index = 0;
+        self.settled_index = 0;
         self.scroll_offset = 0;
         self.caret_blink_start = Instant::now();
         self.last_scroll_time = None;
@@ -3002,8 +3091,31 @@ impl CommandPalette {
     }
 
     pub fn enter_action_text(&mut self, prompt: String, value: String) {
-        self.mode = PaletteMode::QuickActionText { prompt };
+        self.enter_action_form(prompt, value, Vec::new());
+    }
+
+    /// A text field with its own rows below it. The value is filled in and
+    /// selected, so typing replaces it and Enter keeps it.
+    pub fn enter_action_form(
+        &mut self,
+        prompt: String,
+        value: String,
+        controls: Vec<automexia_ui_model::quick_actions::QuickActionControl>,
+    ) {
+        let parent = if self.enabled {
+            self.take_menu_origin()
+        } else {
+            None
+        };
+        let fills_in = !controls.is_empty() && !value.is_empty();
+        self.set_enabled(true);
+        self.remember_menu_origin(parent);
+        self.mode = PaletteMode::QuickActionText { prompt, controls };
+        // See `enter_action_page`: the row count of the last mode must not
+        // leave this one scrolled past its first rows.
+        self.visible_results = MAX_VISIBLE_RESULTS;
         self.set_query(value);
+        self.query_selected = fills_in;
     }
 
     pub fn is_action_page(&self) -> bool {
@@ -3021,6 +3133,17 @@ impl CommandPalette {
                 }
                 _ => None,
             })
+    }
+
+    /// Highlights the saved action with `id`, if the list shows it.
+    pub fn focus_action_item(&mut self, id: &str) {
+        let index = self.filtered_rows().iter().position(
+            |(_, row)| matches!(row, PaletteRow::QuickAction { item } if item.id == id),
+        );
+        if let Some(index) = index {
+            let interactive = self.interactive_rows();
+            self.select_row(index, &interactive);
+        }
     }
 
     /// Highlights the control with `id` (or the first actionable control when
@@ -3071,14 +3194,32 @@ impl CommandPalette {
             notice,
             home,
         };
-        self.selected_index = self
-            .selected_index
-            .min(self.filtered_rows().len().saturating_sub(1));
+        // The answer to a search starts at its first row, so Enter takes the best
+        // match, but never move a person who has already picked another one.
+        let picked = self.person_moved();
+        self.selected_index = if picked {
+            self.selected_index
+                .min(self.filtered_rows().len().saturating_sub(1))
+        } else {
+            0
+        };
         self.scroll_offset = self.scroll_offset.min(self.selected_index);
         self.wheel_accumulated_y = 0.0;
-        // A heading or a line of guidance is not a choice: start on the next
-        // row that is, but never move a person who has already picked one.
+        self.settle_after_change(picked);
+    }
+
+    /// Whether the highlight is somewhere the palette did not put it itself.
+    fn person_moved(&self) -> bool {
+        self.selected_index != self.settled_index
+    }
+
+    /// Moves the highlight off a heading or a line of guidance, and remembers
+    /// where it is unless the person had `picked` a row themselves.
+    fn settle_after_change(&mut self, picked: bool) {
         self.settle_selection();
+        if !picked {
+            self.settled_index = self.selected_index;
+        }
     }
 
     fn is_titled_page(&self) -> bool {
@@ -3103,7 +3244,8 @@ impl CommandPalette {
         if let PaletteMode::QuickActions { home, .. } = &mut self.mode {
             if *home != state {
                 *home = state;
-                self.settle_selection();
+                let picked = self.person_moved();
+                self.settle_after_change(picked);
             }
         }
     }
@@ -3197,7 +3339,7 @@ impl CommandPalette {
         // fade state so the next scroll starts with a clean timer.
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
-        self.settle_selection();
+        self.settle_after_change(false);
         if matches!(self.mode, PaletteMode::QuickActionPage { .. }) {
             self.keep_start_in_view();
         }
@@ -3335,7 +3477,7 @@ impl CommandPalette {
                 else { self.category.map_or("Command categories", Category::title) }
             } else { match &self.mode {
                 PaletteMode::QuickActionPage { title, .. } => title.as_str(),
-                PaletteMode::QuickActionText { prompt } => prompt.as_str(),
+                PaletteMode::QuickActionText { prompt, .. } => prompt.as_str(),
                 PaletteMode::QuickActions { .. } => "Quick Actions",
                 PaletteMode::QuickActionReview(_) => "Review Quick Action",
                 PaletteMode::QuickActionPlaceholder { prompt } => prompt.as_str(),
@@ -3343,7 +3485,7 @@ impl CommandPalette {
                 _ => "Items",
             } };
             let count = self.filtered_rows().len();
-            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::WhatsNew(_)) {
+            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::QuickActionText { .. } | PaletteMode::WhatsNew(_)) {
                 self.filtered_rows().get(self.selected_index).filter(|(_, row)| row.is_interactive()).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
             } else { String::new() };
             // An action page's status line, such as a workflow's progress.
@@ -3818,9 +3960,23 @@ impl CommandPalette {
                     ))
                 })
                 .collect(),
-            PaletteMode::QuickActionText { .. } => {
+            PaletteMode::QuickActionText { controls, .. } if controls.is_empty() => {
                 vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
+            PaletteMode::QuickActionText { controls, .. } => controls
+                .iter()
+                .map(|control| {
+                    (
+                        1,
+                        PaletteRow::ActionControl {
+                            id: &control.id,
+                            title: &control.label,
+                            detail: &control.detail,
+                            style: control.style,
+                        },
+                    )
+                })
+                .collect(),
             PaletteMode::Commands => {
                 if self.query.is_empty() && self.category.is_none() {
                     return Category::ALL
@@ -3980,7 +4136,7 @@ impl CommandPalette {
                 } else {
                     let mut rows = Vec::with_capacity(items.len() + 1);
                     if !searching {
-                        rows.push(heading("Your actions · click one to use it"));
+                        rows.push(heading("Your actions"));
                     }
                     rows.extend(items.iter().enumerate().map(|(index, item)| {
                         (
@@ -3991,8 +4147,9 @@ impl CommandPalette {
                     }));
                     rows
                 };
+                let save_keys = self.palette_shortcut(PaletteAction::SaveLastCommand);
                 let matching: Vec<(i32, PaletteRow<'_>)> =
-                    home_controls(*home, searching)
+                    home_controls(*home, searching, save_keys)
                         .filter(|(_, title, _)| score(title).is_some())
                         .map(|(id, title, detail)| {
                             (
@@ -4019,10 +4176,22 @@ impl CommandPalette {
                     }));
                 }
                 rows.extend(matching);
+                if searching {
+                    // Something new to keep: what was typed is already the command.
+                    rows.push((
+                        0,
+                        PaletteRow::ActionControl {
+                            id: automexia_ui_model::quick_save::SAVE_SEARCH_CONTROL_ID,
+                            title: "Save this as a Quick Action",
+                            detail: self.query.trim(),
+                            style: RowStyle::Button,
+                        },
+                    ));
+                }
                 rows
             }
             PaletteMode::QuickActionPlaceholder { .. } => {
-                vec![(1, PaletteRow::PlaceholderContinue("Continue to review"))]
+                vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
             PaletteMode::QuickActionReview(view) => {
                 if !view.copy_allowed {
@@ -4224,6 +4393,17 @@ impl CommandPalette {
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the pointer is over the `›` at the end of a row of the action
+    /// list. It opens the action's page, while the rest of the row uses it.
+    pub fn details_mark_hit(&self, mouse_x: f32, dimensions: (f32, f32, f32)) -> bool {
+        let (width, height, scale) = dimensions;
+        let count = self.filtered_rows().len();
+        let (x, _, palette_width, _, _) =
+            self.palette_rect_for_count(width, height, scale, count);
+        let right = x + palette_width - PALETTE_PADDING;
+        self.is_action_search() && (right - DETAILS_MARK_WIDTH..=right).contains(&mouse_x)
     }
 
     /// Whether the pointer is over something that can be clicked, so it can be
@@ -4465,7 +4645,7 @@ impl CommandPalette {
 
         let placeholder = match self.mode {
             PaletteMode::QuickActionPage { ref title, .. } => title,
-            PaletteMode::QuickActionText { ref prompt } => prompt,
+            PaletteMode::QuickActionText { ref prompt, .. } => prompt,
             PaletteMode::Commands => self
                 .category
                 .map_or("Search all commands…", Category::title),
@@ -4850,8 +5030,15 @@ impl CommandPalette {
             ],
             if matches!(self.mode, PaletteMode::Commands) {
                 "Tab / Arrows: choose | Enter: open | F2: shortcut | Esc / Backspace / Alt+Left: back"
+            } else if matches!(&self.mode, PaletteMode::QuickActionText { controls, .. } if !controls.is_empty())
+            {
+                "Type, then Enter | Tab / Arrows: other choices | Esc: back"
             } else if self.is_action_text() || self.is_action_placeholder() {
                 "Enter: continue | Esc / Alt+Left: back"
+            } else if self.is_action_search()
+                && self.get_selected_action_item_id().is_some()
+            {
+                ACTION_KEYS_HINT
             } else if self.is_quick_action_mode() {
                 "Click or Enter: choose | Esc: back"
             } else if self.is_whats_new() {
@@ -5472,7 +5659,7 @@ mod tests {
     }
 
     #[test]
-    fn default_terminal_commands_are_listed_only_on_windows() {
+    fn default_terminal_commands_follow_whether_the_system_has_a_choice() {
         let mut palette = CommandPalette::new();
         assert_eq!(
             palette.offers_default_terminal,
@@ -5555,6 +5742,7 @@ mod tests {
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
                         | PaletteAction::CheckForUpdates
+                        | PaletteAction::ReportProblem
                         | PaletteAction::OpenAsAdministrator
                         | PaletteAction::SetDefaultTerminal
                         | PaletteAction::RestoreDefaultTerminal
@@ -6199,6 +6387,7 @@ mod tests {
         palette.set_home_state(HomeState {
             has_saved: false,
             has_run: false,
+            has_last_command: false,
         });
         assert_eq!(
             controls(&palette),
@@ -6207,10 +6396,12 @@ mod tests {
         palette.set_home_state(HomeState {
             has_saved: true,
             has_run: true,
+            has_last_command: true,
         });
         assert_eq!(
             controls(&palette),
             [
+                "save-last",
                 "new-action",
                 "starters",
                 "manage",
@@ -6232,6 +6423,229 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn a_search_always_ends_with_an_offer_to_save_what_was_typed() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        palette.update_action_items(Vec::new(), "No matching Quick Actions".into());
+        palette.set_query("docker compose logs -f".into());
+        // Nothing matches, so the offer is what Enter takes.
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("save-search")
+        );
+        let rows = palette.filtered_rows();
+        assert_eq!(
+            rows.last().map(|(_, row)| row.shortcut()),
+            Some("docker compose logs -f")
+        );
+        drop(rows);
+
+        // With a match, the match comes first and the offer stays last.
+        palette.update_action_items(
+            vec![QuickActionListItem::new(
+                "docker.logs".into(),
+                "Docker logs".into(),
+                String::new(),
+                "Global user".into(),
+                QuickActionRisk::ReadOnly,
+                0,
+            )],
+            String::new(),
+        );
+        palette.set_query("docker logs".into());
+        assert_eq!(
+            palette.get_selected_action_item_id().as_deref(),
+            Some("docker.logs")
+        );
+        palette.set_query(String::new());
+        assert!(!palette.filtered_rows().iter().any(|(_, row)| matches!(
+            row,
+            PaletteRow::ActionControl {
+                id: "save-search",
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn keys_are_written_as_on_a_keyboard_however_they_were_configured() {
+        assert!(is_key_label("ctrl+shift+e") && is_key_label("Ctrl+N"));
+        assert!(is_key_label("Esc") && !is_key_label("git status"));
+        assert!(!is_key_label("c++ --version") && !is_key_label(""));
+        assert_eq!(readable_keys("ctrl+shift+e"), "Ctrl+Shift+E");
+        assert_eq!(readable_keys("Ctrl+N"), "Ctrl+N");
+        assert_eq!(readable_keys("Enter"), "Enter");
+    }
+
+    #[test]
+    fn the_list_opens_on_the_first_action_unless_the_person_moved() {
+        let item = |id: &str| {
+            QuickActionListItem::new(
+                id.into(),
+                id.into(),
+                String::new(),
+                "Global user".into(),
+                QuickActionRisk::Mutating,
+                0,
+            )
+        };
+        let items = || vec![item("a"), item("b"), item("c")];
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        let home = HomeState {
+            has_last_command: true,
+            ..HomeState::default()
+        };
+        // The choices below the list are there first, while actions are loading.
+        palette.set_home_state(home);
+        palette.update_action_items(items(), String::new());
+        assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("a"));
+
+        // A search starts again at its best match.
+        palette.set_query("b".into());
+        palette.update_action_items(vec![item("b"), item("a")], String::new());
+        assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("b"));
+
+        // A row the person went to is kept when the same list arrives again.
+        palette.move_selection_down();
+        palette.update_action_items(vec![item("b"), item("a")], String::new());
+        palette.update_action_items(vec![item("b"), item("a")], String::new());
+        assert_eq!(palette.get_selected_action_item_id().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn only_the_mark_at_the_end_of_an_action_row_opens_its_page() {
+        let size = (1100.0, 720.0, 1.0);
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        let (x, _, width, _, _) = palette.palette_rect_for_count(
+            size.0,
+            size.1,
+            size.2,
+            palette.filtered_rows().len(),
+        );
+        let end = x + width - PALETTE_PADDING;
+        assert!(palette.details_mark_hit(end - 1.0, size));
+        assert!(palette.details_mark_hit(end - DETAILS_MARK_WIDTH + 1.0, size));
+        assert!(!palette.details_mark_hit(end - DETAILS_MARK_WIDTH - 1.0, size));
+        assert!(!palette.details_mark_hit(x + width / 2.0, size));
+        // Everywhere else the whole row does one thing.
+        palette.enter_action_page("Page".into(), Vec::new());
+        assert!(!palette.details_mark_hit(end - 1.0, size));
+    }
+
+    #[test]
+    fn a_page_says_why_a_command_is_shown_before_it_is_used() {
+        use automexia_ui_model::quick_use::ReviewReason;
+        let page = |reason| {
+            let mut palette = CommandPalette::new();
+            palette.set_enabled(true);
+            palette.enter_action_review(
+                QuickActionReviewView::new(
+                    "act".into(),
+                    "Logs".into(),
+                    "kubectl logs web".into(),
+                    QuickActionRisk::ReadOnly,
+                    automexia_ui_model::quick_actions::QuickActionMode::Insert,
+                )
+                .with_reason(reason),
+            );
+            let rows = palette.filtered_rows();
+            let titles = rows.iter().map(|(_, row)| row.title().to_owned());
+            titles.collect::<Vec<_>>()
+        };
+        let full_screen = page(Some(ReviewReason::FullScreen));
+        assert!(full_screen
+            .iter()
+            .any(|title| title == "A full-screen program is open. This types into it."));
+        assert!(page(None)
+            .iter()
+            .any(|title| title == "Nothing runs until you press Enter yourself."));
+    }
+
+    #[test]
+    fn a_saved_action_is_highlighted_once_the_list_shows_it() {
+        let item = |id: &str| {
+            QuickActionListItem::new(
+                id.into(),
+                id.into(),
+                String::new(),
+                "Global user".into(),
+                QuickActionRisk::Mutating,
+                0,
+            )
+        };
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        let items: Vec<_> = (0..40).map(|index| item(&format!("a{index}"))).collect();
+        palette.update_action_items(items, String::new());
+        palette.focus_action_item("a30");
+        assert_eq!(
+            palette.get_selected_action_item_id().as_deref(),
+            Some("a30")
+        );
+        let visible =
+            palette.scroll_offset..palette.scroll_offset + palette.visible_results;
+        assert!(visible.contains(&palette.selected_index));
+        palette.focus_action_item("gone");
+        assert_eq!(
+            palette.get_selected_action_item_id().as_deref(),
+            Some("a30")
+        );
+    }
+
+    #[test]
+    fn a_form_keeps_its_value_on_enter_and_replaces_it_on_typing() {
+        use automexia_ui_model::quick_save;
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_form(
+            "Name this Quick Action".into(),
+            "git status".into(),
+            quick_save::name_entry_controls(&quick_save::NameEntry {
+                command: "git status",
+                only_shell: Some("Bash"),
+                ..quick_save::NameEntry::default()
+            }),
+        );
+        assert!(palette.is_action_text());
+        assert_eq!(palette.query, "git status");
+        // Typing starts a new name; the command stays listed, unfiltered.
+        assert_eq!(palette.action_query_prefix(), "");
+        palette.set_query("Status".into());
+        assert_eq!(palette.action_query_prefix(), "Status");
+        let titles: Vec<&str> = palette
+            .filtered_rows()
+            .iter()
+            .map(|(_, row)| row.title())
+            .collect();
+        assert!(titles.contains(&"git status"));
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some(quick_save::ACCEPT_TEXT_CONTROL_ID)
+        );
+        palette.move_selection_down();
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some(quick_save::CHANGE_COMMAND_CONTROL_ID)
+        );
+        // An empty field is not "selected", and a plain field has its one row.
+        palette.enter_action_form(
+            "Type the command to save".into(),
+            String::new(),
+            quick_save::command_entry_controls(&quick_save::CommandEntry::default()),
+        );
+        assert!(!palette.action_query_selected());
+        palette.enter_action_text("Name".into(), "Example".into());
+        assert!(!palette.action_query_selected());
+        assert_eq!(palette.filtered_rows().len(), 1);
     }
 
     #[test]
