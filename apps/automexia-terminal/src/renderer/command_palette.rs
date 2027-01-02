@@ -2847,17 +2847,21 @@ impl CommandPalette {
         Some(self.command_shortcut(command)).filter(|shortcut| *shortcut != "Enter")
     }
 
-    fn command_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {
-        let shortcut = self
-            .registry_shortcuts
+    /// What the bindings say about `command`, before the palette words a
+    /// command that has no single chord.
+    fn bound_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {
+        self.registry_shortcuts
             .iter()
             .find_map(|(action, shortcut)| {
                 (*action == command.action).then_some(shortcut.as_str())
             })
-            .unwrap_or(command.shortcut);
+            .unwrap_or(command.shortcut)
+    }
+
+    fn command_shortcut<'a>(&'a self, command: &'a Command) -> &'a str {
         // These actions remain selectable in the palette. Enter describes that
         // local activation, not a fabricated global chord or a restored unbind.
-        match shortcut {
+        match self.bound_shortcut(command) {
             "Unbound" | "Conditional binding" | "Custom binding" => "Enter",
             shortcut => shortcut,
         }
