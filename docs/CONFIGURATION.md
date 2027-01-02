@@ -400,6 +400,11 @@ window and is restored on the next launch. Reset clears the saved font override
 and returns to this configured size. The saved override has precedence during a
 config reload until Reset is used.
 
+A symbols-only Nerd Font ships with Automexia and sits behind whatever family
+you choose, so the icons in prompts, file listings and context tags draw even
+when your font has none. It has no letters or digits. A `symbol-map` range still
+takes the codepoints you give it.
+
 ## Saved runtime preferences
 
 Automexia automatically saves the settings that can be changed directly from

@@ -179,6 +179,46 @@ fn e_acute_size_and_bearing_y(
 }
 
 #[test]
+fn the_bundled_icon_face_draws_every_icon_automexia_puts_in_a_tag() {
+    use automexia_extension_api::IconKind;
+    use automexia_ui_model::{icon_glyph, os_brand};
+    use rio_backend::sugarloaf::SpanStyle;
+
+    const SYMBOLS: &[u8] = include_bytes!(
+        "../../../rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf"
+    );
+    let mut icons = FontLibraryData::default();
+    icons.insert(FontData::from_static_slice(SYMBOLS).unwrap());
+    let kinds = [
+        IconKind::Wsl,
+        IconKind::Windows,
+        IconKind::Docker,
+        IconKind::Kubernetes,
+        IconKind::Cloud,
+        IconKind::Terraform,
+        IconKind::Git,
+        IconKind::Environment,
+        IconKind::User,
+        IconKind::Production,
+    ];
+    let brands = os_brand::ALL.iter().chain(os_brand::CLOUD_BRANDS);
+    for glyph in kinds
+        .into_iter()
+        .map(icon_glyph)
+        .chain(brands.map(|b| b.glyph))
+    {
+        let icon = glyph.chars().next().unwrap();
+        assert!(
+            icons
+                .find_best_font_match_strict(icon, &SpanStyle::default(), None)
+                .is_some(),
+            "no bundled glyph for U+{:04X}",
+            icon as u32
+        );
+    }
+}
+
+#[test]
 fn a_fallback_font_sits_on_the_primary_fonts_baseline() {
     const SYMBOLS: &[u8] = include_bytes!(
         "../../../rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf"

@@ -54,7 +54,7 @@ tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 image_rs = { workspace = true }
 rio-graphics = { workspace = true, features = ["glyph"] }
-rio-fonts = { workspace = true }
+rio-fonts = { workspace = true, features = ["symbols-nerd-font"] }
 unicode-width = { workspace = true }
 unicode-segmentation = { workspace = true }
 rustc-hash = { workspace = true }
