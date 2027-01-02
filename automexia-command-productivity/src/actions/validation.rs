@@ -879,13 +879,7 @@ fn validate_alias(
 }
 
 fn validate_action_id(action: &QuickAction) -> Result<(), ValidationError> {
-    let valid = (3..=64).contains(&action.id.len())
-        && action.id.is_ascii()
-        && action.id.as_bytes()[0].is_ascii_lowercase()
-        && action.id.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(&byte)
-        });
-    if valid {
+    if is_action_id(&action.id) {
         Ok(())
     } else {
         Err(ValidationError::action(
@@ -982,6 +976,15 @@ fn validate_shells(
         ));
     }
     Ok(())
+}
+
+pub(super) fn is_action_id(value: &str) -> bool {
+    (3..=64).contains(&value.len())
+        && value.is_ascii()
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(&byte)
+        })
 }
 
 fn is_placeholder_id(value: &str) -> bool {

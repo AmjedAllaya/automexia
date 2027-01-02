@@ -1,15 +1,23 @@
 //! Local SSH profile editing over the existing validated library. No launch authority.
-use super::direct_openssh::prepare_literal_direct_openssh_typed;
+use super::direct_openssh::{
+    prepare_literal_server, LiteralPreparationError, LiteralServer,
+};
 use super::forward_spec::{format_forwards, parse_forwards, MAX_FORWARDS_TEXT_BYTES};
+use super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER;
 use super::runtime::saved_profile_id;
 use super::saved_servers::{save_edit, suggested_name, RESERVED_NAMES};
+use super::server_access::{
+    parse_jumps, settle_key_file, through_saved, KeyFolder, MAX_JUMP_TEXT_BYTES,
+};
 use super::ssh_line::SshLine;
 use super::typed_server;
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
 use automexia_connectivity::connections::{
-    ConnectionProfileV1, IdentityKind, OpaqueReference, TransportDescriptor, MAX_PROFILES,
+    key_file, ConnectionProfileV1, DirectOpenSshPreparation, IdentityKind,
+    OpaqueReference, TransportDescriptor, KEY_FILE_IDENTITY_OWNER, MAX_KEY_FILE_BYTES,
+    MAX_PROFILES,
 };
 use automexia_ui_model::connection_hub::{AccessibilityNode, AccessibilityRole, HubKey};
 use std::{collections::BTreeSet, sync::Arc};
@@ -27,10 +35,25 @@ pub enum ProfileFocus {
     Host,
     User,
     Port,
+    Jump,
+    KeyFile,
     Forwards,
     Source,
     Save,
     Cancel,
+}
+
+impl ProfileFocus {
+    /// The fields that take text, in the order of the form.
+    pub const TEXT: [Self; 7] = [
+        Self::Name,
+        Self::Host,
+        Self::User,
+        Self::Port,
+        Self::Jump,
+        Self::KeyFile,
+        Self::Forwards,
+    ];
 }
 
 /// What a successful save says; every other notice is a problem to fix or a
@@ -48,7 +71,10 @@ const TEXT_NOT_ALLOWED: &str =
     "That text has characters this field cannot hold and was not added.";
 /// Shown after a pasted `ssh` command lost options on the way into the form.
 const OPTIONS_LEFT_OUT: &str =
-    "Filled in from that command. It has options a saved connection does not keep, such as a key file; set those for this host in your ssh config.";
+    "Filled in from that command. It has options a saved connection does not keep; set those for this host in your ssh config.";
+/// Both say how to sign in, and a connection has one answer.
+const KEY_FILE_AND_SOURCE: &str =
+    "Use a key file or a credential source, not both. Clear this field, or set the source back to the default.";
 
 /// Forget a refusal once the next edit is accepted, and only a refusal: other
 /// notices, such as a save result, stay until their own action replaces them.
@@ -90,6 +116,10 @@ pub struct ProfileDraft {
     pub host: String,
     pub user: String,
     pub port: String,
+    /// The servers it goes through, first one first, separated by commas.
+    pub jump: String,
+    /// The path of a key file; never anything that is in it.
+    pub key_file: String,
     /// Port forwards in the compact `L8080:host:5432 R9000:host:3000 D1080`
     /// notation; see `forward_spec`.
     pub forwards: String,
@@ -104,6 +134,8 @@ impl ProfileDraft {
             host: String::new(),
             user: String::new(),
             port: String::new(),
+            jump: String::new(),
+            key_file: String::new(),
             forwards: String::new(),
             source_id: None,
             original: None,
@@ -120,10 +152,23 @@ impl ProfileDraft {
         if let Some(port) = line.port {
             self.port = port.to_string();
         }
+        if !line.jumps.is_empty() {
+            self.jump = line.jumps.join(", ");
+        }
+        if let Some(path) = &line.key_file {
+            // A path that needs a folder stays as it is, and saving asks for it.
+            self.key_file = key_file_path(path).unwrap_or_else(|_| path.clone());
+        }
         if !line.forwards.is_empty() {
             self.forwards = format_forwards(&line.forwards).unwrap_or_default();
         }
     }
+}
+
+/// A key file as the form stores it. The form has no current folder, so a bare
+/// file name is one in OpenSSH's own folder.
+fn key_file_path(text: &str) -> Result<String, LiteralPreparationError> {
+    settle_key_file(text, KeyFolder::OpenSsh)
 }
 
 /// What a form for one new connection starts with.
@@ -282,14 +327,7 @@ impl ProfileEditor {
     pub fn text_focused(&self) -> bool {
         self.pending.is_none()
             && self.draft.is_some()
-            && matches!(
-                self.focus,
-                ProfileFocus::Name
-                    | ProfileFocus::Host
-                    | ProfileFocus::User
-                    | ProfileFocus::Port
-                    | ProfileFocus::Forwards
-            )
+            && ProfileFocus::TEXT.contains(&self.focus)
     }
     pub fn source_label(&self) -> &str {
         match self.draft.as_ref().and_then(|d| d.source_id.as_ref()) {
@@ -340,7 +378,7 @@ impl ProfileEditor {
         }
     }
     pub(super) fn editable(profile: &ConnectionProfileV1) -> bool {
-        matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { proxy_jump, .. } if proxy_jump.is_empty())
+        matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { .. })
             && profile.jump_profile_references.is_empty()
             && profile.recipe_references.is_empty()
             // Forwards open in the editor only when its notation says all of
@@ -349,24 +387,47 @@ impl ProfileEditor {
             && profile.capsule.public_environment.is_empty()
             && profile.capsule.context_references.is_empty()
             && profile.capsule.provider_contexts.is_empty()
-            && (profile.identity.owner == "open-ssh"
-                || profile.identity.owner
-                    == super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER)
+            && ["open-ssh", CREDENTIAL_SOURCE_IDENTITY_OWNER, KEY_FILE_IDENTITY_OWNER]
+                .contains(&profile.identity.owner.as_str())
+    }
+    fn prepare(
+        &self,
+        draft: &ProfileDraft,
+    ) -> Result<DirectOpenSshPreparation, LiteralPreparationError> {
+        let jumps =
+            through_saved(parse_jumps(&draft.jump)?, |name| {
+                let mut named =
+                    self.library.profiles.profiles.iter().filter(|profile| {
+                        profile.display_name.eq_ignore_ascii_case(name)
+                    });
+                // Two with one name say nothing about which is meant.
+                named.next().filter(|_| named.next().is_none())
+            })?;
+        let key_file = match draft.key_file.trim() {
+            "" => None,
+            path => Some(key_file_path(path)?),
+        };
+        prepare_literal_server(&LiteralServer {
+            host: &draft.host,
+            user: &draft.user,
+            port: &draft.port,
+            jumps: &jumps,
+            key_file: key_file.as_deref(),
+        })
     }
     fn save(&mut self) -> ProfileEffect {
         let Some(draft) = &self.draft else {
             return ProfileEffect::None;
         };
-        let prepared = match prepare_literal_direct_openssh_typed(
-            &draft.host,
-            &draft.user,
-            &draft.port,
-        ) {
+        let prepared = match self.prepare(draft) {
             Ok(prepared) => prepared,
             Err(error) => {
                 return self.refuse_field(error.field(), error.diagnostic());
             }
         };
+        if draft.source_id.is_some() && !draft.key_file.trim().is_empty() {
+            return self.refuse_field(ProfileFocus::KeyFile, KEY_FILE_AND_SOURCE);
+        }
         // Untouched text keeps the stored definitions, ids included.
         let unchanged = draft.original.as_ref().is_some_and(|original| {
             format_forwards(&original.tunnels).as_deref() == Some(draft.forwards.as_str())
@@ -415,8 +476,7 @@ impl ProfileEditor {
             };
             profile.identity.kind = IdentityKind::Agent;
             profile.identity.reference = OpaqueReference::new(source.id.clone());
-            profile.identity.owner =
-                super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER.into();
+            profile.identity.owner = CREDENTIAL_SOURCE_IDENTITY_OWNER.into();
             profile.identity.public_label = source.display_name.clone();
         }
         self.saving_id = Some(saved_profile_id(&profile));
@@ -441,7 +501,10 @@ impl ProfileEditor {
             return;
         }
         let TransportDescriptor::OpenSshExplicit {
-            host, user, port, ..
+            host,
+            user,
+            port,
+            proxy_jump,
         } = &profile.transport
         else {
             return;
@@ -456,9 +519,10 @@ impl ProfileEditor {
             host: host.clone(),
             user: user.clone().unwrap_or_default(),
             port: port.map(|p| p.to_string()).unwrap_or_default(),
+            jump: proxy_jump.join(", "),
+            key_file: key_file(&profile.identity).unwrap_or_default().to_owned(),
             forwards: format_forwards(&profile.tunnels).unwrap_or_default(),
-            source_id: (profile.identity.owner
-                == super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER)
+            source_id: (profile.identity.owner == CREDENTIAL_SOURCE_IDENTITY_OWNER)
                 .then(|| profile.identity.reference.as_str().to_owned()),
             original: (!duplicate).then(|| profile.clone()),
         });
@@ -697,6 +761,8 @@ impl ProfileEditor {
             ProfileFocus::Host => (&mut draft.host, 253),
             ProfileFocus::User => (&mut draft.user, 128),
             ProfileFocus::Port => (&mut draft.port, 5),
+            ProfileFocus::Jump => (&mut draft.jump, MAX_JUMP_TEXT_BYTES),
+            ProfileFocus::KeyFile => (&mut draft.key_file, MAX_KEY_FILE_BYTES),
             ProfileFocus::Forwards => (&mut draft.forwards, MAX_FORWARDS_TEXT_BYTES),
             _ => return None,
         })
@@ -716,6 +782,8 @@ impl ProfileEditor {
                         ProfileFocus::Host,
                         ProfileFocus::User,
                         ProfileFocus::Port,
+                        ProfileFocus::Jump,
+                        ProfileFocus::KeyFile,
                         ProfileFocus::Forwards,
                         ProfileFocus::Source,
                         ProfileFocus::Save,
@@ -768,6 +836,8 @@ impl ProfileEditor {
                 | ProfileFocus::Host
                 | ProfileFocus::User
                 | ProfileFocus::Port
+                | ProfileFocus::Jump
+                | ProfileFocus::KeyFile
                 | ProfileFocus::Forwards => ProfileAction::Save,
             }),
             _ => ProfileEffect::None,
@@ -795,6 +865,8 @@ impl ProfileEditor {
                 ("host", "host", &draft.host, ProfileFocus::Host),
                 ("user", "user", &draft.user, ProfileFocus::User),
                 ("port", "port", &draft.port, ProfileFocus::Port),
+                ("jump", "jump hosts", &draft.jump, ProfileFocus::Jump),
+                ("key", "key file", &draft.key_file, ProfileFocus::KeyFile),
                 (
                     "forwards",
                     "port forwards",

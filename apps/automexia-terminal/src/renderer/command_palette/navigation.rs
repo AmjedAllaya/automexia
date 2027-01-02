@@ -83,6 +83,7 @@ impl Category {
             | SelectPaneDown
             | JumpToWaitingPane
             | ToggleSplitZoom
+            | TypeIntoEveryPane
             | EqualizeSplits
             | CloseCurrentSplitOrTab => Self::Panes,
             LastCommandActions

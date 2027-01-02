@@ -46,6 +46,7 @@ pub(crate) fn palette_binding_target(
         | CloneSplitRight
         | CloneSplitDown
         | JumpToWaitingPane
+        | TypeIntoEveryPane
         | ToggleViMode
         | ToggleAppearanceTheme
         | PreviewSelectedImage
@@ -97,6 +98,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         MoveTabRight => Action::MoveCurrentTabToNext,
         ReopenClosedTab => Action::ReopenClosedTab,
         ToggleSplitZoom => Action::ToggleSplitZoom,
+        TypeIntoEveryPane => Action::TypeIntoEveryPane,
         EqualizeSplits => Action::EqualizeSplits,
         SplitRight => Action::SplitRight,
         SplitDown => Action::SplitDown,

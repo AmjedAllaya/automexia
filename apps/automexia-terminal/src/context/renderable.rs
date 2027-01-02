@@ -173,6 +173,8 @@ pub struct RenderableContent {
     /// so its cursor is drawn with the `vi-cursor` colour. Vi mode belongs to
     /// the terminal, not the window: another tab or split is not affected.
     pub is_vi_mode: bool,
+    /// Whether a full-screen program had the screen at the snapshot.
+    pub is_full_screen: bool,
     /// When a WSL start that has printed nothing yet began.
     pub(crate) wsl_start: Option<Instant>,
     /// Kitty graphics state captured under the snapshot lock. Owned
@@ -275,6 +277,7 @@ impl RenderableContent {
             atlas_placements: Vec::new(),
             blinking_cursor: false,
             is_vi_mode: false,
+            is_full_screen: false,
             wsl_start: None,
             kitty_virtual_placements: FxHashMap::default(),
             kitty_images: FxHashMap::default(),
@@ -283,10 +286,11 @@ impl RenderableContent {
         }
     }
 
-    /// Record whether the terminal is in Vi mode from the mode flags taken
-    /// under the snapshot lock.
-    pub fn snapshot_vi_mode(&mut self, mode: Mode) {
+    /// Record whether the terminal is in Vi mode, and whether a full-screen
+    /// program has its screen, from the mode flags taken under the snapshot lock.
+    pub fn snapshot_mode(&mut self, mode: Mode) {
         self.is_vi_mode = mode.contains(Mode::VI);
+        self.is_full_screen = mode.contains(Mode::ALT_SCREEN);
     }
 
     /// Apply cursor configuration without discarding the per-panel runtime
@@ -369,17 +373,17 @@ mod live_config_tests {
         let mut vi_pane = RenderableContent::new(Cursor::default());
         let mut plain_pane = RenderableContent::new(Cursor::default());
 
-        vi_pane.snapshot_vi_mode(vi_term.mode());
+        vi_pane.snapshot_mode(vi_term.mode());
         assert!(!vi_pane.is_vi_mode);
 
         vi_term.toggle_vi_mode();
-        vi_pane.snapshot_vi_mode(vi_term.mode());
-        plain_pane.snapshot_vi_mode(plain_term.mode());
+        vi_pane.snapshot_mode(vi_term.mode());
+        plain_pane.snapshot_mode(plain_term.mode());
         assert!(vi_pane.is_vi_mode);
         assert!(!plain_pane.is_vi_mode, "another pane is not in Vi mode");
 
         vi_term.toggle_vi_mode();
-        vi_pane.snapshot_vi_mode(vi_term.mode());
+        vi_pane.snapshot_mode(vi_term.mode());
         assert!(!vi_pane.is_vi_mode);
     }
 

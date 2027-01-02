@@ -113,12 +113,14 @@ connections of the [Connection Hub](user-guide/connection-hub-and-ssh.md#save-an
 | `connect NAME --print` | Print the `ssh` command and start nothing. |
 | `connect open NAME` | The same for a server called `add`, `help`, `list`, `open` or `remove`. |
 | `connect add [NAME] ADDRESS` | Save `host`, `user@host` or `user@host:port`. |
-| `connect add [NAME] ssh ...` | Save the server of a whole `ssh` command. |
+| `connect add [NAME] ssh ...` | Save the server of a whole `ssh` command, with its jump hosts, key file and forwards. |
 | `connect list [--json \| --names] [--tag TAG]` | List them, the last used first. `--tag` keeps those with that tag. |
 | `connect remove NAME [--yes]` | Remove one by its full name. |
 
 `add` takes `--tag TAG` (repeat for more), `--open` to open the server at once, and
-`--replace` to change the address of a saved one. `connect` ends with the status
+`--replace` to change the address of a saved one. `-J HOST` and `-i PATH` can also
+follow the address on their own; a jump host can be a saved server's full name, and
+a relative key file path starts in the current folder. `connect` ends with the status
 of `ssh` when it started it, and with 1 when it could not decide or save.
 
 Options go before the server; everything after it is the command. For a list or a

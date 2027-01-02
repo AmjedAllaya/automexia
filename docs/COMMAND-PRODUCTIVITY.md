@@ -69,6 +69,10 @@ production, one that comes from a provider context, a workspace or a table on th
 screen, and any while a full-screen program would receive the text
 ([ADR 0136](adr/0136-direct-quick-action-insert.md)).
 
+The list starts with pinned and most used actions. What is kept for that is local and
+holds no command or value
+([ADR 0137](adr/0137-most-used-quick-actions-first.md)).
+
 Insert/copy actions cannot:
 
 - press Enter;

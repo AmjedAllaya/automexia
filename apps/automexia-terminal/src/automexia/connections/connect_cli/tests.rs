@@ -1,4 +1,5 @@
 use super::*;
+use crate::automexia::connections::direct_openssh::prepare_literal_direct_openssh_typed;
 use crate::cli::Cli;
 use clap::Parser;
 
@@ -185,17 +186,89 @@ fn every_way_to_write_a_server_saves_the_same_thing() {
 #[test]
 fn what_a_saved_server_cannot_hold_is_said() {
     let fixture = Fixture::new();
-    let said =
-        fixture.add(&["ssh", "-A", "-i", "private.pem", "ec2-user@web.example.com"]);
-    assert!(said.contains("Not kept: -A."), "{said}");
-    assert!(said.contains("Host web.example.com"), "{said}");
-    assert!(!said.contains("private.pem"), "{said}");
-    let said =
-        fixture.add(&["ssh", "-i", "k", "-L", "8080:db:5432", "ops@db.example.com"]);
+    let said = fixture.add(&["ssh", "-A", "-C", "ec2-user@web.example.com"]);
+    assert!(said.contains("Not kept: -A, -C."), "{said}");
+    let refused = fixture.run(&["add", "ssh", "-o", "ProxyCommand=nc %h %p", "app"]);
+    assert!(refused.error().contains("-J"), "{}", refused.error());
+    assert_eq!(fixture.servers().len(), 1);
+}
+
+#[test]
+fn a_key_file_is_kept_and_used() {
+    let fixture = Fixture::new();
+    let key = fixture.root.path().join("web key.pem");
+    let path = key.to_str().unwrap().replace('\\', "/");
+    let add = ["web", "ssh", "-i", &path, "ec2-user@web.example.com"];
+    let said = fixture.add(&add);
+    // Only the path is kept, so one that leads nowhere is worth a word.
+    assert!(said.contains("There is no file at"), "{said}");
+    fs::write(&key, "not read").unwrap();
+    let said = fixture.add(&add);
+    assert!(said.starts_with("Already saved: web "), "{said}");
+    assert!(said.contains(", key file "), "{said}");
+    assert!(!said.contains("There is no file"), "{said}");
+
+    let opened = fixture.run(&["web"]).arguments();
+    let at = opened.iter().position(|argument| argument == "-i").unwrap();
+    assert!(opened[at + 1].ends_with("/web key.pem"), "{opened:?}");
+    assert_eq!(opened[at - 1], "-oIdentitiesOnly=yes");
+    assert!(fixture
+        .run(&["web", "--print"])
+        .out
+        .trim_end()
+        .ends_with("/web key.pem\" web.example.com"));
+
+    // A new address without a key file leaves signing in as it was.
+    fixture.add(&["--replace", "web", "ec2-user@new.example.com"]);
+    assert!(fixture.run(&["web"]).arguments().contains(&"-i".to_owned()));
+    fixture.add(&[
+        "--replace",
+        "web",
+        "-i",
+        "~/.ssh/b",
+        "ec2-user@new.example.com",
+    ]);
+    let opened = fixture.run(&["web"]).arguments();
+    assert!(opened.contains(&"~/.ssh/b".to_owned()), "{opened:?}");
+
+    let refused = fixture.run(&["add", "app", "-i", "~/a`id`", "app.example.com"]);
+    assert!(refused.error().contains("key file"), "{}", refused.error());
+}
+
+#[test]
+fn a_server_is_reached_through_another_saved_one() {
+    let fixture = Fixture::new();
+    let said = fixture.add(&["bastion", "-i", "~/.ssh/b", "admin@203.0.113.5:2222"]);
+    assert!(!said.contains("ssh-add"), "{said}");
+    let said = fixture.add(&["app", "-J", "Bastion", "deploy@app.example.com"]);
+    assert!(
+        said.starts_with(
+            "Saved app (deploy@app.example.com, through admin@203.0.113.5:2222). "
+        ),
+        "{said}"
+    );
+    // ssh takes one key file, and it is the server's.
     assert!(said.contains("ssh-add"), "{said}");
-    let refused = fixture.run(&["add", "ssh", "-J", "bastion", "app"]);
+    assert_eq!(
+        fixture.run(&["app"]).destination(),
+        "-l deploy -J admin@203.0.113.5:2222 app.example.com"
+    );
+    // One behind that one goes through both, in order.
+    let said = fixture.add(&["db", "-J", "app", "db.example.com"]);
+    assert!(
+        said.contains("through admin@203.0.113.5:2222, deploy@app.example.com)"),
+        "{said}"
+    );
+    // A name that is not saved is an alias or an address.
+    let said = fixture.add(&["web", "-J", "edge,2001:db8::7", "web.example.com"]);
+    assert!(said.contains("through edge, [2001:db8::7])"), "{said}");
+    assert!(!said.contains("ssh-add"), "{said}");
+
+    // The start of a name is not enough to send a connection elsewhere.
+    let said = fixture.add(&["api", "-J", "bast", "api.example.com"]);
+    assert!(said.contains("through bast)"), "{said}");
+    let refused = fixture.run(&["add", "x", "-J", "$(id)", "x.example.com"]);
     assert!(refused.error().contains("jump host"), "{}", refused.error());
-    assert_eq!(fixture.servers().len(), 2);
 }
 
 #[test]

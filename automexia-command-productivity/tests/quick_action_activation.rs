@@ -1,9 +1,9 @@
 use automexia_command_productivity::actions::{
     check_value_for_shell, expand_for_shell, merge_action_search_hits, ActionIndex,
     ActionLayer, ActionProvenance, ActionScope, ActionSearchHit, ActionTemplate,
-    ArgumentToken, ExecutionMode, ExpansionError, LayerIdentity, Placeholder,
-    PlaceholderBindings, PlaceholderSensitivity, QuickAction, RiskClass, SearchContext,
-    ShellKind, WorkingDirectoryPolicy,
+    ActionUsage, ArgumentToken, ExecutionMode, ExpansionError, LayerIdentity,
+    Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction, RiskClass,
+    SearchContext, ShellKind, UsageChange, WorkingDirectoryPolicy, MAX_SEARCH_RESULTS,
 };
 use std::sync::Arc;
 
@@ -376,6 +376,7 @@ fn cached_provider_hits_take_precedence_without_duplicate_rows() {
             source_revision: 9,
             score: 200,
             shadowed_count: 1,
+            standing: Default::default(),
         }],
         vec![ActionSearchHit {
             action: Arc::new(persisted_action),
@@ -384,6 +385,7 @@ fn cached_provider_hits_take_precedence_without_duplicate_rows() {
             source_revision: 4,
             score: 900,
             shadowed_count: 2,
+            standing: Default::default(),
         }],
     );
 
@@ -392,6 +394,101 @@ fn cached_provider_hits_take_precedence_without_duplicate_rows() {
     assert_eq!(merged[0].source, "Provider capsule");
     assert_eq!(merged[0].source_revision, 9);
     assert_eq!(merged[0].shadowed_count, 4);
+}
+
+fn user_index(ids: &[&str]) -> ActionIndex {
+    ActionIndex::build(vec![ActionLayer {
+        identity: LayerIdentity::GlobalUser,
+        revision: 1,
+        actions: ids
+            .iter()
+            .map(|id| action(id, ActionScope::GlobalUser, ShellKind::Bash))
+            .collect(),
+    }])
+    .unwrap()
+}
+
+fn ranked(
+    index: &ActionIndex,
+    query: &str,
+    usage: &ActionUsage,
+    now: u64,
+) -> Vec<String> {
+    index
+        .search_ranked(query, &context(ShellKind::Bash), None::<&[&str]>, |id| {
+            usage.standing(id, now)
+        })
+        .unwrap()
+        .iter()
+        .map(|hit| hit.action.id.clone())
+        .collect()
+}
+
+#[test]
+fn pinned_actions_come_first_then_the_most_used_then_the_rest_by_name() {
+    let index = user_index(&["alpha", "bravo", "charlie", "delta", "echo"]);
+    let mut usage = ActionUsage::default();
+    for (id, times) in [("echo", 3), ("charlie", 1)] {
+        for _ in 0..times {
+            usage.apply(&UsageChange::Used {
+                id: id.into(),
+                at_ms: 1_000,
+            });
+        }
+    }
+    usage.apply(&UsageChange::Pinned {
+        id: "delta".into(),
+        pinned: true,
+    });
+    assert_eq!(
+        ranked(&index, "", &usage, 1_000),
+        ["delta", "echo", "charlie", "alpha", "bravo"]
+    );
+    // Nothing known yet: by name, as it always was.
+    assert_eq!(
+        ranked(&index, "", &ActionUsage::default(), 1_000),
+        ["alpha", "bravo", "charlie", "delta", "echo"]
+    );
+}
+
+#[test]
+fn a_search_puts_the_used_one_first_among_similar_matches_only() {
+    // Two have the word "logs"; only the length of their names differs.
+    let index = user_index(&["logs-of-one-pod", "logs-pod", "blogs-mix"]);
+    let mut usage = ActionUsage::default();
+    assert_eq!(ranked(&index, "logs", &usage, 0)[0], "logs-pod");
+    for _ in 0..3 {
+        for id in ["logs-of-one-pod", "blogs-mix"] {
+            usage.apply(&UsageChange::Used {
+                id: id.into(),
+                at_ms: 0,
+            });
+        }
+    }
+    // The middle of a word does not win from its start by being used.
+    assert_eq!(
+        ranked(&index, "logs", &usage, 0),
+        ["logs-of-one-pod", "logs-pod", "blogs-mix"]
+    );
+}
+
+#[test]
+fn a_pinned_action_is_listed_however_many_others_there_are() {
+    let ids: Vec<String> = (0..MAX_SEARCH_RESULTS + 40)
+        .map(|index| format!("crowd-{index:04}"))
+        .collect();
+    let mut all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    all.push("zulu");
+    let index = user_index(&all);
+    let mut usage = ActionUsage::default();
+    assert!(!ranked(&index, "", &usage, 0).contains(&"zulu".to_owned()));
+    usage.apply(&UsageChange::Pinned {
+        id: "zulu".into(),
+        pinned: true,
+    });
+    let found = ranked(&index, "", &usage, 0);
+    assert_eq!(found[0], "zulu");
+    assert_eq!(found.len(), MAX_SEARCH_RESULTS);
 }
 
 fn score_fixture(label: &str) -> (ActionIndex, QuickAction) {

@@ -267,6 +267,16 @@ impl PasteRequest {
         })
     }
 
+    /// The same text for one more pane, when what is typed goes to several. What
+    /// belongs to one exact pane is not repeated: a reviewed destination is left
+    /// behind, and a command approved for one prompt has no copy at all.
+    pub fn for_another_pane(&self) -> Option<Self> {
+        self.reviewed_submission.is_none().then(|| Self {
+            reviewed_command: self.reviewed_command,
+            ..Self::from_text(self.text.clone(), self.bracketed)
+        })
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
