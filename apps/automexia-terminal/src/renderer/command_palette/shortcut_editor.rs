@@ -635,13 +635,18 @@ mod tests {
     #[test]
     fn recording_rejects_text_conflicts_and_modifier_only_without_saving() {
         let mut p = palette();
+        // The palette's own keys are a conflict, and they differ by system.
+        let app = if crate::bindings::registry::platform_family()
+            == automexia_keybindings::PlatformFamily::Macos
+        {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
         for (key, mods) in [
             (Key::Character("r".into()), ModifiersState::CONTROL),
             (Key::Character("a".into()), ModifiersState::empty()),
-            (
-                Key::Character("p".into()),
-                ModifiersState::CONTROL | ModifiersState::SHIFT,
-            ),
+            (Key::Character("p".into()), app | ModifiersState::SHIFT),
             (Key::Dead(Some('^')), ModifiersState::empty()),
         ] {
             assert!(p.handle_navigation_key(&key, mods, false));

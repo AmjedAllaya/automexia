@@ -1096,6 +1096,14 @@ It independently checks live file counts, empty roots after disable, and root
 removal across repeated shutdown. A timeout is a failure even if later isolated
 runs pass; retain its log and investigate the identified native filesystem phase.
 
+## Tests that run on every system
+
+A test that names a key takes this system's own key, because the application
+keys use Command on macOS and Ctrl elsewhere. A test that binds a local socket
+creates it under `/tmp`, since the macOS temporary folder is too long for a
+socket path. A fake shell client reads `TERM` from its environment rather than
+its shell variables, which a shell may fill in by itself.
+
 ## Fast documentation and policy gate
 
 For documentation-only changes, run the repository's documentation hygiene,
