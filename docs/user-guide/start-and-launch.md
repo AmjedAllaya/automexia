@@ -219,7 +219,7 @@ terminal. Automexia asks whether it should be that terminal. Choose:
 - **No thanks** to not be asked again.
 
 Typing or clicking outside the question closes it, and it may come back on
-another day.
+another day. A question you answer or close leaves the screen at once.
 
 You can change your mind at any time. In **Settings**, choose **Set as default
 terminal** or **Restore previous default terminal**. The command palette has
@@ -247,6 +247,8 @@ the Windows console window.
   program load its files where they are, so Automexia keeps a checked copy of one
   small library in the `state\handoff` folder of its data folder.
 - Programs that run as administrator still open in the Windows console window.
+- If you move or replace the folder Automexia runs from, starting Automexia again
+  points the choice at the new place.
 - The window closes when its program ends, even if the program fails, as the
   Windows console window does.
 - Windows Settings shows "Let Windows decide" while Automexia is chosen. Choosing

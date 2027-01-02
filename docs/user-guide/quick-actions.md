@@ -1,8 +1,8 @@
 # Quick Actions and reviewed workflows
 
-A **Quick Action** is a saved command you review before it reaches your
-terminal. Nothing runs on its own: you choose an action, read the exact
-command, and then insert it on your prompt (you press Enter) or copy it. A
+A **Quick Action** is a saved command that one key puts on your prompt. Nothing
+runs on its own: you choose an action, the command appears on your prompt, and you
+press Enter when it is what you want. A
 **workflow** is an ordered list of up to 32 such commands that Automexia sends
 one at a time after you approve it.
 
@@ -14,9 +14,16 @@ palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
 
 The list has your actions at the top, each with the command it types, and the
 other choices below them: make a new one, add ready-made ones, edit or delete,
-import and export, and help. Click a row, or choose it with the arrows or Tab and
-press Enter. Escape, or the **ESC** badge, goes back. Typing searches your actions
-and every choice.
+import and export, and help. Typing searches your actions and every choice. The
+arrows or Tab move the highlight, and then:
+
+| Key | What it does with the highlighted action |
+| --- | --- |
+| Enter, or a click | Puts its command on your prompt. Values are asked for first. |
+| Right arrow, or a click on `›` | Opens its page: the command, insert, copy, edit, turn off, duplicate, delete. |
+| `Ctrl+E` (`Cmd+E`) | Edits it. Saving brings you back to the same place in the list. |
+| `Ctrl+C` (`Cmd+C`) | Copies its command. |
+| Escape, or the **ESC** badge | Goes back. |
 
 Anything drawn as a button can be clicked, and the pointer turns into a hand over
 it. Headings, explanations and command text are plain text: they are never
@@ -32,9 +39,8 @@ this page.
 2. Press `Ctrl+Shift+E` (`Cmd+Shift+E` on macOS). Automexia shows the command and
    suggests a name. Press Enter to save it, or type another name first. You are
    back at your prompt, and the footer says it was saved.
-3. Open Quick Actions and choose your action. Read the exact command, then choose
-   **Insert into terminal**. The command appears on your prompt. Edit it if you
-   like, then press Enter yourself.
+3. Open Quick Actions and press Enter on your action. The command appears on your
+   prompt. Edit it if you like, then press Enter yourself.
 
 Saving never runs anything. To save a command you have not run yet, press
 `Ctrl/Cmd+N` in the action list, type it and press Enter.
@@ -115,12 +121,25 @@ API key can import the Antigravity set and change the program from `agy` to
 
 Risk is a label you set so Automexia knows how carefully to ask.
 
-| Level | Meaning | Extra confirmation |
+| Level | Meaning | What choosing it does |
 | --- | --- | --- |
-| Read-only | Only shows information | No |
-| Changes things | Changes something; review before Enter | No |
-| Can delete data | Can delete or overwrite data | Yes, a second confirmation |
-| Needs admin | Needs elevated rights | Yes, a second confirmation |
+| Read-only | Only shows information | Puts it on your prompt |
+| Changes things | Changes something | Puts it on your prompt |
+| Can delete data | Can delete or overwrite data | Shows the exact command and asks twice |
+| Needs admin | Needs elevated rights | Shows the exact command and asks twice |
+
+## When the command is shown first
+
+Your own ordinary actions go straight to your prompt, where you read them before
+you press Enter. The exact command is shown on a page first, with **Insert into
+terminal** and **Copy command**, when there is something to check:
+
+- the action can delete data or needs admin rights, or opens a host marked as
+  production. These also ask a second time;
+- it was made from a cloud or cluster context, or comes from the folder you are in;
+- its values were read from a [table row](#fill-an-action-from-a-table-row);
+- a full-screen program such as an editor is open, because the text would be typed
+  into that program. Copying is not held back by this.
 
 New actions start as **Changes things**. The editor describes each level when you
 change it. The actions file and `automexia packs` call these levels `read-only`,
@@ -214,8 +233,8 @@ anything:
   A value the shell cannot carry safely is explained rather than altered;
 - for a workflow, its steps in order.
 
-Long commands continue over several rows; the review you get when you use the
-action always shows the complete command, however long, and a reason an action
+Long commands continue over several rows; a page that shows an exact command
+always shows all of it, however long, and a reason an action
 cannot be used is shown in full too. The preview does not look for the
 program, so it works the same on a machine that does not have it.
 
@@ -237,12 +256,13 @@ when something changed.
 When a save is refused, the row to change is highlighted and the sentence says
 what to fix.
 
-Choose the saved action to review it. **Insert into terminal** puts its text in
-the current terminal's input buffer; edit it or press Enter yourself. **Copy
-command** copies the reviewed command. **Edit or delete this action** opens the
-action's own page. Actions that can delete data or need admin rights require
+Choose the saved action to use it. Its text goes to
+the current terminal's input buffer; edit it or press Enter yourself. An action's
+own page (Right arrow) has the same **Insert into terminal**, and **Copy
+command**. Actions that can delete data or need admin rights
+[are shown first](#when-the-command-is-shown-first) and require
 another confirmation. Existing typed actions retain their exact arguments and shell
-quoting; their public parameters are requested before review. Secret parameters
+quoting; their public parameters are requested first. Secret parameters
 remain unavailable in this interface.
 
 Changes are saved to the existing `actions/actions.toml` store under the
@@ -251,6 +271,10 @@ database. If another window changes that store, the save fails without
 overwriting it and says so in a few short lines. Your draft remains open: choose
 **Duplicate** to preserve it as a separate action, or discard it and reopen the
 saved version.
+
+Automexia notices a change that another window or program makes to the file,
+usually within a second. It looks for one twice a second rather than
+continuously, so that an idle terminal can leave the processor asleep.
 
 After you save an action that will not show in the list of the terminal you are in
 (it is turned off, or it is for another shell), a page says so and why, with a way
@@ -381,12 +405,12 @@ host**.
 3. **Name it and Save.** A new shortcut is named after its host, such as
    *Connect to web-01*; change it if you like.
 
-Using the shortcut works like any other action: search for it, review the exact
-command, then **Insert into terminal** or **Copy command**. Nothing connects until
+Using the shortcut works like any other action: search for it and press Enter. The
+`ssh` command appears on your prompt, and nothing connects until
 you press Enter in the terminal yourself. A shortcut that asks for its host lists
-your saved hosts first. The review names the host (*SSH · web-01*) and, for a host
-the Connection Hub marks as production, asks for a second confirmation, exactly as
-for a destructive action.
+your saved hosts first. For a host the Connection Hub marks as production, the exact
+command is shown with the host's name (*SSH · web-01*) and asks for a second
+confirmation, exactly as for a destructive action.
 
 **Hosts live in one place.** A shortcut keeps only which host it opens, never the
 host's name, address, user, port, jump hosts or key. The command is prepared by the
@@ -495,7 +519,8 @@ To use one, enter [table mode](table-output.md#table-mode) (**Ctrl+Shift+X**,
 choose **Quick Actions for this row**. The list shows only the actions that apply
 to that table. Choosing
 one fills in the row's cells, asks for anything the row did not supply, and
-opens the usual review: **Insert into terminal** or **Copy command**. A table needs a
+shows the exact command, because its values come from the screen: choose **Insert
+into terminal** or **Copy command**. A table needs a
 header for this, and an action list opened this way belongs to the pane the
 table came from.
 
@@ -530,7 +555,7 @@ computers or keeps a backup. Both work on files on the computer Automexia runs o
   and you preview again. A changed, oversized, non-text, linked or otherwise
   malformed file is refused with a one-line reason.
 
-Imported actions are saved, never run: review each one before you use it, as with
+Imported actions are saved, never run: read each one before you use it, as with
 any other. Files and paths stay on this computer; nothing is uploaded.
 
 The existing `automexia actions import` and `automexia actions export` commands

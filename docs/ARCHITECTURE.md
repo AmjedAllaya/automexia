@@ -235,6 +235,9 @@ slots. It retains backend allocations and scale, and does not discover fonts
 or initialize an unused backend. The CPU presentation cache is invalidated by
 that same reload boundary, so unchanged draw-instance bytes cannot suppress
 the repaint after a font change.
+Sugarloaf sets up the Text backend when it creates the surface: labels are
+rasterized into its atlas as they are drawn, before the first submit, so a
+backend set up at submit time would lose every label of the first frame.
 
 The Fonts customization page uses the existing application preference overlay
 and Sugarloaf font library. One bounded preparation worker admits one request;

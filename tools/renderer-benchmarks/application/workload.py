@@ -93,9 +93,21 @@ def interactive(seconds):
         restore()
 
 
+def stream(seconds):
+    """Steady small output, so a hidden window keeps having something to draw."""
+    deadline = time.monotonic() + seconds
+    index = 0
+    while time.monotonic() < deadline:
+        sys.stdout.buffer.write(f"benchmark stream {index:06d}\r\n".encode())
+        sys.stdout.buffer.flush()
+        index += 1
+        time.sleep(0.02)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("idle", "interactive", "output", "kitty", "iterm2", "sixel"))
+    parser.add_argument("mode", choices=("idle", "interactive", "stream", "output",
+                                         "kitty", "iterm2", "sixel"))
     parser.add_argument("--seconds", type=int, default=30)
     args = parser.parse_args(argv)
     if not 5 <= args.seconds <= 120:
@@ -136,6 +148,8 @@ def main(argv=None):
         time.sleep(3)
     elif args.mode == "idle":
         time.sleep(args.seconds)
+    elif args.mode == "stream":
+        stream(args.seconds)
     else:
         interactive(args.seconds)
     with_context.update(wall_start_ns=start_wall, wall_end_ns=time.time_ns(),

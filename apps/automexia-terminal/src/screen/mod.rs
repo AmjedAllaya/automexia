@@ -482,6 +482,7 @@ struct NativeWindowSnapshot {
     window_height: f32,
     scale_factor: f32,
     renderer_backend: &'static str,
+    first_frame_ui_glyphs: usize,
     renderer_grid_count: usize,
     owned_route_count: usize,
     retired_renderer_grid_count: usize,
@@ -732,6 +733,7 @@ fn write_native_resize_snapshot(
     snapshot["semantic_rows"] = serde_json::json!(semantic_rows);
     snapshot["appearance"] = window.appearance;
     snapshot["renderer_backend"] = serde_json::json!(window.renderer_backend);
+    snapshot["first_frame_ui_glyphs"] = serde_json::json!(window.first_frame_ui_glyphs);
     snapshot["renderer_grid_count"] = serde_json::json!(window.renderer_grid_count);
     snapshot["owned_route_count"] = serde_json::json!(window.owned_route_count);
     snapshot["retired_renderer_grid_count"] =
@@ -1023,6 +1025,9 @@ pub struct Screen<'screen> {
     pending_native_snapshot: Option<PendingNativeResizeSnapshot>,
     #[cfg(feature = "native-gui-test-hooks")]
     native_test_present_after_control: bool,
+    /// UI label glyphs queued by this window's first frame.
+    #[cfg(feature = "native-gui-test-hooks")]
+    native_first_frame_ui_glyphs: Option<usize>,
 }
 
 pub struct ChromePress {
@@ -1335,6 +1340,8 @@ impl Screen<'_> {
             pending_native_snapshot: None,
             #[cfg(feature = "native-gui-test-hooks")]
             native_test_present_after_control: false,
+            #[cfg(feature = "native-gui-test-hooks")]
+            native_first_frame_ui_glyphs: None,
         })
     }
 
@@ -4328,6 +4335,12 @@ impl Screen<'_> {
             .is_none()
     }
 
+    /// Chooses the highlighted row: what Enter and a click do.
+    pub fn choose_palette_row(&mut self, clipboard: &mut Clipboard) {
+        self.activate_palette_selection(clipboard);
+        self.finish_action_copy(clipboard);
+    }
+
     /// One activation owner for pointer and keyboard. Navigation and empty
     /// results cannot fall through into command execution or PTY input.
     pub fn activate_palette_selection(&mut self, clipboard: &mut Clipboard) {
@@ -4360,7 +4373,7 @@ impl Screen<'_> {
         } else if let Some(id) =
             self.renderer.command_palette.get_selected_action_item_id()
         {
-            self.begin_action_review(&id);
+            self.use_action(&id, automexia_ui_model::quick_use::ActionUse::Insert);
         } else if let Some(id) = self.renderer.command_palette.get_review_manage() {
             self.manage_reviewed_action(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
@@ -4467,8 +4480,14 @@ impl Screen<'_> {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
                 // A click in something to read must not take it away.
-                if !self.renderer.command_palette.is_whats_new() {
-                    self.activate_palette_selection(clipboard);
+                let on_mark = self
+                    .renderer
+                    .command_palette
+                    .details_mark_hit(mouse_x, dimensions);
+                if on_mark && self.show_highlighted_action() {
+                    // The `›` of an action opens its page; the row uses it.
+                } else if !self.renderer.command_palette.is_whats_new() {
+                    self.choose_palette_row(clipboard);
                 }
                 self.mark_dirty();
                 true
@@ -7269,6 +7288,9 @@ impl Screen<'_> {
             let palette_scroll_state =
                 self.renderer.command_palette.native_test_scroll_state();
             let owned_routes = self.context_manager.route_ids();
+            let first_frame_ui_glyphs = *self
+                .native_first_frame_ui_glyphs
+                .get_or_insert_with(|| self.sugarloaf.text_mut().instance_count());
             self.pending_native_snapshot = (!control_changed)
                 .then(|| {
                     write_native_resize_snapshot(
@@ -7286,6 +7308,7 @@ impl Screen<'_> {
                     window_height: window_size.height,
                     scale_factor: self.sugarloaf.scale_factor(),
                     renderer_backend: self.sugarloaf.native_renderer_backend(),
+                    first_frame_ui_glyphs,
                     renderer_grid_count: self.grids.len(),
                     owned_route_count: owned_routes.len(),
                     retired_renderer_grid_count: self
@@ -7485,8 +7508,12 @@ impl Screen<'_> {
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);
         let has_animation = self.renderer.needs_redraw();
-        let should_present =
-            any_panel_dirty || has_animation || preview_changed || preview_visible;
+        let card_changed = self.renderer.confirm_quit.appeared_or_left();
+        let should_present = any_panel_dirty
+            || has_animation
+            || preview_changed
+            || preview_visible
+            || card_changed;
         #[cfg(feature = "native-gui-test-hooks")]
         let should_present = should_present || force_present_for_control;
 

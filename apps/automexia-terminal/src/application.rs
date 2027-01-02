@@ -64,25 +64,26 @@ const NOTIFICATION_IDENTITY: rio_notifier::AppIdentity = rio_notifier::AppIdenti
 enum RouteRedrawDecision {
     Ready,
     Unfocused,
-    Occluded,
+    Hidden,
 }
 
 fn prepare_route_redraw(
     pending: Option<&mut crate::context::renderable::PendingUpdate>,
     suppress_unfocused: bool,
-    suppress_occluded: bool,
+    suppress_hidden: bool,
 ) -> RouteRedrawDecision {
     // PTY notifications stay coalesced until the renderer consumes their
     // damage. Keep each pane dirty even when this wake must not draw, so the
-    // existing focus/unocclusion redraw can consume it without another event.
+    // existing focus, unocclusion or restore redraw can consume it without
+    // another event.
     if let Some(pending) = pending {
         pending.set_dirty();
     }
     if suppress_unfocused {
         return RouteRedrawDecision::Unfocused;
     }
-    if suppress_occluded {
-        return RouteRedrawDecision::Occluded;
+    if suppress_hidden {
+        return RouteRedrawDecision::Hidden;
     }
     RouteRedrawDecision::Ready
 }
@@ -437,6 +438,9 @@ impl Application<'_> {
         // over, runs beside the ordinary ones. It leaves their session,
         // updates, global hotkey and warm WSL to them.
         let apart = runs_apart();
+        if !apart {
+            crate::automexia::default_terminal::repair();
+        }
 
         let mut application = Application {
             recovery: recovery::Recovery::new(&config, event_proxy.clone(), apart),
@@ -1203,10 +1207,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         let suppress_unfocused =
                             self.config.renderer.disable_unfocused_render
                                 && !route.window.is_focused;
-                        let suppress_occluded =
-                            self.config.renderer.disable_occluded_render
-                                && route.window.is_occluded
-                                && !route.window.needs_render_after_occlusion;
+                        let suppress_hidden = route
+                            .window
+                            .defers_output(self.config.renderer.disable_occluded_render);
                         let pending =
                             route.window.screen.ctx_mut().get_by_route_id(route_id).map(
                                 |context| &mut context.renderable_content.pending_update,
@@ -1214,7 +1217,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         match prepare_route_redraw(
                             pending,
                             suppress_unfocused,
-                            suppress_occluded,
+                            suppress_hidden,
                         ) {
                             RouteRedrawDecision::Unfocused => {
                                 if route.window.screen.renderer.scrollbar.needs_redraw() {
@@ -1222,7 +1225,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 }
                                 return;
                             }
-                            RouteRedrawDecision::Occluded => return,
+                            RouteRedrawDecision::Hidden => return,
                             RouteRedrawDecision::Ready => {}
                         }
 
@@ -1259,10 +1262,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         let suppress_unfocused =
                             self.config.renderer.disable_unfocused_render
                                 && !route.window.is_focused;
-                        let suppress_occluded =
-                            self.config.renderer.disable_occluded_render
-                                && route.window.is_occluded
-                                && !route.window.needs_render_after_occlusion;
+                        let suppress_hidden = route
+                            .window
+                            .defers_output(self.config.renderer.disable_occluded_render);
 
                         if let Some(context) =
                             route.window.screen.ctx_mut().get_by_route_id(route_id)
@@ -1270,7 +1272,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             if prepare_route_redraw(
                                 Some(&mut context.renderable_content.pending_update),
                                 suppress_unfocused,
-                                suppress_occluded,
+                                suppress_hidden,
                             ) == RouteRedrawDecision::Ready
                             {
                                 route.request_redraw();
@@ -4030,6 +4032,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             }
 
             WindowEvent::RedrawRequested => {
+                if route.window.is_out_of_sight() {
+                    route.publish_accessibility();
+                    event_loop.set_control_flow(ControlFlow::Wait);
+                    return;
+                }
                 if route.window.screen.settings_view.is_open() {
                     let view = &mut route.window.screen.settings_view;
                     view.set_color_favorites(&self.user_preferences.color_favorites);
@@ -4096,24 +4103,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     }
                 }
 
-                if let Some(adapter) = &mut route.window.accessibility {
-                    let caption = adapter.publish(
-                        &route.window.winit_window,
-                        route.window.is_focused,
-                        || {
-                            route.window.screen.accessibility_frame(matches!(
-                                route.path,
-                                RoutePath::Welcome
-                            ))
-                        },
-                    );
-                    if let Some(action) = caption {
-                        route
-                            .window
-                            .screen
-                            .activate_window_control(action, &route.window.winit_window);
-                    }
-                }
+                route.publish_accessibility();
 
                 #[cfg(target_os = "windows")]
                 if !route.window.initial_frame_rendered {
@@ -4436,7 +4426,7 @@ mod window_damage_tests {
     fn suppressed_route_damage_remains_pending_without_requesting_redraw() {
         for (unfocused, occluded, expected) in [
             (true, false, RouteRedrawDecision::Unfocused),
-            (false, true, RouteRedrawDecision::Occluded),
+            (false, true, RouteRedrawDecision::Hidden),
             (true, true, RouteRedrawDecision::Unfocused),
         ] {
             let mut pending = PendingUpdate::default();
@@ -4478,7 +4468,7 @@ mod window_damage_tests {
         );
         assert_eq!(
             prepare_route_redraw(Some(&mut panes[1]), false, true),
-            RouteRedrawDecision::Occluded,
+            RouteRedrawDecision::Hidden,
         );
         // A repeated wake does not clear pending work or dirty unrelated panes.
         prepare_route_redraw(Some(&mut panes[1]), true, true);
@@ -4503,7 +4493,7 @@ mod window_damage_tests {
         );
         assert_eq!(
             prepare_route_redraw(None, false, true),
-            RouteRedrawDecision::Occluded
+            RouteRedrawDecision::Hidden
         );
     }
 }

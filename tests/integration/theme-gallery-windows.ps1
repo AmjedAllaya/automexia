@@ -19,7 +19,9 @@ function Test-AutomexiaThemeGallery {
         $x = [int][Math]::Round(($Bounds[0] + $Bounds[2] * 0.5) * $scale)
         $y = [int][Math]::Round(($Bounds[1] + $Bounds[3] * 0.5) * $scale)
         [void][AutomexiaResizeDriver]::MovePhysicalPointerToClient($window, $x + 6, $y)
-        Start-Sleep -Milliseconds 80
+        # Wait until the first move is seen. A busy window gets the two moves as
+        # one, and a move that ends where the pointer last was reports nothing.
+        $null = Wait-ThemeState { param($s) $s.settings.ready -and $null -ne $s.settings.pointer -and [Math]::Abs($s.settings.pointer[0] - ($x + 6)/$scale) -lt 1 }
         [void][AutomexiaResizeDriver]::MovePhysicalPointerToClient($window, $x, $y)
         $null = Wait-ThemeState { param($s) $s.settings.ready -and $null -ne $s.settings.pointer -and [Math]::Abs($s.settings.pointer[0] - $x/$scale) -lt 1 -and [Math]::Abs($s.settings.pointer[1] - $y/$scale) -lt 1 }
         if (-not [AutomexiaResizeDriver]::SendPhysicalLeftClick($window, $x, $y)) { throw 'Theme pointer click failed' }

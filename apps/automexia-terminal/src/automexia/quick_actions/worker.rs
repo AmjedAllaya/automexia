@@ -28,7 +28,10 @@ use super::{
     WorkspaceTrustStore, WORKSPACE_ACTION_DIRECTORY_NAME, WORKSPACE_ACTION_FILE_NAME,
 };
 
-const SEARCH_POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// How often an idle worker looks for file watcher events. A search or an edit
+/// wakes it at once, so this only delays seeing a file that another program
+/// changed. A short interval kept waking an idle terminal's processor.
+const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const SEARCH_COALESCE_INTERVAL: Duration = Duration::from_millis(12);
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(75);
 const WATCH_RECONCILE: Duration = Duration::from_secs(5);
@@ -915,7 +918,7 @@ fn run_worker(run: WorkerRun) {
             let (slot, condition) = &*pending;
             let state = lock(slot);
             let (mut state, _) = condition
-                .wait_timeout_while(state, SEARCH_POLL_INTERVAL, |state| {
+                .wait_timeout_while(state, IDLE_POLL_INTERVAL, |state| {
                     !state.shutdown
                         && state.latest_by_route.is_empty()
                         && state.mutations.is_empty()
@@ -1353,6 +1356,46 @@ mod tests {
         );
         let result = runtime.take_result(8, 1).unwrap();
         assert_eq!(result.query, "action 499");
+    }
+
+    #[test]
+    fn an_idle_worker_still_sees_a_file_that_another_program_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actions");
+        let runtime = QuickActionRuntime::open(&path).unwrap();
+        // Another owner of the same store, as an editor or a second window is.
+        QuickActionService::open(QuickActionStore::open_or_create(&path).unwrap())
+            .unwrap()
+            .replace(
+                0,
+                automexia_command_productivity::actions::QuickActionDocument {
+                    schema_version: 1,
+                    revision: 1,
+                    actions: vec![action(0)],
+                },
+            )
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let (sender, receiver) = mpsc::channel();
+            runtime.submit(
+                8,
+                "action".into(),
+                context(),
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+            );
+            receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+            if runtime
+                .take_result(8, 0)
+                .is_some_and(|result| !result.hits.is_empty())
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the change was never seen");
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 
     #[test]

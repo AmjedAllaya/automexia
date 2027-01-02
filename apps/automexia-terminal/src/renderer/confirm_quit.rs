@@ -129,6 +129,8 @@ pub struct ConfirmQuit {
     closing: Option<(ClosingScope, String, &'static str)>,
     /// The file the run question names.
     file: Option<RunFile>,
+    /// Whether a card and a banner were shown at the last frame.
+    painted: (bool, bool),
 }
 
 impl ConfirmQuit {
@@ -440,6 +442,12 @@ impl ConfirmQuit {
         self.notice
             .as_ref()
             .is_some_and(|(_, until)| std::time::Instant::now() < *until)
+    }
+    /// Whether a card or a banner appeared or went away since the last call. No
+    /// terminal text changes with it, so the frame is shown for this alone.
+    pub(crate) fn appeared_or_left(&mut self) -> bool {
+        let now = (self.active, self.has_notice());
+        std::mem::replace(&mut self.painted, now) != now
     }
     /// Whether a question took this key, so that nothing else may.
     pub(crate) fn question_key(
@@ -1604,6 +1612,23 @@ mod tests {
             }
             assert_eq!(dialog.take_run_answer(), expected, "{keys:?}");
         }
+    }
+
+    #[test]
+    fn a_card_or_banner_that_appears_or_goes_is_painted() {
+        let mut dialog = ConfirmQuit::default();
+        assert!(!dialog.appeared_or_left());
+        dialog.show_default_terminal_question();
+        assert!(dialog.appeared_or_left());
+        assert!(!dialog.appeared_or_left());
+        // A click beside the card closes it without changing any terminal text.
+        assert!(dialog.set_aside());
+        assert!(dialog.appeared_or_left());
+        dialog.notice("Saved.");
+        assert!(dialog.appeared_or_left());
+        dialog.clear_notice();
+        assert!(dialog.appeared_or_left());
+        assert!(!dialog.appeared_or_left());
     }
 
     #[test]

@@ -60,6 +60,9 @@ are cleaned under the store's exclusive lock.
 
 Snapshots live separately from preferences in `state/session-v1`. Version-1 layouts
 migrate to an encrypted version-2 envelope; unsupported newer versions are preserved.
+A saved file that opens but cannot be understood, such as a damaged one, is renamed
+to `<name>.unreadable` and recovery carries on with a new session; one copy of each
+is kept. Newer versions and files that cannot be decrypted stay where they are.
 Only one Automexia process owns this store. Saves coalesce and occur at most every
 10 seconds, plus a final close checkpoint. A sudden crash may lose the latest interval.
 A terminal whose output, size and screen have not changed since the last save costs

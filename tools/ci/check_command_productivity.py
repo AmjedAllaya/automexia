@@ -276,6 +276,7 @@ CP2_ACTIVATION_WIRING_FILES = {
     "automexia-ui-model/src/quick_action_manager.rs",
     "automexia-ui-model/src/quick_actions.rs",
     "automexia-ui-model/src/quick_save.rs",
+    "automexia-ui-model/src/quick_use.rs",
     "automexia-ui-model/src/tables/explore.rs",
 }
 CP2_PERSISTENCE_FORBIDDEN_MARKERS = {

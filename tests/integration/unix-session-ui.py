@@ -636,6 +636,8 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 ready_ms = round((time.monotonic() - started) * 1000, 3)
                 expected = "wgpu" if backend == "webgpu" else backend
                 check(initial.get("renderer_backend") == expected, "unexpected renderer fallback")
+                # A window that prints once and waits never draws a second frame.
+                check(initial.get("first_frame_ui_glyphs", 0) > 0, "first frame lost its UI labels")
                 if hide_gpu:
                     check(b"GPU rendering is unavailable" in (home / "stderr.log").read_bytes(),
                           "CPU renderer was not reached through the GPU fallback")
