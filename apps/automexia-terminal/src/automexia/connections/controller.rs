@@ -30,7 +30,9 @@ use automexia_ui_model::connection_hub::{
     WorkspaceRestoreView, MAX_CATALOG_QUERY_BYTES, MAX_VISIBLE_ROWS,
 };
 
+mod marks;
 mod picker;
+pub use marks::{MarkedServer, Marks, MAX_SIDE_BY_SIDE};
 
 use super::scan_notes::ScanNotes;
 use super::wheel::WheelAccumulator;
@@ -136,6 +138,8 @@ pub struct HubControllerPresentation {
     /// Enter opens the details of the highlighted connection first, because it
     /// is marked as production.
     pub enter_shows_details: bool,
+    /// The servers marked in the picker, which Enter opens side by side.
+    pub marks: Marks,
 }
 
 pub struct ConnectionHubController {
@@ -159,6 +163,7 @@ pub struct ConnectionHubController {
     /// One per row: the projected connections and, in the picker, the typed one.
     projected_summaries: Vec<ConnectionSummary>,
     typed: picker::Typed,
+    marks: Marks,
     interaction: InteractionState,
     selected_id: Option<String>,
     direct_openssh_preparation: Option<DirectOpenSshPreparation>,
@@ -310,6 +315,7 @@ impl ConnectionHubController {
             projection,
             projected_summaries,
             typed: picker::Typed::default(),
+            marks: Marks::default(),
             interaction: InteractionState::new(
                 result_count,
                 MAX_VISIBLE_ROWS,
@@ -396,6 +402,7 @@ impl ConnectionHubController {
         self.workspace_restore = None;
         self.provider_review = None;
         self.ime_preedit = None;
+        let _ = self.clear_marks();
         self.wheel.reset();
         self.scan_notes_open = false;
         self.active = false;
@@ -1587,6 +1594,9 @@ impl ConnectionHubController {
             }
         }
         let mut refresh_projection = catalog_changed;
+        if catalog_changed {
+            self.keep_known_marks();
+        }
         if !self.library_preferences_applied
             && !matches!(self.runtime_snapshot.state, HubRuntimeState::Initializing)
         {
@@ -1660,6 +1670,7 @@ impl ConnectionHubController {
         });
         if self.is_ssh_picker() {
             self.describe_picker(&mut view.accessibility_tree);
+            self.describe_marks(&mut view.accessibility_tree);
         }
         if self.scan_notes_open {
             view.accessibility_tree = scan_notes_accessibility_tree(
@@ -1782,6 +1793,7 @@ impl ConnectionHubController {
             typed_server: self.typed.server().cloned(),
             typed_problem: self.typed.problem(),
             enter_shows_details: self.enter_shows_details(),
+            marks: self.marks.clone(),
         }
     }
 
@@ -1947,6 +1959,14 @@ impl ConnectionHubController {
                 }
                 _ => HubControllerEffect::None,
             };
+        }
+        if key == HubKey::Escape
+            && self.is_ssh_picker()
+            && self.catalog_controls_visible()
+            && self.clear_marks()
+        {
+            self.direct_openssh_diagnostic = None;
+            return HubControllerEffect::None;
         }
         let searching = self.interaction.focus == HubFocus::Search;
         let effect = apply_hub_key(&mut self.interaction, key);

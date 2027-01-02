@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::automexia::connections::{
     GrantReviewState, HubControllerPresentation, HubMetadataChangeState, HubStoreState,
-    MetadataChangeReview, ReviewedGrantFile, ScanNotes, TYPED_SERVER_ID,
+    Marks, MetadataChangeReview, ReviewedGrantFile, ScanNotes, TYPED_SERVER_ID,
 };
 use crate::renderer::responsive::Viewport;
 use crate::renderer::ui_theme::{color_u8, UiTheme, CARD_RADIUS};
@@ -1029,11 +1029,29 @@ impl ConnectionHub {
                     &small,
                 );
             }
+            // A marked row starts with a check, and its text moves over.
+            let text_x = if presentation.marks.has(&row.id) {
+                draw_hub_icon(
+                    sugarloaf,
+                    HubIcon::Status,
+                    row_rect.x + 10.0,
+                    row_rect.y + (row_rect.height - 22.0) * 0.5,
+                    theme.accent,
+                    if row.selected {
+                        theme.raised
+                    } else {
+                        theme.surface
+                    },
+                );
+                row_rect.x + 42.0
+            } else {
+                row_rect.x + 12.0
+            };
             // The highlighted row's text stops short of its buttons.
             let actions = layout.row_actions.filter(|_| row.selected);
             let room = |character_width: f32| {
                 actions.map_or(usize::MAX, |[insert, _]| {
-                    ((insert.x - row_rect.x - 20.0) / character_width).max(1.0) as usize
+                    ((insert.x - text_x - 8.0) / character_width).max(1.0) as usize
                 })
             };
             let name = truncated(
@@ -1041,12 +1059,9 @@ impl ConnectionHub {
                 (if layout.compact { 24 } else { 40 }).min(room(8.0)),
             );
             let name_y = if group.is_some() { 22.0 } else { 8.0 };
-            sugarloaf.text_mut().draw(
-                row_rect.x + 12.0,
-                row_rect.y + name_y,
-                &name,
-                &label,
-            );
+            sugarloaf
+                .text_mut()
+                .draw(text_x, row_rect.y + name_y, &name, &label);
             if !layout.compact {
                 let detail = match &presentation.typed_server {
                     Some(server) if is_typed_server(row) => {
@@ -1056,7 +1071,7 @@ impl ConnectionHub {
                 };
                 let detail = truncated(&detail, room(7.2));
                 sugarloaf.text_mut().draw(
-                    row_rect.x + 12.0,
+                    text_x,
                     row_rect.y + if group.is_some() { 42.0 } else { 29.0 },
                     &detail,
                     &small,
@@ -3065,6 +3080,17 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
         "connection-trust-copy-failed" => "Clipboard unavailable; nothing was copied",
         "connection-row-unprepared" => "This connection cannot be prepared yet",
         "connection-saved" => "Connection saved",
+        "connection-mark-unsaved" => {
+            "Save this address first to open it beside other servers"
+        }
+        "connection-marks-full" => "No more than 12 servers open side by side",
+        "connection-marks-unprepared" => {
+            "A marked server cannot be prepared; nothing was opened"
+        }
+        "connection-marks-no-room" => {
+            "The window is too small for a pane each; mark fewer or enlarge it"
+        }
+        "connection-marks-not-opened" => "A new tab could not be opened",
         "connection-edit-configured" => {
             "This host comes from an ssh config file; change it there"
         }
@@ -3452,6 +3478,16 @@ fn footer_hint_candidates(
                 "Enter: insert | C: copy | Esc: back",
                 "Enter: insert | Esc: back",
             ]
+        } else if presentation.marks.count() > 0 {
+            &[
+                concat!(
+                    "Enter: open side by side | Shift+Up / Down: mark | ",
+                    chord!("A"),
+                    ": mark all listed | Esc: unmark"
+                ),
+                "Enter: open side by side | Shift+Down: mark | Esc: unmark",
+                "Enter: open | Esc: unmark",
+            ]
         } else if presentation.view.rows.is_empty() {
             &[
                 concat!(
@@ -3479,6 +3515,15 @@ fn footer_hint_candidates(
         } else if typing {
             &[
                 concat!(
+                    "Enter: put at the prompt | Right: details | Shift+Down: mark several | ",
+                    chord!("N"),
+                    ": new | ",
+                    chord!("E"),
+                    ": edit | ",
+                    chord!("C"),
+                    ": copy | Esc: back"
+                ),
+                concat!(
                     "Enter: put at the prompt | Right: details | ",
                     chord!("N"),
                     ": new | ",
@@ -3496,6 +3541,14 @@ fn footer_hint_candidates(
             ]
         } else {
             &[
+                concat!(
+                    "Enter: put at the prompt | Right: details | Space: favorite | ",
+                    "Shift+Down: mark several | ",
+                    chord!("N"),
+                    ": new | ",
+                    chord!("E"),
+                    ": edit | C: copy | Esc: back"
+                ),
                 concat!(
                     "Enter: put at the prompt | Right: details | Space: favorite | ",
                     chord!("N"),
@@ -3649,6 +3702,20 @@ fn list_diagnostic(presentation: &HubControllerPresentation) -> Option<&'static 
     })
 }
 
+/// What Enter does with the marked servers. With production among them every
+/// pane waits for an Enter of its own.
+fn marks_summary(marks: &Marks) -> Option<String> {
+    let servers = match marks.count() {
+        0 => return None,
+        1 => "1 server marked".to_owned(),
+        count => format!("{count} servers marked"),
+    };
+    Some(match marks.production {
+        0 => format!("{servers} · a new tab with a pane for each"),
+        _ => format!("{servers}, production among them · Enter in each pane"),
+    })
+}
+
 fn status_summary(
     presentation: &HubControllerPresentation,
     operation_status: &str,
@@ -3659,6 +3726,9 @@ fn status_summary(
     // Insert and Copy from the list report here.
     if let Some(diagnostic) = list_diagnostic(presentation) {
         return managed_launch_recovery(diagnostic).into();
+    }
+    if let Some(summary) = marks_summary(&presentation.marks) {
+        return summary;
     }
     if presentation.literal_destination.is_some() {
         return presentation
@@ -4608,6 +4678,7 @@ mod tests {
     use super::*;
     use crate::automexia::connections::{
         HubLibrarySnapshot, HubMetadataChangeState, HubStoreState, PlatformFamily,
+        MAX_SIDE_BY_SIDE,
     };
     use automexia_ui_model::connection_hub::{
         project_connection_hub, HubContentState, HubFocus, HubProjectionRequest,
@@ -4667,6 +4738,7 @@ mod tests {
             scan_notes_cursor: 0,
             typed_server: None,
             typed_problem: None,
+            marks: Marks::default(),
             enter_shows_details: false,
         }
     }
@@ -5195,6 +5267,35 @@ mod tests {
                 Some(ConnectionHubHit::DenyManagedLaunch)
             );
         }
+    }
+
+    #[test]
+    fn marked_servers_change_what_the_picker_says_enter_does() {
+        let mut p = two_connections();
+        p.ssh_picker = true;
+        assert!(footer_hint_candidates(&p)[0].contains("Shift+Down: mark several"));
+        assert_eq!(marks_summary(&p.marks), None);
+
+        p.marks.ids = vec!["first".into(), "second".into()];
+        let hints = footer_hint_candidates(&p);
+        assert_hint_ladder(hints);
+        assert!(hints.iter().all(|hint| hint.starts_with("Enter: open")));
+        assert!(hints.iter().all(|hint| hint.ends_with("Esc: unmark")));
+        let plain = status_summary(&p, "");
+        assert!(plain.starts_with("2 servers marked"), "{plain}");
+        // Also when the text typed since finds nothing.
+        p.view.rows.clear();
+        assert_eq!(footer_hint_candidates(&p), hints);
+
+        p.marks.production = 1;
+        let careful = status_summary(&p, "");
+        assert!(careful.contains("production"), "{careful}");
+        assert!(careful.contains("Enter in each pane"), "{careful}");
+        // What went wrong comes before the count.
+        p.direct_openssh_diagnostic = Some("connection-marks-full");
+        let full = status_summary(&p, "");
+        assert!(full.contains(&MAX_SIDE_BY_SIDE.to_string()), "{full}");
+        assert!(diagnostic_is_problem("connection-marks-full"));
     }
 
     fn assert_hint_ladder(candidates: &[&str]) {

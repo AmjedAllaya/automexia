@@ -158,7 +158,9 @@ The selected pane owns keyboard input, its local-tab scope, search state, select
 
 Use this to do the same thing on several servers, or in several folders, at once.
 
-1. Split the tab and open what you need in each pane.
+1. Split the tab and open what you need in each pane. For servers, the SSH picker can
+   [open them side by side](connection-hub-and-ssh.md#open-several-servers-side-by-side)
+   and turn this on.
 2. Press `Ctrl+Alt+Shift+I` (`Cmd+Alt+Shift+I` on macOS), or choose **Type Into
    Every Pane** in the command palette.
 3. Type, paste, or insert a [Quick Action](quick-actions.md). Every pane gets it.
