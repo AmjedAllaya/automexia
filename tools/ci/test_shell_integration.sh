@@ -1109,22 +1109,27 @@ COMMANDS = [
 EXPECTED = sum(1 for command in COMMANDS if command.strip())
 
 
-def drive(integration_root, user_hook):
+def drive(integration_root, user_hook, commands=COMMANDS, keep_prompt=False):
     with tempfile.TemporaryDirectory(prefix="automexia-boundary-") as temporary:
         home = Path(temporary)
         hook = "PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND;}printf 'AMX_USER_HOOK\\\\n'\"\n" if user_hook else ""
+        if user_hook == "prompt tool":
+            # As Starship does: PS1 is rebuilt before every prompt.
+            hook = "amx_tool() { PS1='AMX_TOOL> \\[\\e]133;B\\a\\]'; }\nPROMPT_COMMAND=amx_tool\n"
         (home / ".bashrc").write_text("export AMX_TEST_USER_RC=loaded\n" + hook)
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HISTFILE": "/dev/null",
                "TERM": "xterm-256color", "TERM_PROGRAM": "Automexia", "AUTOMEXIA_SHELL_INTEGRATION": "1",
                "AUTOMEXIA_SHELL_INTEGRATION_ROOT": str(integration_root), "AUTOMEXIA_ALIASES": "0",
                "AUTOMEXIA_LS": "0", "AUTOMEXIA_AMX": "0", "XDG_CONFIG_HOME": str(home / ".config"),
                "AUTOMEXIA_CONFIG_HOME": str(home / ".config/automexia")}
+        if keep_prompt:
+            env["AUTOMEXIA_KEEP_PROMPT"] = "1"
         argv = [bash, "--rcfile", str(integration_root / "bash/session.bash"), "-i"]
         pid, fd = pty.fork()
         if pid == 0:
             os.execvpe(argv[0], argv, env)
         output = bytearray()
-        pending = list(COMMANDS)
+        pending = list(commands)
         prompts = 0
         status = None
         deadline = time.monotonic() + 20
@@ -1186,6 +1191,19 @@ with tempfile.TemporaryDirectory(prefix="automexia-legacy-gate-") as temporary:
     for label, integration_root in (("as shipped", root / "shell-integration"), ("legacy path", legacy)):
         for user_hook in (False, True):
             check(f"{label}, user prompt hook={user_hook}", drive(integration_root, user_hook))
+        # Automexia's prompt replaces one that a tool rebuilds, unless the
+        # person asked to keep theirs.
+        output = drive(integration_root, "prompt tool")
+        check(f"{label}, prompt tool", output)
+        assert b"AMX_TOOL>" not in output, (label, "a prompt tool replaced Automexia's prompt")
+        assert output.count(b"\x1b[36m\xce\xbb") >= EXPECTED, (label, "Automexia's prompt is missing")
+        kept = drive(integration_root, "prompt tool", keep_prompt=True)
+        check(f"{label}, kept prompt tool", kept)
+        assert b"AMX_TOOL>" in kept and b"\x1b[36m\xce\xbb" not in kept, (label, "the kept prompt was replaced")
+        # What a tool adds around the prompt stays, as a virtual environment does.
+        prefixed = drive(integration_root, False, [b'PS1="(amx-env) $PS1"\n', b"\n", b"exit 0\n"])
+        assert prefixed.count(b"(amx-env) ") >= 2 and b"\x1b[36m\xce\xbb" in prefixed.rsplit(b"(amx-env) ", 1)[1], (
+            label, "an added prefix was lost")
 print("PASS: every accepted Bash command line emits exactly one command boundary, on the shipped and the legacy (<4.4) path")
 PY_LEGACY_PREEXEC
 
