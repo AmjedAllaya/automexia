@@ -1907,19 +1907,14 @@ pub fn review_problem(error: &ExpansionError, shell: &str) -> String {
     }
 }
 
-/// The prompt for a value, optionally leading with what was wrong with the last
-/// try. The prompt shows only while the field is empty, which is when a person
-/// who just pressed Enter without typing needs to read it.
-pub fn value_prompt(placeholder: &Placeholder, note: Option<&str>) -> String {
+/// What the field for a value asks for.
+pub fn value_prompt(placeholder: &Placeholder) -> String {
     let suffix = if placeholder.required {
         " (required)"
     } else {
         " (optional)"
     };
-    match note {
-        Some(note) => format!("{note} · {}{suffix}", placeholder.prompt),
-        None => format!("{}{suffix}", placeholder.prompt),
-    }
+    format!("{}{suffix}", placeholder.prompt)
 }
 
 /// A short, actionable sentence for a rejected save. The validator's stable
@@ -3383,16 +3378,12 @@ mod review_fix_tests {
     }
 
     #[test]
-    fn a_refused_value_is_asked_for_again_with_the_reason() {
+    fn the_field_for_a_value_says_whether_it_is_needed() {
         let pod = blank("pod");
-        assert_eq!(value_prompt(&pod, None), "Which pod? (required)");
-        assert_eq!(
-            value_prompt(&pod, Some("A value is needed")),
-            "A value is needed · Which pod? (required)"
-        );
+        assert_eq!(value_prompt(&pod), "Which pod? (required)");
         let mut optional = blank("ns");
         optional.required = false;
-        assert!(value_prompt(&optional, None).ends_with("(optional)"));
+        assert!(value_prompt(&optional).ends_with("(optional)"));
     }
 
     #[test]

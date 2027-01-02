@@ -437,7 +437,8 @@ def validate_sources(document: dict[str, Any]) -> dict[str, int]:
             "self.ensure_saved_action_unchanged()",
             "self.ensure_ssh_host_unchanged()",
             "requires_second_confirmation",
-            "submit_action_placeholder",
+            # Every blank has a value before the command is made and checked.
+            "let Some(bindings) = self.values_or_ask(&filled) else {",
             "unavailable_before_placeholder",
             "SecretReference",
             "action_notice",
@@ -449,10 +450,28 @@ def validate_sources(document: dict[str, Any]) -> dict[str, int]:
     )
     if marker:
         raise Cp22Error(f"action-surface adapter crosses its capability boundary: {marker}")
+    # The page that asks for values only collects them; the surface goes on.
+    values = require_tokens(
+        "apps/automexia-terminal/src/screen/action_surface/values.rs",
+        {
+            ".filter(|form| form.is_complete())",
+            "ValueOutcome::Ready => self.continue_action_review()",
+        },
+    ).casefold()
+    marker = next(
+        (
+            item
+            for item in sorted({*ACTION_SURFACE_FORBIDDEN, "deliver_action_insert"})
+            if item in values
+        ),
+        None,
+    )
+    if marker:
+        raise Cp22Error(f"values page crosses its capability boundary: {marker}")
     require_tokens(
         "apps/automexia-terminal/src/renderer/command_palette.rs",
         {
-            "QuickActionPlaceholder",
+            "QuickActionValues",
             "QuickActionReview",
             "Exact command",
             "MAX_PALETTE_QUERY_BYTES",

@@ -382,9 +382,7 @@ impl Route<'_> {
                         || crate::bindings::menu_back_shortcut(
                             &key_event.logical_key,
                             self.window.screen.modifiers.state(),
-                            palette.query.is_empty()
-                                && !palette.is_action_text()
-                                && !palette.is_action_placeholder(),
+                            palette.query.is_empty() && !palette.takes_action_text(),
                         ));
                 if back {
                     if !key_event.repeat {
@@ -427,13 +425,12 @@ impl Route<'_> {
                     self.request_overlay_redraw();
                     return RouteKeyIntent::Consumed;
                 }
-                if (self.window.screen.renderer.command_palette.is_action_text()
-                    || self
-                        .window
-                        .screen
-                        .renderer
-                        .command_palette
-                        .is_action_placeholder())
+                if self
+                    .window
+                    .screen
+                    .renderer
+                    .command_palette
+                    .takes_action_text()
                     && self.window.screen.modifiers.state().intersects(
                         rio_window::keyboard::ModifiersState::CONTROL
                             | rio_window::keyboard::ModifiersState::SUPER,

@@ -217,10 +217,24 @@ To change the wording of a question, choose **More options** and open, for
 example, **Question for {branch}**. Editing the command later keeps the questions
 for blanks that are still there.
 
-When you use the action Automexia asks for each value, then puts the command on your
-prompt. Each value is passed as one word. It is quoted for your shell where your shell
-needs that, so a value such as `x; rm -rf y` stays text and cannot add a second
-command, while an ordinary one reads as you would type it: `git switch main`.
+When you use the action, one page asks for its values and shows the command as you
+type them. Enter goes to the next value that is missing, and after the last one the
+command is on your prompt:
+
+| Key | What it does |
+| --- | --- |
+| Enter | Keep this value and go on; after the last one, put the command on your prompt |
+| `Tab`, `Shift+Tab` | Go to the next or previous value, to change or skip one |
+| Up, Down | Choose a suggested value, such as the default |
+| Right | Put the suggested value in the field, to change it first |
+| Esc | Go back to the list |
+
+If the command is shown before it is used, Esc there returns to the values, which are
+still filled in.
+
+Each value is passed as one word. It is quoted for your shell where your shell needs
+that, so a value such as `x; rm -rf y` stays text and cannot add a second command,
+while an ordinary one reads as you would type it: `git switch main`.
 
 Every word is passed exactly as written, so pipes, redirects, quotes, `$` and
 backticks are not expanded next to a blank. Automexia says so instead of saving
@@ -233,10 +247,9 @@ shell that uses it. **Works in** limits it to the shell of the terminal where yo
 are creating it, and back again. The first word is a program name such as `git`,
 not a path such as `./deploy`; Automexia says so instead of saving it.
 
-When you use the action, a value is checked as you type it. If your shell cannot
-carry it safely (for example a `%` in CMD) you are asked again with the reason,
-and pressing Enter on an empty required value asks again instead of doing
-nothing. An action that already exists with a word the
+If your shell cannot carry a value safely (for example a `%` in CMD), the page says
+so and keeps what you typed, so you can correct it. A required value that is still
+empty is asked for. An action that already exists with a word the
 one-line form cannot hold, such as a word with a space, keeps the editor that
 lists its arguments one by one.
 

@@ -12,12 +12,11 @@ use automexia_command_productivity::actions::{
     environment_risk_label, expand_ssh_host, ActionSearchHit, ActionTemplate,
     ExecutionMode, ExpandedAction, PlaceholderBindings, PlaceholderSensitivity,
     ProviderActionBinding, ProviderActionDecision, ProviderActionReview, QuickAction,
-    RiskClass, SearchContext, ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
+    RiskClass, SearchContext, ShellKind, MAX_QUERY_BYTES,
 };
 use automexia_ui_model::quick_actions::{
-    empty_list_notice, review_problem, template_command_preview, value_prompt,
-    EmptyListReason, QuickActionListItem, QuickActionMode, QuickActionReviewView,
-    QuickActionRisk,
+    empty_list_notice, review_problem, template_command_preview, EmptyListReason,
+    QuickActionListItem, QuickActionMode, QuickActionReviewView, QuickActionRisk,
 };
 use automexia_ui_model::quick_use::{copied_notice, review_reason, ActionUse, UseFacts};
 use rio_backend::clipboard::{Clipboard, ClipboardType};
@@ -27,6 +26,7 @@ use super::Screen;
 use crate::renderer::command_palette::{HomeState, PaletteAction};
 mod editor;
 mod table_rows;
+mod values;
 mod workflow;
 
 pub(crate) struct Controller {
@@ -87,8 +87,9 @@ struct State {
     selected: Option<Arc<QuickAction>>,
     selected_provider: Option<Arc<ProviderActionBinding>>,
     provider_review: Option<ProviderActionReview>,
+    /// The values a table row supplied.
     bindings: PlaceholderBindings,
-    placeholder_index: usize,
+    values: values::Values,
     expanded: Option<ExpandedAction>,
     requires_second_confirmation: bool,
     confirmation_armed: bool,
@@ -185,17 +186,20 @@ impl Screen<'_> {
         if self.leave_action_editor() {
             return true;
         }
-        if !self.renderer.command_palette.is_action_placeholder()
+        if !self.renderer.command_palette.is_action_values()
             && !self.renderer.command_palette.is_action_review()
         {
             return false;
+        }
+        if self.return_to_values() {
+            return true;
         }
         let used = self.action_surface.state.selected.take();
         self.action_surface.state.selected_provider = None;
         self.action_surface.state.provider_review = None;
         self.action_surface.state.expanded = None;
         self.action_surface.state.bindings = PlaceholderBindings::default();
-        self.action_surface.state.placeholder_index = 0;
+        self.action_surface.state.values.clear();
         self.action_surface.state.confirmation_armed = false;
         self.action_surface.state.ssh_host = None;
         self.action_surface.state.ssh_reviewed = None;
@@ -297,7 +301,7 @@ impl Screen<'_> {
         self.action_surface.state.selected_provider = provider;
         self.action_surface.state.provider_review = None;
         self.action_surface.state.bindings = PlaceholderBindings::default();
-        self.action_surface.state.placeholder_index = 0;
+        self.action_surface.state.values.clear();
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
         self.action_surface.state.ssh_host = None;
@@ -433,53 +437,6 @@ impl Screen<'_> {
         );
     }
 
-    pub fn submit_action_placeholder(&mut self, value: String) {
-        let Some(action) = self.action_surface.state.selected.as_ref() else {
-            return;
-        };
-        let Some(placeholder) = action
-            .placeholders
-            .get(self.action_surface.state.placeholder_index)
-        else {
-            return;
-        };
-        // A refused value is asked for again with the reason, so pressing Enter
-        // never looks like nothing happened.
-        let shell = self.current_action_context().shell;
-        let placeholder_note =
-            if value.len() > MAX_STRING_BYTES || value.chars().any(char::is_control) {
-                Some("Too long, or has hidden characters".to_owned())
-            } else if value.is_empty()
-                && placeholder.required
-                && placeholder.default.is_none()
-            {
-                Some("A value is needed".to_owned())
-            } else if !value.is_empty()
-                && automexia_command_productivity::actions::check_value_for_shell(
-                    shell, &value,
-                )
-                .is_err()
-            {
-                Some(format!("Not usable in {}", editor::shell_label(shell)))
-            } else {
-                None
-            };
-        if let Some(note) = placeholder_note {
-            self.renderer
-                .command_palette
-                .enter_action_placeholder(value_prompt(placeholder, Some(&note)));
-            return;
-        }
-        if !value.is_empty() {
-            self.action_surface
-                .state
-                .bindings
-                .insert(placeholder.name.clone(), value);
-        }
-        self.action_surface.state.placeholder_index += 1;
-        self.continue_action_review();
-    }
-
     pub fn apply_reviewed_action(
         &mut self,
         choice: crate::renderer::command_palette::QuickActionReviewChoice,
@@ -591,6 +548,7 @@ impl Screen<'_> {
     pub(super) fn sync_action_surface(&mut self) {
         self.sync_action_editor();
         self.sync_action_workflow();
+        self.sync_action_values();
         if !self.renderer.command_palette.is_action_search() {
             return;
         }
@@ -789,37 +747,25 @@ impl Screen<'_> {
             self.show_action_review(view);
             return;
         }
-        self.action_surface.state.placeholder_index = table_rows::first_unfilled(
-            action,
-            &self.action_surface.state.bindings,
-            self.action_surface.state.placeholder_index,
-        );
-        if let Some(placeholder) = action
-            .placeholders
-            .get(self.action_surface.state.placeholder_index)
-        {
-            self.renderer
-                .command_palette
-                .enter_action_placeholder(value_prompt(placeholder, None));
-            return;
-        }
-
-        let shell = self.current_action_context().shell;
-        match automexia_command_productivity::actions::expand_for_shell(
-            action,
-            shell,
-            &self.action_surface.state.bindings,
-        ) {
-            Ok(expanded) => {
-                self.action_surface.state.requires_second_confirmation = matches!(
-                    expanded.risk,
-                    RiskClass::Destructive | RiskClass::Privileged
-                ) || self
+        let action = Arc::clone(action);
+        self.action_surface.state.requires_second_confirmation =
+            matches!(action.risk, RiskClass::Destructive | RiskClass::Privileged)
+                || self
                     .action_surface
                     .state
                     .provider_review
                     .as_ref()
                     .is_some_and(ProviderActionReview::requires_production_confirmation);
+        let filled = self.action_surface.state.bindings.clone();
+        let Some(bindings) = self.values_or_ask(&filled) else {
+            return;
+        };
+
+        let shell = self.current_action_context().shell;
+        match automexia_command_productivity::actions::expand_for_shell(
+            &action, shell, &bindings,
+        ) {
+            Ok(expanded) => {
                 let view = review_view(
                     &expanded,
                     self.action_surface.state.selected_provider.as_deref(),
